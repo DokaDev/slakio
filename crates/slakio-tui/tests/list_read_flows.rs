@@ -116,7 +116,7 @@ fn read_and_unread_rows_have_their_exact_cells() {
                     for c in &cells {
                         let want = match s {
                             State::Unread => (t.fg, true),
-                            State::Read => (t.fg_muted, false),
+                            State::Read => (t.fg_read.unwrap_or(t.fg_muted), false),
                             State::Muted => (t.fg_dim, false),
                         };
                         assert_eq!((c.fg, bold(c)), want, "{what}: {name} {s:?}");
@@ -167,7 +167,7 @@ fn selected_and_hovered_rows_stay_apart_on_read_and_unread() {
                 d.mouse(MouseEventKind::Moved, rows_area(&d).x + 3, y);
                 let buf = d.buffer();
                 let cells = name_cells(&d, &buf, i, y).unwrap();
-                let fg = if s == State::Unread { t.fg } else { t.fg_muted };
+                let fg = if s == State::Unread { t.fg } else { t.fg_read.unwrap_or(t.fg_muted) };
                 for c in &cells {
                     assert_eq!((c.fg, c.bg, bold(c)), (fg, t.hover, s == State::Unread), "{what}: {s:?} hovered");
                 }

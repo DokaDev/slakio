@@ -340,3 +340,31 @@ fn a_file_that_changes_the_body_text_keeps_read_rows_apart_from_unread_ones() {
     assert!(t.row_name(true).add_modifier.contains(Modifier::BOLD));
     assert!(!t.row_name(false).add_modifier.contains(Modifier::BOLD));
 }
+
+#[test]
+fn a_worked_out_read_colour_goes_on_read_rows_only_and_a_hover_only_file_is_checked_too() {
+    use super::super::code::contrast;
+    use super::super::rows::{READ_APART, READ_ON_BG, READ_ON_HOVER};
+    let base = crate::theme::DARK;
+    // Body text near the base's muted colour; and a hover colour the base's muted colour does
+    // not read on.
+    for text in
+        ["extends = \"dark\"\n[colors]\nfg = \"#9aa3b5\"\n", "extends = \"dark\"\n[colors]\nhover = \"#4a5466\"\n"]
+    {
+        let t = theme(text, DARK_TRUECOLOR);
+        let (u, r) = (t.row_name(true).fg.unwrap(), t.row_name(false).fg.unwrap());
+        assert!(contrast(u, r).unwrap() >= READ_APART, "{text}: unread from read");
+        assert!(contrast(r, t.bg).unwrap() >= READ_ON_BG, "{text}: read on the background");
+        assert!(contrast(r, t.hover).unwrap() >= READ_ON_HOVER, "{text}: read on the hover colour");
+        assert_ne!(r, base.fg_muted, "{text}: read rows take the worked-out colour");
+        // Headers, titles without the focus and hints keep the muted colour the file extends.
+        assert_eq!(t.fg_muted, base.fg_muted, "{text}");
+        assert_eq!(t.muted().fg, Some(base.fg_muted), "{text}");
+        assert_eq!(t.hint().fg, theme("extends = \"dark\"\n", DARK_TRUECOLOR).hint().fg, "{text}");
+        // The selection lifts a read row's name to body text, as it does a muted one.
+        let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
+        buf[(1, 0)].set_symbol("a").set_style(t.row_name(false));
+        t.paint_selection(&mut buf, Rect::new(0, 0, 4, 1), Selection::Focused);
+        assert_eq!(buf[(1, 0)].fg, t.fg, "{text}: lifted under the selection");
+    }
+}

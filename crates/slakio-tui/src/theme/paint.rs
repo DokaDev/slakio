@@ -78,7 +78,9 @@ impl Theme {
                     Some((on_bg, on_bar)) if cell.bg == on_bg => on_bar,
                     _ => bg,
                 };
-                if cell.fg == bg || cell.fg == self.fg_dim || cell.fg == self.fg_muted || cell.fg == self.border {
+                let read = Some(cell.fg) == self.fg_read;
+                if cell.fg == bg || cell.fg == self.fg_dim || cell.fg == self.fg_muted || read || cell.fg == self.border
+                {
                     cell.fg = self.fg;
                 }
             }

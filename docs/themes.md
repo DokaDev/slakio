@@ -91,10 +91,11 @@ accent (from 10%) that sets the chip apart from the background (1.15:1) and from
 and the other chip. One that sets `bg` or `accent` but not `hover` gets the least share of the
 accent (from 9%) that sets the row apart from the background (1.10:1) yet nearer it than the
 selection, keeps body text readable (4.5:1), and stays apart from the bars, the chips, the
-surface and code's tint. One that sets `bg` or `fg` but not `fg_muted`, where the muted colour
-it extends no longer reads as a read conversation (3.5:1 on the background, 3:1 on the hover
-colour, 1.5:1 from body text), gets the most of body text mixed into the background (from 85%
-down) that does. Where a colour is not `#rrggbb`, the colour of the theme it extends stays.
+surface and code's tint. One that sets `bg`, `fg` or `hover` but not `fg_muted`, where the
+muted colour it extends no longer reads as a read conversation (3.5:1 on the background, 3:1 on
+the hover colour, 1.5:1 from body text), draws read conversations in the most of body text
+mixed into the background (from 85% down) that does; section headers, titles and hints keep
+the muted colour. Where a colour is not `#rrggbb`, the colour of the theme it extends stays.
 
 These four are slakio's own:
 

@@ -249,7 +249,7 @@ fn draw_row(f: &mut Frame, app: &App, row: Row, area: Rect) -> Option<(u16, Pres
             let (name_style, mut prefix_style) = if c.muted {
                 (t.faint(), t.faint())
             } else {
-                (t.row_name(unread), if unread { t.bold() } else { t.muted() })
+                (t.row_name(unread), if unread { t.bold() } else { t.row_name(false) })
             };
             // A DM shows its peer's presence in place of `@`: the shape tells it, the color helps.
             let presence = match &c.kind {

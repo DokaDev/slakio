@@ -120,6 +120,9 @@ pub struct Theme {
     pub fg: Color,
     /// Section headers, titles without the focus, hint labels, read conversations.
     pub fg_muted: Color,
+    /// A read conversation's name where a theme file's `fg_muted` does not read as one (worked
+    /// out, never set); `None` (every built-in): `fg_muted`.
+    pub fg_read: Option<Color>,
     /// Times, date lines, muted conversations, placeholders.
     pub fg_dim: Color,
     pub success: Color,

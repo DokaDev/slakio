@@ -15,10 +15,15 @@ pub const READ_ON_BG: f64 = 3.5;
 pub const READ_ON_HOVER: f64 = 3.0;
 
 impl Theme {
-    /// A conversation's name in the list: bold body text when `unread`, else muted. Without
-    /// colour the weight alone tells them apart.
+    /// A conversation's name in the list: bold body text when `unread`, else muted (the read
+    /// colour worked out for a theme file, [`Self::derive_muted`]). Without colour the weight
+    /// alone tells them apart.
     pub fn row_name(&self, unread: bool) -> Style {
-        if unread { self.bold() } else { self.muted() }
+        match (unread, self.fg_read) {
+            (true, _) => self.bold(),
+            (false, Some(c)) => Style::new().fg(c),
+            (false, None) => self.muted(),
+        }
     }
 
     /// `c` reads as a read name: on the background and the hover colour, and apart from body
@@ -28,18 +33,17 @@ impl Theme {
         at_least(c, self.bg, READ_ON_BG) && at_least(c, self.hover, READ_ON_HOVER) && at_least(c, self.fg, READ_APART)
     }
 
-    /// The muted colour a theme file leaves out, where it sets `bg` or `fg` and the base's muted
-    /// colour no longer reads as a read name ([`Self::reads_muted`]): the most of body text
-    /// mixed into the background (from 85 percent down) that does, else 65 percent. A colour
-    /// that is not RGB keeps the base's.
+    /// The read name's colour ([`Theme::fg_read`]) of a theme file that leaves `fg_muted` out,
+    /// where it sets `bg`, `fg` or `hover` and the base's muted colour no longer reads as a read
+    /// name ([`Self::reads_muted`]): the most of body text mixed into the background (from 85
+    /// percent down) that does, else 65 percent. Only read names take it: headers, titles and
+    /// hints keep `fg_muted`. A colour that is not RGB keeps the base's.
     pub(super) fn derive_muted(&mut self, set: impl Fn(&str) -> bool) {
-        if set("fg_muted") || !(set("bg") || set("fg")) || self.reads_muted(self.fg_muted) {
+        if set("fg_muted") || !(set("bg") || set("fg") || set("hover")) || self.reads_muted(self.fg_muted) {
             return;
         }
         let found = (30..=85).rev().filter_map(|p| mix(self.fg, self.bg, p)).find(|c| self.reads_muted(*c));
-        if let Some(c) = found.or_else(|| mix(self.fg, self.bg, 65)) {
-            self.fg_muted = c;
-        }
+        self.fg_read = found.or_else(|| mix(self.fg, self.bg, 65));
     }
 }
 
