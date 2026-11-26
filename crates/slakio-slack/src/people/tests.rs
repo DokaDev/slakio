@@ -448,3 +448,32 @@ fn a_record_without_the_status_fields_keeps_the_status_and_an_empty_one_clears_i
     people.learn(&[with(json!({"display_name": "Minsu", "status_emoji": ""}))]);
     assert_eq!(status(&people), None, "a lookup's empty one clears it as well");
 }
+
+#[test]
+fn the_lookup_status_line_stops_at_its_session_cap() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let dir = std::env::temp_dir().join(format!("slakio-people-status-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("pictures.log");
+        let diag = slakio_core::diag::Diag::to(path.clone());
+        let fake = FakeSlack::start(World::new(7)).await.unwrap();
+        let team = World::new(7).snapshot().workspaces[0].id.as_str().to_string();
+        let governor = Governor::new(Limits::default(), Box::new(FakeClock::default()), true);
+        let client = Client::new(Credentials::new("t", "c"), Endpoints::local(fake.addr()).unwrap(), governor)
+            .with_diag(diag.clone());
+        client.set_team(&team);
+        let people = People::default();
+        people.set_team(&team);
+        let lookups = crate::shape::STATUS_LINES_MAX + 8;
+        for i in 0..lookups {
+            let _ = people.names(&client, &[format!("UNKNOWN{i:03}")], Priority::User).await;
+        }
+        assert_eq!(fake.log().len(), lookups, "one lookup batch each");
+        diag.flush();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let told = text.lines().filter(|l| l.contains(" people field status ")).count();
+        assert_eq!(told, crate::shape::STATUS_LINES_MAX, "{lookups} lookups, capped lines");
+    });
+}

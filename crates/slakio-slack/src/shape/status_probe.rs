@@ -6,6 +6,9 @@
 use crate::wire;
 use slakio_core::diag::{Diag, Kind, Stage};
 
+/// How many lookup status lines ([`statuses`]) one session writes at most.
+pub(crate) const STATUS_LINES_MAX: usize = 32;
+
 /// `y` / `n`.
 fn yn(b: bool) -> &'static str {
     if b { "y" } else { "n" }
@@ -25,7 +28,8 @@ pub(crate) fn self_status(diag: &Diag, boot: &wire::UserBoot) {
 
 /// A people lookup's answer `persons`: how many carry a status (`n`), how many profiles say they
 /// have none (`empty`, an empty `status_emoji`), how many profiles do not say (`absent`: no
-/// readable `status_emoji`), and how many have no profile at all (`no_profile`).
+/// readable `status_emoji`), and how many have no profile at all (`no_profile`). The caller
+/// writes at most [`STATUS_LINES_MAX`] of these a session.
 pub(crate) fn statuses(diag: &Diag, persons: &[wire::Person]) {
     let (mut set, mut empty, mut absent, mut no_profile) = (0usize, 0usize, 0usize, 0usize);
     for p in persons.iter().take(super::ENTRIES_MAX) {

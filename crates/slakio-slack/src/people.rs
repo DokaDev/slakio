@@ -17,6 +17,7 @@ use slakio_core::diag::Kind;
 use slakio_core::model::{Org, Presence, User, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// How many people one edge lookup asks for.
@@ -35,6 +36,8 @@ pub(crate) struct People {
     /// Ids lookups left out or listed as pending or failed, and how many times.
     omitted: Mutex<HashMap<String, u8>>,
     team: Mutex<Option<String>>,
+    /// How many lookup status lines the diagnostics were given this session.
+    status_lines: AtomicUsize,
 }
 
 impl People {
@@ -150,7 +153,8 @@ impl People {
                 }
             };
             crate::shape::photos(client.diag(), found.results.as_deref().unwrap_or_default(), "lookup");
-            if client.diag().on() {
+            if client.diag().on() && self.status_lines.fetch_add(1, Ordering::Relaxed) < crate::shape::STATUS_LINES_MAX
+            {
                 crate::shape::statuses(client.diag(), found.results.as_deref().unwrap_or_default());
             }
             answer = answer.or(self.take(&team, batch, found, watched));

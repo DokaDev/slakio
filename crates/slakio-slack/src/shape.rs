@@ -18,7 +18,7 @@ mod sidebar_probe;
 mod status_probe;
 
 pub(crate) use sidebar_probe::starred;
-pub(crate) use status_probe::{self_status, statuses};
+pub(crate) use status_probe::{STATUS_LINES_MAX, self_status, statuses};
 
 /// The most entries of one list described (sections of a page, DMs of the start bundle).
 const ENTRIES_MAX: usize = 200;
