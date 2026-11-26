@@ -134,10 +134,12 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         .map(|w| Span::styled("▌", t.workspace(w.color)))
         .unwrap_or_default();
     // A channel shared with another organization is titled `⌗partner-shared` (with icons, its
-    // glyph and the blank of its slot); the tabs and the status line keep `#`.
+    // glyph and the blank of its slot); the tabs and the status line keep `#`. The text holds the
+    // slot blank: the glyph is drawn into it only when the cut title keeps the slot and the name
+    // after it (a cut drops the blanks before its `…`), never left over the `…`.
     let shared = conversation.filter(|c| c.external && c.kind == ConversationKind::Channel { private: false });
     let titled = match shared {
-        Some(c) if app.settings.icons => format!("{} {}", list::ICON_SHARED, c.name.line()),
+        Some(c) if app.settings.icons => format!("  {}", c.name.line()),
         Some(c) => format!("{}{}", list::SHARED_MARK, c.name.line()),
         None => name.clone(),
     };
@@ -175,8 +177,8 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     let title = Line::from(fit(spans, usize::from(area.width).saturating_sub(4)));
     let title_w = title.width() as u16;
     f.render_widget(panel(app, focused, title), area);
-    // The glyph in its two-cell slot, when the title holds it whole.
-    if let Some(x) = glyph_x.filter(|x| x + 2 <= area.x + 1 + title_w) {
+    // The glyph in its two-cell slot, when the title holds it and something after it.
+    if let Some(x) = glyph_x.filter(|x| x + 2 < area.x + 1 + title_w) {
         super::glyph_cell(f.buffer_mut(), x, area.y, list::ICON_SHARED, t.title(focused));
     }
     let insert = focused && pane.insert;

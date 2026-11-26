@@ -116,3 +116,40 @@ fn a_shared_channel_s_pane_is_titled_with_its_mark_a_plain_one_with_a_hash() {
         assert!(screen.lines().next().unwrap().contains("▌#backend "), "{w}x{h} icons {icons}: {screen}");
     }
 }
+
+/// However narrow its pane, a shared channel's title never leaves the glyph without the name
+/// after it: the glyph is drawn whole in its two-cell slot with the name after it, or it is left
+/// out. Two thread panes of one conversation are titled by their authors (`⤷ Ivy Moon · `), and a
+/// long name pushes the slot to the cut.
+#[test]
+fn a_cut_shared_channel_title_never_leaves_a_bare_glyph() {
+    let mut snapshot = World::demo().snapshot().clone();
+    let c = snapshot.conversations.iter_mut().find(|c| c.name == "long-threads").unwrap();
+    c.external = true;
+    let ws = c.workspace.clone();
+    for u in snapshot.users.iter_mut().filter(|u| u.display_name == "Ivy Moon" || u.display_name == "Eve Bae") {
+        let long = format!("{} Featherstonehaugh", u.display_name.unsanitized());
+        u.display_name = slakio_core::sanitize::Remote::new(&long);
+    }
+    let mut seen = 0;
+    for w in 120..=220 {
+        let mut d = demo(w, 40, true);
+        d.app.model.merge(&ws, &snapshot, false);
+        d.open("long-threads");
+        d.keys("k");
+        d.keys("enter");
+        d.keys("space w h");
+        d.keys("k k");
+        d.keys("v");
+        let buf = d.buffer();
+        let title: String = (0..w).map(|x| buf[(x, 0)].symbol()).collect();
+        for x in (0..w).filter(|&x| buf[(x, 0)].symbol().contains(ICON_SHARED)) {
+            seen += 1;
+            let at = format!("{w}x40: {title}");
+            assert_eq!(buf[(x, 0)].symbol(), format!("{ICON_SHARED} "), "the glyph in its slot: {at}");
+            assert_eq!(buf[(x + 1, 0)].symbol(), " ", "the blank of its slot: {at}");
+            assert_eq!(buf[(x + 2, 0)].symbol(), "l", "the name after the slot: {at}");
+        }
+    }
+    assert!(seen > 0, "the glyph in some title");
+}
