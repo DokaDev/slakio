@@ -21,7 +21,7 @@ expression: d.snap()
 │   # big-history            ││     Meeting moved to 3pm                  │ LK  Leo Kang  15:35                        │
 │   # long-threads           │├─ Message #backend ────────────────────────┼─ Message #incidents ───────────────────────┤
 │                            ││ › Press i to write                        │ › Press i to write                         │
-│ ▾ Channels                 │├ ▌#deploys ────────────────────────────────┼ ▌⤷ Thread · #incidents ────────────────────┤
+│ ▾ Channels                 │├ ▌#deploys ────────────────────────────────┼ ▌⤷ Thread · #incidents ───────────────── × ┤
 │   # announcements          ││     for dashboard can looks waiting       │ ─────────────── 2026-01-05 ─────────────── │
 │   # design-review          ││                                           │ TK  Tom Ko  13:14                          │
 │   # feed-alert-134         ││ AM  Alex Morgan  06:10                    │     On can meeting today please we still   │

@@ -3,10 +3,11 @@
 //! and the conversation's name (a zoomed tab's one pane says `[zoomed]`), shows its messages
 //! ([`super::timeline`]) and, below a divider joined to its border, its own composer: a prompt
 //! and the text, no box of its own. A pane that holds its view while messages come live below
-//! it says how many at its bottom edge (`↓ 3 new`), until the view reaches the newest.
+//! it says how many at its bottom edge (`↓ 3 new`), until the view reaches the newest. A thread
+//! pane has a close button on its top border, before the corner ([`crate::screen::close_button`]).
 //!
 //! ```text
-//! ╭ ▌#backend ─────────────────────╮╭ ▌⤷ Thread · #backend ──╮   a DM: ▌MK @Minsu Kim ● active
+//! ╭ ▌#backend ─────────────────────╮╭ ▌⤷ Thread · #backe…─ × ╮   a DM: ▌MK @Minsu Kim ● active
 //! │ MK Minsu Kim  Deploying  10:02 ││ MK Minsu Kim · 10:02   │
 //! ├─ Message #backend ─────────────┤├─ Reply ────────────────┤
 //! │ › Press i to write             ││ ›                      │
@@ -21,6 +22,7 @@ use crate::app::shell::Region;
 use crate::app::{App, Focus, PaneHandle};
 use crate::keymap::Ctx;
 use crate::screen::{self, FrameLayout, PaneLayout};
+use crate::tabbar;
 use crate::text::{clip, width};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -72,6 +74,19 @@ pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(Pan
     }
     if layout.panes.len() > 1 {
         join(f, layout, &spans);
+    }
+    // Last, over the borders and joins of the panes beside it: the close buttons.
+    let hovered = app.hovered_close();
+    for l in &layout.panes {
+        if let Some(at) = l.close {
+            let focused = app.focus() == Focus::Pane(PaneHandle::of(l.id));
+            let border = app.theme.border(focused);
+            let style = app.theme.pane_close(focused, hovered == Some(l.id));
+            let buf = f.buffer_mut();
+            buf.set_string(at.x - 1, at.y, " ", border);
+            buf.set_string(at.x, at.y, tabbar::CLOSE, style);
+            buf.set_string(at.x + 1, at.y, " ", border);
+        }
     }
 }
 
@@ -173,8 +188,8 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         spans.push(Span::styled(mark, t.presence(p)));
         spans.push(Span::styled(format!(" {} ", app.i18n.label(label)), t.muted()));
     }
-    // Cut as the composer's title is: with `…`, two cells of the border left before its corner.
-    let title = Line::from(fit(spans, usize::from(area.width).saturating_sub(4)));
+    // Cut as the composer's title is, with `…`, short of the corner or the close button.
+    let title = Line::from(fit(spans, layout.title_room()));
     let title_w = title.width() as u16;
     f.render_widget(panel(app, focused, title), area);
     // The glyph in its two-cell slot, when the title holds it and something after it.

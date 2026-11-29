@@ -4,7 +4,7 @@ assertion_line: 271
 expression: "demo::mask_hangul(&d.screen())"
 ---
 ╭ ▌A company ▾ · B @9 ───────╮ 1 #long-threads ×  2 ⤷ For cache timeout tic… ×
-│▎Home                   @24 │╭ ▌⤷ Thread · #long-threads ─────────────────────────────────────────────────────────────╮
+│▎Home                   @24 │╭ ▌⤷ Thread · #long-threads ────────────────────────────────────────────────────────── × ╮
 │ DMs                    ●11 ││ ───────────────────────────────────── 2026-01-06 ───────────────────────────────────── │
 │ Activity               @36 ││  H    Hana  08:35                                                                      │
 │ Files                      ││       For cache timeout ticket migration pager rollback branch tracing after a done on │
