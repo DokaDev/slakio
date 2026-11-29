@@ -16,7 +16,9 @@ use crate::db::Store;
 use crate::snapshot::{put_user, user};
 use rusqlite::{Row, params};
 use slakio_core::backend::Page;
-use slakio_core::model::{File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId};
+use slakio_core::model::{
+    File, FileId, Message, REACTION_USERS_MAX, Reaction, System, Target, ThreadSummary, Ts, UserId,
+};
 use slakio_core::sanitize::Remote;
 
 fn reactions(rs: &[Reaction]) -> String {
@@ -45,6 +47,23 @@ fn unreactions(text: &str) -> rusqlite::Result<Vec<Reaction>> {
             Ok(Reaction { name: Remote::new(c[0].clone()), count: n, mine, users: Vec::new() })
         })
         .collect()
+}
+
+/// Who reacted: one part per reaction, its people's ids joined by ' ' ('' when none names anyone).
+fn reaction_users(rs: &[Reaction]) -> String {
+    if rs.iter().all(|r| r.users.is_empty()) {
+        return String::new();
+    }
+    pack(&rs.iter().map(|r| r.users.iter().map(UserId::as_str).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>())
+}
+
+/// Give `rs` the people of `text` ([`reaction_users`]). Kept before they were (''), unreadable or
+/// not one part per reaction: who reacted stays unknown, as it is optional (never damage).
+fn with_users(rs: &mut [Reaction], text: &str) {
+    let Some(parts) = unpack(text).filter(|p| p.len() == rs.len()) else { return };
+    for (r, part) in rs.iter_mut().zip(parts) {
+        r.users = part.split(' ').filter(|u| UserId::plausible(u)).take(REACTION_USERS_MAX).map(UserId::new).collect();
+    }
 }
 
 /// The files of a message: five parts each (id, name, kind, size or empty, address or empty).
@@ -151,12 +170,14 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         (Some(n), Some(last)) => Some(ThreadSummary { replies: count(n)?, last_reply: Ts(uint(last)?) }),
         _ => None,
     };
+    let mut reactions = unreactions(&r.get::<_, String>("reactions")?)?;
+    with_users(&mut reactions, &r.get::<_, String>("reaction_users")?);
     Ok(Message {
         ts: Ts(uint(r.get("ts")?)?),
         user: UserId::new(r.get::<_, String>("user")?),
         text: Remote::new(r.get::<_, String>("text")?),
         thread,
-        reactions: unreactions(&r.get::<_, String>("reactions")?)?,
+        reactions,
         edited: r.get("edited")?,
         emoji_pictures: Vec::new(),
         system: unsystem(&r.get::<_, String>("system")?).map(Box::new),
@@ -193,8 +214,8 @@ impl Store {
         for m in &page.messages {
             tx.execute(
                 "INSERT OR REPLACE INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited,
-                     files, thumbs, system)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     files, thumbs, system, reaction_users)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     ws,
                     conv,
@@ -207,7 +228,8 @@ impl Store {
                     m.edited,
                     files(&m.files),
                     thumbs(&m.files),
-                    system(m.system.as_deref())
+                    system(m.system.as_deref()),
+                    reaction_users(&m.reactions)
                 ],
             )?;
         }

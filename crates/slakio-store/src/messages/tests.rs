@@ -16,7 +16,7 @@ fn the_newest_messages_come_back_as_they_were_kept_oldest_first() {
     // Every field set somewhere: a thread, reactions (one with a separator in its name), an edit.
     p.messages[0].thread = Some(ThreadSummary { replies: 3, last_reply: Ts(p.messages[0].ts.0 + 5) });
     p.messages[1].reactions = vec![
-        Reaction { name: Remote::new("+1"), count: 2, mine: true, users: Vec::new() },
+        Reaction { name: Remote::new("+1"), count: 2, mine: true, users: vec![UserId::new("U1"), UserId::new("U2")] },
         Reaction { name: Remote::new("3:odd:name"), count: 1, mine: false, users: Vec::new() },
     ];
     p.messages[2].edited = true;
@@ -130,6 +130,34 @@ fn a_damaged_reaction_list_is_an_error() {
     store.put_page(&page(&world, &t, None, 3), None, 1).unwrap();
     store.conn.execute("UPDATE messages SET reactions = '1:a1:22:no'", []).unwrap();
     assert!(store.newest_page(&t, 3).is_err());
+}
+
+#[test]
+fn a_row_kept_before_reactors_were_reads_them_as_unknown_not_damage() {
+    let world = World::new(9);
+    let mut store = writer("msg-reactors");
+    let t = target(&world, "general");
+    let mut p = page(&world, &t, None, 3);
+    let named = |ids: &[&str]| ids.iter().map(|u| UserId::new(*u)).collect::<Vec<_>>();
+    p.messages[2].reactions = vec![
+        Reaction { name: Remote::new("tada"), count: 7, mine: true, users: named(&["U1", "U2"]) },
+        Reaction { name: Remote::new("eyes"), count: 1, mine: false, users: Vec::new() },
+    ];
+    store.put_page(&p, None, 1).unwrap();
+    assert_eq!(store.newest_page(&t, 3).unwrap().unwrap().messages, p.messages, "who reacted is kept");
+    let wrong_count = pack(&["U1"]);
+    let hostile = pack(&["U1 U<b> U\u{7} UKEPT", ""]);
+    for kept in ["", "x", wrong_count.as_str()] {
+        store.conn.execute("UPDATE messages SET reaction_users = ?1", [kept]).unwrap();
+        let back = store.newest_page(&t, 3).unwrap().unwrap().messages;
+        let rs = &back[2].reactions;
+        assert_eq!(rs.iter().map(|r| (r.count, r.mine)).collect::<Vec<_>>(), [(7, true), (1, false)], "{kept:?}");
+        assert!(rs.iter().all(|r| r.users.is_empty()), "{kept:?}: unknown, not damage");
+        assert_eq!(back[..2], p.messages[..2]);
+    }
+    store.conn.execute("UPDATE messages SET reaction_users = ?1", [hostile.as_str()]).unwrap();
+    let back = store.newest_page(&t, 3).unwrap().unwrap().messages;
+    assert_eq!(back[2].reactions[0].users, named(&["U1", "UKEPT"]), "only plausible ids are read");
 }
 
 #[test]

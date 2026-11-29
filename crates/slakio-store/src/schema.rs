@@ -103,6 +103,9 @@ pub const MIGRATIONS: &[&str] = &[
     // 9: what a notice of Slack's about the conversation tells (packed: its kind's code, then
     // the texts it carries; '' for a message someone wrote); kept before: written.
     "ALTER TABLE messages ADD COLUMN system TEXT NOT NULL DEFAULT '';",
+    // 10: who reacted to a message (packed: one part per reaction, its people's ids joined by
+    // ' '; '' when no reaction names anyone); kept before: unknown.
+    "ALTER TABLE messages ADD COLUMN reaction_users TEXT NOT NULL DEFAULT '';",
 ];
 
 /// Where a database stands against `migrations`.
