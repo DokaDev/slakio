@@ -86,11 +86,12 @@ fn with_avatars_off_a_group_dm_starts_with_its_count() {
         assert_eq!(row(&screen, "8  "), format!("8  {}", others(lang, "Ann, Bob", 6)), "{at}");
         assert!(!screen.contains("@ Ann"), "no `@` before it: {at}");
         assert!(!lead_bold(&d, "8  "), "read: not bold: {at}");
-        // Unread: the count bold; the name cut to one and the others, the pill beside it.
+        // Unread: the count bold; the name in short (two and `+6`) where the words do not fit
+        // beside the pill.
         let (d, _) = with_group(w, h, lang, false, (8, 2));
         let screen = d.screen();
         let text = row(&screen, "8  ");
-        let fitted = [others(lang, "Ann, Bob", 6), others(lang, "Ann", 7)];
+        let fitted = [others(lang, "Ann, Bob", 6), "Ann, Bob +6".to_string()];
         assert!(fitted.iter().any(|f| text == format!("8  {f}")), "{text:?} {w}x{h} {lang:?}: {screen}");
         assert!(lead_bold(&d, "8  "), "unread: bold: {w}x{h} {lang:?}: {screen}");
         // Twelve people: `9+`, its name one cell closer.
@@ -174,5 +175,33 @@ fn a_group_dm_not_named_by_its_people_keeps_its_name() {
         d.app.model.merge(&ws, &snap, false);
         let screen = d.screen();
         assert_eq!(row(&screen, "3  "), "3  ann, bob, cy, dee", "{lang:?}: {screen}");
+    }
+}
+
+/// The demo's own group DM (Jiho Park, a Hangul name, Jiyoung Lee) in the 28-column list, at
+/// 80x24 and 120x40, en and ko, avatars off and on: in Home (at its end, `G`, as it opens) and in
+/// DMs its row keeps one whole
+/// name and the count of the others (`Jiho Park +2`), never a name cut to keep the words
+/// (`Ji… and 2 others`).
+#[test]
+fn the_demo_group_dm_keeps_a_whole_name_in_the_28_column_list() {
+    for ((w, h), lang) in SIZES.into_iter().flat_map(|s| LANGS.map(|l| (s, l))) {
+        for avatars in [false, true] {
+            for view in [View::Home, View::Dms] {
+                let mut d = Demo::with(w, h, lang, Settings { avatars, ..Settings::default() });
+                if view == View::Home {
+                    d.keys("G");
+                } else {
+                    d.app.show_unfolded(view);
+                }
+                let screen = d.screen();
+                let at = format!("{w}x{h} {lang:?} avatars {avatars} {view:?}: {screen}");
+                let line = screen.lines().find(|l| l.contains("Jiho Park +2"));
+                let line = line.unwrap_or_else(|| panic!("no `Jiho Park +2` row: {at}"));
+                let list = line.split("││").next().unwrap_or_default();
+                assert!(!list.contains('\u{2026}'), "no name cut: {list:?} {at}");
+                assert!(!list.contains("other") && !list.contains('\u{ba85}'), "no words: {list:?} {at}");
+            }
+        }
     }
 }

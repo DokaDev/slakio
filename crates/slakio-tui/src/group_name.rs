@@ -1,5 +1,5 @@
 //! A group DM's name: its people, two named and how many more (`Ann, Bob and 6 others`), in the
-//! UI language. Only a group DM named by its people's names (as the boot names it) is named so;
+//! UI language; in a narrow row shorter (`Ann, Bob +6`, `Ann +7`) before a name is cut. Only a group DM named by its people's names (as the boot names it) is named so;
 //! one named otherwise (Slack's handles, people not known) keeps its name as it is.
 
 use crate::app::model::Model;
@@ -28,24 +28,32 @@ pub fn short(names: &[String], i18n: &I18n) -> String {
     }
 }
 
-/// `names` in `room` cells: [`short`] when it fits; else one name and how many others; else
-/// that one name cut, the others said whole. Up to two names are cut as one text.
+/// `names` in `room` cells, the first form that fits: [`short`]; two names and how many more in
+/// short (`Ann, Bob +6`); one name and how many more (`Ann +7`); that one name cut, the count
+/// kept whole (`A… +7`); else that last form cut as one text. A name is never cut to keep the
+/// words of [`short`]. Two people: both, else one and `+1`, then as above.
 pub fn fit(names: &[String], i18n: &I18n, room: usize) -> String {
     let full = short(names, i18n);
     if width(&full) <= room {
         return full;
     }
-    let [first, _, _, ..] = names else { return clip(&full, room) };
+    let [first, second, ..] = names else { return clip(&full, room) };
+    if names.len() > 2 {
+        let two = plus(&format!("{first}, {second}"), names.len() - 2);
+        if width(&two) <= room {
+            return two;
+        }
+    }
     let rest = names.len() - 1;
-    let one = others(first, rest, i18n);
+    let one = plus(first, rest);
     if width(&one) <= room {
         return one;
     }
-    let left = room.saturating_sub(width(&others("", rest, i18n)));
-    if left == 0 {
+    let cut = clip(first, room.saturating_sub(width(&plus("", rest))));
+    if cut.is_empty() || cut == "…" {
         return clip(&one, room);
     }
-    others(&clip(first, left), rest, i18n)
+    plus(&cut, rest)
 }
 
 /// How `c` is named where it is named in short (titles, tabs, the status line): a group DM by
@@ -57,6 +65,11 @@ pub fn name(model: &Model, i18n: &I18n, c: &Conversation) -> String {
 /// The badge of a group DM of `n` people (the user left out): `n` up to 9, else `9+`.
 pub fn count(n: usize) -> String {
     if n > 9 { "9+".to_string() } else { n.to_string() }
+}
+
+/// `names` and how many more in short (`Ann, Bob +6`), the same in every language.
+fn plus(names: &str, count: usize) -> String {
+    format!("{names} +{count}")
 }
 
 fn others(names: &str, count: usize, i18n: &I18n) -> String {

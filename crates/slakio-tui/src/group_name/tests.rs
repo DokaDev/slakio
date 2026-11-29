@@ -31,18 +31,72 @@ fn eight_people_show_two_and_the_rest() {
     assert_eq!(short(&names(3), &ko()), "Ann, Bob \u{c678} 1\u{ba85}");
 }
 
+/// The demo's group DM: a Latin name, a Hangul one (no Hangul in source files), a Latin one.
+fn demo_group() -> Vec<String> {
+    ["Jiho Park", "\u{c774}\u{c11c}\u{c5f0}", "Jiyoung Lee"].iter().map(ToString::to_string).collect()
+}
+
 #[test]
-fn fit_keeps_the_suffix_whole_in_narrow_rows() {
-    let all = names(8);
-    assert_eq!(fit(&all, &en(), 40), "Ann, Bob and 6 others");
-    assert_eq!(fit(&all, &en(), 20), "Ann and 7 others");
-    assert_eq!(fit(&all, &en(), 15), "A\u{2026} and 7 others");
-    assert_eq!(fit(&all, &ko(), 15), "Ann, Bob \u{c678} 6\u{ba85}");
-    assert_eq!(fit(&all, &ko(), 10), "Ann \u{c678} 7\u{ba85}");
-    // No room for a name beside the suffix: the text is cut as a whole.
-    assert_eq!(fit(&all, &en(), 8), clip("Ann and 7 others", 8));
-    // Up to two names are cut as one text, as before.
-    assert_eq!(fit(&names(2), &en(), 6), clip("Ann, Bob", 6));
+fn fit_says_all_it_can_in_a_wide_row() {
+    let g = demo_group();
+    assert_eq!(fit(&g, &en(), 40), "Jiho Park, \u{c774}\u{c11c}\u{c5f0} and 1 other");
+    assert_eq!(fit(&g, &ko(), 40), "Jiho Park, \u{c774}\u{c11c}\u{c5f0} \u{c678} 1\u{ba85}");
+    assert_eq!(fit(&names(8), &en(), 40), "Ann, Bob and 6 others");
+    assert_eq!(fit(&names(2), &en(), 40), "Ann, Bob");
+}
+
+#[test]
+fn fit_at_28_cells_shortens_the_rest_before_a_name() {
+    let g = demo_group();
+    // en: the words do not fit (29 cells), two names and `+1` do.
+    assert_eq!(fit(&g, &en(), 28), "Jiho Park, \u{c774}\u{c11c}\u{c5f0} +1");
+    // ko: its words are shorter (24 cells) and fit.
+    assert_eq!(fit(&g, &ko(), 28), "Jiho Park, \u{c774}\u{c11c}\u{c5f0} \u{c678} 1\u{ba85}");
+    assert_eq!(fit(&g, &ko(), 22), "Jiho Park, \u{c774}\u{c11c}\u{c5f0} +1");
+}
+
+#[test]
+fn fit_in_a_list_row_keeps_one_whole_name_and_the_count() {
+    let g = demo_group();
+    // The list's rows (16 cells in Home, 18 in DMs): one whole name and all the others counted,
+    // never a name cut to keep the words (`Jiho… and 2 others`).
+    for room in [16, 18, 12] {
+        assert_eq!(fit(&g, &en(), room), "Jiho Park +2", "{room}");
+        assert_eq!(fit(&g, &ko(), room), "Jiho Park +2", "{room}");
+    }
+    assert_eq!(fit(&names(8), &en(), 15), "Ann, Bob +6");
+    assert_eq!(fit(&names(8), &ko(), 11), "Ann, Bob +6");
+    assert_eq!(fit(&names(8), &en(), 8), "Ann +7");
+}
+
+#[test]
+fn fit_cuts_the_name_last_and_keeps_the_count_whole() {
+    let g = demo_group();
+    for i18n in [en(), ko()] {
+        assert_eq!(fit(&g, &i18n, 11), "Jiho Pa\u{2026} +2");
+        assert_eq!(fit(&g, &i18n, 8), "Jiho\u{2026} +2");
+        // No room for a letter beside the count: cut as one text.
+        assert_eq!(fit(&g, &i18n, 4), "Jih\u{2026}");
+        assert_eq!(fit(&g, &i18n, 0), "");
+    }
+    // A Hangul name is cut by its cells, never split into first and last names.
+    let hangul_first = vec![g[1].clone(), g[0].clone(), g[2].clone()];
+    assert_eq!(fit(&hangul_first, &en(), 9), "\u{c774}\u{c11c}\u{c5f0} +2");
+    assert_eq!(fit(&hangul_first, &en(), 7), "\u{c774}\u{2026} +2");
+}
+
+#[test]
+fn fit_names_two_people_then_one_and_plus_one() {
+    let two = demo_group()[..2].to_vec();
+    for i18n in [en(), ko()] {
+        assert_eq!(fit(&two, &i18n, 28), "Jiho Park, \u{c774}\u{c11c}\u{c5f0}");
+        assert_eq!(fit(&two, &i18n, 17), "Jiho Park, \u{c774}\u{c11c}\u{c5f0}");
+        assert_eq!(fit(&two, &i18n, 16), "Jiho Park +1");
+        assert_eq!(fit(&two, &i18n, 8), "Jiho\u{2026} +1");
+        assert_eq!(fit(&two, &i18n, 3), "Ji\u{2026}");
+    }
+    // One person: the name, cut if it must be.
+    assert_eq!(fit(&names(1), &en(), 2), clip("Ann", 2));
 }
 
 #[test]

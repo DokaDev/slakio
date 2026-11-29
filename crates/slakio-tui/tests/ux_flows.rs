@@ -97,13 +97,15 @@ fn no_selection_is_drawn_underlined() {
 
 #[test]
 fn a_long_name_is_clipped_with_an_ellipsis_apart_from_its_badge() {
-    // A group DM's names are the longest in the list: its first one is cut, the others said.
+    // A group DM's names are the longest in the list: one whole name and how many more, never
+    // a name cut to keep the words; a space before its badge.
     let mut d = Demo::new(80, 40);
     d.keys("space d");
     let s = d.screen();
-    let row = s.lines().find(|l| l.contains("Jiho") && l.contains('…'));
-    let row = row.unwrap_or_else(|| panic!("a clipped name ends in …:\n{s}"));
-    let after = row.split('…').nth(1).unwrap();
+    let row = s.lines().find(|l| l.contains("Jiho Park +2"));
+    let row = row.unwrap_or_else(|| panic!("a group DM row of one name and the rest:\n{s}"));
+    assert!(!row.split("││").next().unwrap().contains('…'), "no name cut: {row}");
+    let after = row.split("Jiho Park +2").nth(1).unwrap();
     assert!(after.starts_with(' '), "a space between the name and its badge: {row}");
 }
 
