@@ -83,9 +83,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(Pan
             let border = app.theme.border(focused);
             let style = app.theme.pane_close(focused, hovered == Some(l.id));
             let buf = f.buffer_mut();
-            buf.set_string(at.x - 1, at.y, " ", border);
-            buf.set_string(at.x, at.y, tabbar::CLOSE, style);
-            buf.set_string(at.x + 1, at.y, " ", border);
+            buf.set_string(at.x, at.y, " ", border);
+            buf.set_string(at.x + 1, at.y, tabbar::CLOSE, style);
+            buf.set_string(at.x + 2, at.y, " ", border);
         }
     }
 }

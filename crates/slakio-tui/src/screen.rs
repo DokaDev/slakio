@@ -231,13 +231,13 @@ pub struct PaneLayout {
     pub id: PaneId,
     pub rect: Rect,
     pub parts: PaneParts,
-    /// The `×` drawn and clicked ([`close_button`]); `None` for a pane without one.
+    /// The ` × ` drawn, hovered and clicked ([`close_button`]); `None` for a pane without one.
     pub close: Option<Rect>,
 }
 
 impl PaneLayout {
     /// The most cells its title takes on the top border, from the cell after the corner: two of
-    /// the border are left before the other corner, or before the close button and its blanks.
+    /// the border are left before the other corner, or before the close button (` × `).
     pub fn title_room(&self) -> usize {
         usize::from(self.rect.width).saturating_sub(if self.close.is_some() { 6 } else { 4 })
     }
@@ -246,11 +246,12 @@ impl PaneLayout {
 /// The narrowest pane with a close button: its title keeps six cells.
 pub const CLOSE_MIN_WIDTH: u16 = 12;
 
-/// The close button of pane `area`, the one cell of its `×` on the top border, a blank either
-/// side of it before the corner (`─ × ╮`); `None` on a pane too narrow ([`CLOSE_MIN_WIDTH`]) or
-/// too low for it. Drawing puts the `×` there and the mouse closes the pane on it.
+/// The close button of pane `area`, the three cells of ` × ` on the top border before the corner
+/// (`─ × ╮`): the `×` and a blank either side of it, the corner and the border before it left out;
+/// `None` on a pane too narrow ([`CLOSE_MIN_WIDTH`]) or too low for it. Drawing puts ` × ` there,
+/// and the pointer tints it and a click closes the pane on any of its cells.
 pub fn close_button(area: Rect) -> Option<Rect> {
-    (area.width >= CLOSE_MIN_WIDTH && area.height >= 2).then(|| Rect::new(area.right() - 3, area.y, 1, 1))
+    (area.width >= CLOSE_MIN_WIDTH && area.height >= 2).then(|| Rect::new(area.right() - 4, area.y, 3, 1))
 }
 
 /// A whole frame: the regions and the panes shown in the work area.
