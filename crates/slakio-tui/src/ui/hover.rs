@@ -1,8 +1,8 @@
 //! What is under the mouse, drawn apart from the selection and quieter than it
 //! ([`crate::theme::Theme::paint_hover`]): a message of a pane, a row of the list. The selection
 //! keeps its own look; a message selected, or one in a range being made, is not hovered. A long
-//! message's "Show more" (or "Show less") row under the pointer is underlined, as a link is,
-//! selected or not.
+//! message's "Show more" (or "Show less") row and a thread's "N replies" link under the pointer
+//! are underlined, as a link is, selected or not.
 
 use crate::app::App;
 use crate::app::pane::Hit;
@@ -11,7 +11,8 @@ use ratatui::layout::Rect;
 
 /// Paint the message under the pointer in a pane's messages `area`: `hits` say which message
 /// each row drawn is of, `rows` are the rows a selection paints, with their message. A message
-/// `selected` stays as it is (a "Show more" row under the pointer is underlined all the same).
+/// `selected` stays as it is (a "Show more" row or a "N replies" link under the pointer is
+/// underlined all the same).
 pub(super) fn message(
     f: &mut Frame,
     app: &App,
@@ -23,7 +24,7 @@ pub(super) fn message(
     let Some(at) = app.hover_at().filter(|a| area.contains(*a)) else { return };
     let Some(hit) = hits.iter().find(|h| h.y == at.y) else { return };
     let i = hit.message;
-    if hit.more {
+    if hit.more || hit.link {
         underline(f, area, at.y);
     }
     if selected(i) {

@@ -24,12 +24,12 @@ pub(super) struct Pointer {
 }
 
 /// What is under the pointer: a row of the list (the row of an item, for its second line), or
-/// a message of a pane (`true`: on its "Show more" row, which is drawn apart). A change of it is
-/// what draws the screen again.
+/// a message of a pane (whether on its "Show more" row, on its "N replies" link: both are drawn
+/// apart). A change of it is what draws the screen again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HoverKey {
     List(usize),
-    Message(PaneId, usize, bool),
+    Message(PaneId, usize, bool, bool),
 }
 
 impl App {
@@ -65,22 +65,23 @@ impl App {
         list.get(row).is_some_and(|r| r.is_selectable()).then_some(row)
     }
 
-    /// The message of a pane under the pointer, as last drawn; whether on its "Show more" row.
-    fn hovered_message(&self) -> Option<(PaneId, usize, bool)> {
+    /// The message of a pane under the pointer, as last drawn; whether on its "Show more" row,
+    /// on its "N replies" link.
+    fn hovered_message(&self) -> Option<(PaneId, usize, bool, bool)> {
         let at = self.hover_at()?;
         let layout = *self.frame().pane_at(at)?;
         if !layout.parts.messages.contains(at) {
             return None;
         }
         let hit = self.work.pane(layout.id)?.hit(at.y)?;
-        Some((layout.id, hit.message, hit.more))
+        Some((layout.id, hit.message, hit.more, hit.link))
     }
 
     /// What is under the pointer now.
     pub(super) fn hover_key(&self) -> Option<HoverKey> {
         self.hovered_list_row()
             .map(HoverKey::List)
-            .or_else(|| self.hovered_message().map(|(id, i, more)| HoverKey::Message(id, i, more)))
+            .or_else(|| self.hovered_message().map(|(id, i, more, link)| HoverKey::Message(id, i, more, link)))
     }
 
     /// The terminal lost the focus: the pointer is gone with it, and the rest of a tip. `true`
