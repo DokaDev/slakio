@@ -335,10 +335,11 @@ fn more_emoji_than_the_terminal_holds_ask_a_frame_s_share_once_each_and_the_rest
     use slakio_core::images::emoji::Custom;
     use slakio_tui::images::EMOJI_PER_FRAME;
     let walls: Vec<String> = (0..200).map(|k| format!("wall-{k}")).collect();
-    let chips: Vec<String> = (0..65).map(|k| format!("chip-{k}")).collect();
+    let chips: Vec<String> = (0..=EMOJI_PER_FRAME).map(|k| format!("chip-{k}")).collect();
     let wall_text = walls.iter().map(|n| format!(":{n}:")).collect::<Vec<_>>().join(" ");
     let chip_names: Vec<&str> = chips.iter().map(String::as_str).collect();
-    for (text, last) in [(wall_text.as_str(), "wall-199"), ("hello", "chip-64")] {
+    let last_chip = format!("chip-{EMOJI_PER_FRAME}");
+    for (text, last) in [(wall_text.as_str(), "wall-199"), ("hello", last_chip.as_str())] {
         let (mut s, ws) = shown(&[(text, &chip_names)], 200, 50, true);
         let asked = frame(&mut s);
         let list = lists(&asked)[0].clone();
@@ -411,10 +412,17 @@ fn emoji_of_a_message_only_measured_off_screen_leave_the_share_to_those_shown() 
         give_picture(&mut s, r);
     }
     // Each height a frame of its own, as the binary draws and asks: what a frame still shows of
-    // the wall is asked and answered.
+    // the wall (its header, or only the blank row above it: a message counts as shown once any
+    // of it is) is asked and answered. The wall is out of view once the row under the last
+    // filler is the composer's border.
+    let wall_out = |screen: &str| {
+        let lines: Vec<&str> = screen.lines().collect();
+        let last = lines.iter().position(|l| l.contains("filler 2"));
+        last.is_some_and(|i| lines.get(i + 1).is_some_and(|next| next.contains("Message #deploys")))
+    };
     for h in (10..20).rev() {
         s.d.app.resize(100, h);
-        if !s.d.screen().contains("13:00") {
+        if wall_out(&s.d.screen()) {
             break;
         }
         for r in frame(&mut s) {
@@ -423,6 +431,7 @@ fn emoji_of_a_message_only_measured_off_screen_leave_the_share_to_those_shown() 
     }
     let screen = s.d.screen();
     assert!(!screen.contains("13:00") && screen.contains("oldest"), "{screen}");
+    assert!(wall_out(&screen), "the wall's top row is out of view:\n{screen}");
     assert_eq!(pictures(&frame(&mut s)), Vec::<Source>::new(), "a message only measured asks nothing:\n{screen}");
 }
 
@@ -740,7 +749,7 @@ fn signed_in_again_as_someone_else_the_pictures_kept_on_disk_go() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A guard of the loop past the room (64 pictures, a frame's share of emoji): 200 distinct emoji
+/// A guard of the loop past the room (160 pictures, a frame's share of emoji): 200 distinct emoji
 /// on one screen, each first ask refused by the budget, a frame every two seconds (past the
 /// first wait of a photo or an emoji): each is asked twice at most, only a frame's share of them
 /// ever, and it settles.
@@ -975,4 +984,32 @@ fn a_name_the_list_lacks_reads_it_again_once_a_quarter_hour_through_the_same_che
     assert!(lists(&frame(&mut s)).is_empty(), "a second within fifteen minutes: none");
     s.d.now += REREAD_AFTER / 2;
     assert_eq!(lists(&frame(&mut s)).len(), 1, "fifteen minutes on: one more");
+}
+
+/// A busy screen of the owner's kind: 80 distinct emoji of the workspace's own, each drawn as its
+/// picture, none left as text, each asked for once.
+#[test]
+fn eighty_distinct_emoji_on_one_screen_are_all_drawn_as_pictures() {
+    use slakio_core::images::emoji::Custom;
+    let names: Vec<String> = (0..80).map(|k| format!("sand-{k}")).collect();
+    let text = names.iter().map(|n| format!(":{n}:")).collect::<Vec<_>>().join(" ");
+    let (mut s, ws) = shown(&[(text.as_str(), &[])], 200, 50, true);
+    let list = lists(&frame(&mut s))[0].clone();
+    let emoji =
+        names.iter().map(|n| (n.clone(), Custom::Picture(slakio_world::emoji::picture(ws.as_str(), n)))).collect();
+    s.b.push(Envelope { generation: list.id, event: Event::Emoji { emoji, truncated: false } });
+    s.pump();
+    let mut all: Vec<Source> = Vec::new();
+    for _ in 0..20 {
+        for r in frame(&mut s) {
+            all.extend(pictures(std::slice::from_ref(&r)));
+            give_picture(&mut s, &r);
+        }
+    }
+    let distinct: std::collections::HashSet<&Source> = all.iter().collect();
+    assert_eq!((distinct.len(), all.len()), (80, 80), "each asked once");
+    assert!(frame(&mut s).is_empty(), "settled");
+    let screen = s.d.screen();
+    assert!(!screen.contains(":sand-"), "none left as text:\n{screen}");
+    assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 160, "eighty pictures, two cells each");
 }
