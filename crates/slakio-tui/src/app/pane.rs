@@ -21,6 +21,7 @@ use slakio_core::layout::PaneId;
 use slakio_core::model::{Message, Target, ThreadSummary, Ts, UserId};
 use slakio_core::sanitize::Safe;
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 /// Targets a pane's back history keeps.
 pub const HISTORY: usize = 50;
@@ -127,12 +128,13 @@ impl Shown {
 }
 
 /// A row of a pane as last drawn, for the mouse: the message on it, and whether it is the
-/// message's "N replies" link.
+/// message's "N replies" link, or its "Show more" (or "Show less") row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     pub y: u16,
     pub message: usize,
     pub link: bool,
+    pub more: bool,
 }
 
 /// A link of a message as last drawn, for the mouse and for `o`: its row, its cells `[x0, x1)`,
@@ -214,6 +216,11 @@ pub struct Pane {
     pub history: History,
     /// The rows drawn last, by drawing (only it knows the rows' heights).
     pub hits: RefCell<Vec<Hit>>,
+    /// The long messages laid out last with a "Show more" (or "Show less") row, on screen or
+    /// not, by drawing: the key that unfolds one does it only there.
+    pub folds: RefCell<Vec<Ts>>,
+    /// The long messages shown whole (their "Show more" taken), by their timestamp.
+    pub expanded: HashSet<Ts>,
     /// The links drawn last, by drawing.
     pub links: RefCell<Vec<LinkSpot>>,
     /// The reactions and emoji pictures drawn last, by drawing.
@@ -252,6 +259,8 @@ impl Pane {
             thread: None,
             history: History::default(),
             hits: RefCell::new(Vec::new()),
+            folds: RefCell::new(Vec::new()),
+            expanded: HashSet::new(),
             links: RefCell::new(Vec::new()),
             tips: RefCell::new(Vec::new()),
             links_moved: Cell::new(None),
@@ -334,6 +343,13 @@ impl Pane {
         self.to_root = false;
         self.follow();
         self.selected = tl.items.last().map(|m| m.ts);
+    }
+
+    /// Show long message `ts` whole, or fold it again.
+    pub fn fold(&mut self, ts: Ts) {
+        if !self.expanded.remove(&ts) {
+            self.expanded.insert(ts);
+        }
     }
 
     /// The message this thread pane is the thread of, when loaded in `tl` (its timeline).
