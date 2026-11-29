@@ -24,7 +24,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use slakio_core::backend::Hit;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::WorkspaceId;
@@ -33,7 +33,7 @@ use slakio_core::sanitize::Remote;
 pub(super) fn draw(f: &mut Frame, app: &App) {
     let t = &app.theme;
     let Some(b) = app.search_box() else { return };
-    f.render_widget(Clear, b.rect);
+    super::clear_box(f, b.rect);
     f.buffer_mut().set_style(b.rect, t.surface());
     let w = usize::from(b.rect.width);
     let ws = app.search_scope().cloned();

@@ -13,7 +13,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use slakio_core::i18n::Label;
 
 /// The widest "completes to" column; longer names end in `…`.
@@ -23,7 +23,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
     let t = &app.theme;
     let Some(b) = app.palette_box_in(f.area()) else { return };
     let rows = app.palette_rows();
-    f.render_widget(Clear, b.rect);
+    super::clear_box(f, b.rect);
     f.buffer_mut().set_style(b.rect, t.surface());
     let w = usize::from(b.rect.width);
     let title = clip(&format!(" {} ", app.i18n.label(Label::PaletteTitle)), w.saturating_sub(4));

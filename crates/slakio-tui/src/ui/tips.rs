@@ -36,7 +36,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use slakio_core::i18n::Label;
 use slakio_core::layout::PaneId;
 
@@ -119,7 +119,7 @@ fn draw_box(
     let x = x0.saturating_sub(1).clamp(bounds.x, bounds.right() - w);
     let rect = Rect { x, y, width: w, height: h };
     let t = &app.theme;
-    f.render_widget(Clear, rect);
+    super::clear_box(f, rect);
     f.buffer_mut().set_style(rect, t.surface());
     // The border of every other popup (the palette, the help, the reactions), so the tip reads
     // as a box above the timeline in every theme.

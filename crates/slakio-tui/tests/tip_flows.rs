@@ -92,24 +92,25 @@ fn moved(s: &mut Scripted, x: u16, y: u16) -> bool {
     s.d.mouse(MouseEventKind::Moved, x, y)
 }
 
-/// The tip drawn in `after` that `before` did not have: its box (every cell that changed is in
-/// it, its corners are the box's) and its text, its lines joined.
+/// The tip drawn in `after` that `before` did not have: its box (nothing changed outside it but
+/// the first cell of a wide character its edge cut, now a blank) and its text, its lines joined.
 fn tip_box(before: &Buffer, after: &Buffer) -> Option<(Rect, String)> {
-    let area = after.area;
-    let changed: Vec<(u16, u16)> = (0..area.height)
-        .flat_map(|y| (0..area.width).map(move |x| (x, y)))
-        .filter(|&(x, y)| before[(x, y)] != after[(x, y)])
-        .collect();
-    let x0 = changed.iter().map(|c| c.0).min()?;
-    let y0 = changed.iter().map(|c| c.1).min()?;
-    let x1 = changed.iter().map(|c| c.0).max()?;
-    let y1 = changed.iter().map(|c| c.1).max()?;
-    let corners = [(x0, y0, "╭"), (x1, y0, "╮"), (x0, y1, "╰"), (x1, y1, "╯")];
-    for (x, y, c) in corners {
-        assert_eq!(after[(x, y)].symbol(), c, "a box, and nothing changed outside it");
+    let cells = (0..after.area.height).flat_map(|y| (0..after.area.width).map(move |x| (x, y)));
+    let changed: Vec<(u16, u16)> = cells.filter(|&(x, y)| before[(x, y)] != after[(x, y)]).collect();
+    let &(x0, y0) = changed.iter().find(|&&(x, y)| after[(x, y)].symbol() == "╭")?;
+    let x1 = (x0 + 1..after.area.width).find(|&x| after[(x, y0)].symbol() == "╮")?;
+    let y1 = (y0 + 1..after.area.height).find(|&y| after[(x0, y)].symbol() == "╰")?;
+    assert_eq!(after[(x1, y1)].symbol(), "╯", "a box");
+    let rect = Rect { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+    for &(x, y) in changed.iter().filter(|&&(x, y)| !rect.contains((x, y).into())) {
+        let (mut blank, first) = (before[(x, y)].clone(), if x < x0 { x } else { x1 });
+        blank.set_symbol(" ");
+        let cut = (x + 1 == x0 || x == x1 + 1) && slakio_tui::text::width(before[(first, y)].symbol()) == 2;
+        let kept = (y0..=y1).contains(&y) && !is_placeholder(before[(x, y)].symbol()) && after[(x, y)] == blank;
+        assert!(cut && kept, "a box, and nothing changed outside it but a wide character it cut: ({x}, {y})");
     }
     let text: Vec<String> = (y0 + 1..y1).map(|y| pictures::text_at(after, y, x0 + 1, x1).trim().to_string()).collect();
-    Some((Rect { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, text.join(" ")))
+    Some((rect, text.join(" ")))
 }
 
 /// Rest the pointer on `spot` until its tip shows: the tip's box and text.

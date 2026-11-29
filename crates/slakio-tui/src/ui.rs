@@ -151,7 +151,7 @@ fn draw_welcome(f: &mut Frame, app: &App, area: Rect) {
 /// (its keys). Hands back the inside.
 fn modal(f: &mut Frame, app: &App, rect: Rect, title: &str, footer: &str) -> Rect {
     let t = &app.theme;
-    f.render_widget(Clear, rect);
+    clear_box(f, rect);
     f.buffer_mut().set_style(rect, t.surface());
     let w = usize::from(rect.width);
     let title = clip(&format!(" {title} "), w.saturating_sub(4));
@@ -166,6 +166,29 @@ fn modal(f: &mut Frame, app: &App, rect: Rect, title: &str, footer: &str) -> Rec
     }
     f.render_widget(block, rect);
     screen::inner(rect)
+}
+
+/// Clear `rect` for a box over what is drawn. A wide character the box's left or right edge
+/// cuts is blanked first: a terminal draws a wide character whole, over the border's cell. A
+/// picture's cell stays as it is (it is one column wide, so never cut).
+fn clear_box(f: &mut Frame, rect: Rect) {
+    let buf = f.buffer_mut();
+    let rect = rect.intersection(buf.area);
+    for y in rect.top()..rect.bottom() {
+        for edge in [rect.left(), rect.right()] {
+            // A character starts at most three columns before the edge it goes past.
+            for x in edge.saturating_sub(3).max(buf.area.left())..edge {
+                let sym = buf[(x, y)].symbol();
+                let end = x + crate::text::width(sym) as u16;
+                if end > edge && !crate::images::graphics::is_placeholder(sym) {
+                    for c in x..end.min(buf.area.right()) {
+                        buf[(c, y)].set_symbol(" ");
+                    }
+                }
+            }
+        }
+    }
+    f.render_widget(Clear, rect);
 }
 
 fn draw_too_small(f: &mut Frame, app: &App, area: Rect) {
