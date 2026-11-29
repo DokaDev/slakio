@@ -3,6 +3,7 @@
 
 use super::ahead::AHEAD_PAUSE;
 use super::cached::LOOKUPS_MAX;
+use super::decode::Shape;
 use super::{
     CDN_IN_FLIGHT_MAX, CHIP_PHOTO, Entry, FAILED_MAX, FETCHED_BYTES_MAX, FETCHED_MAX, IN_FLIGHT_MAX, Images, Job, Key,
     PHOTO, Why, backoff, note,
@@ -96,6 +97,11 @@ impl Images {
         // Each kind's first picture past its bound is told, not every one after it.
         let mut told = [false; 2];
         for (ws, key, _) in wanted {
+            // A tip's large emoji comes from the disk only (looked for above): its picture was
+            // fetched once already, for its two cells.
+            if key.1 == Shape::BigEmoji {
+                continue;
+            }
             let (of_kind, most, kind) = match key.0 {
                 Source::Thumb(_) => (self.in_flight_files(), IN_FLIGHT_MAX, 0),
                 Source::Avatar(_) | Source::Emoji(_) => (self.in_flight_cdn(), CDN_IN_FLIGHT_MAX, 1),

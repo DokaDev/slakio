@@ -69,6 +69,7 @@ pub(crate) fn shape_word(shape: Shape) -> &'static str {
     match shape {
         Shape::Preview => "preview",
         Shape::Emoji => "emoji",
+        Shape::BigEmoji => "big-emoji",
         s if s == super::CHIP_PHOTO => "chip",
         Shape::Photo { .. } => "photo",
     }
