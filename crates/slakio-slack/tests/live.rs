@@ -861,6 +861,34 @@ fn a_profile_change_pushes_the_person_with_their_photo_now_and_asks_nothing() {
     });
 }
 
+/// An own emoji added, removed or renamed is pushed as the change, its value through the same
+/// host check as the list's, with nothing asked of Slack.
+#[test]
+fn an_emoji_change_is_pushed_through_the_host_check_and_asks_nothing() {
+    use slakio_core::images::emoji::Change;
+    rt().block_on(async {
+        let mut r = Run::new(QUICK).await;
+        r.boot().await;
+        r.connected().await;
+        let asked = r.fake.log().len();
+        let pic = slakio_world::emoji::picture(r.ws().id.as_str(), "sand-cat");
+        r.fake.push(&json!({"type": "emoji_changed", "subtype": "add", "name": "sand-cat", "value": pic}));
+        let Live::Emoji { workspace, change } = r.live().await else { panic!("an emoji change") };
+        assert_eq!(workspace, r.ws().id);
+        assert_eq!(change, Change::Added { name: "sand-cat".into(), value: pic.clone() });
+        r.fake.push(&json!({"type": "emoji_changed", "subtype": "add", "name": "far", "value": "https://evil.example/f.png"}));
+        let Live::Emoji { change, .. } = r.live().await else { panic!("an emoji change") };
+        assert_eq!(change, Change::Removed { names: vec!["far".into()] }, "another host: never trusted");
+        r.fake.push(&json!({"type": "emoji_changed", "subtype": "rename", "old_name": "sand-cat", "new_name": "dune", "value": pic}));
+        let Live::Emoji { change, .. } = r.live().await else { panic!("an emoji change") };
+        assert_eq!(change, Change::Renamed { from: "sand-cat".into(), to: "dune".into(), value: pic });
+        r.fake.push(&json!({"type": "emoji_changed", "subtype": "remove", "names": ["dune"]}));
+        let Live::Emoji { change, .. } = r.live().await else { panic!("an emoji change") };
+        assert_eq!(change, Change::Removed { names: vec!["dune".into()] });
+        assert_eq!(r.fake.log().len(), asked, "nothing asked of Slack");
+    });
+}
+
 /// Slack saying the sidebar's sections changed reads them again a moment later, once for every
 /// such event meanwhile, and never sooner than the gap after the read before; anything else
 /// reads nothing. The sections pushed place every conversation of the boot.

@@ -230,3 +230,45 @@ fn a_name_the_list_has_not_is_told_once_a_workspace() {
     assert_eq!(text.matches(&line).count(), 1, "once: {text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn listed(c: &mut Customs, r: &mut Requests, now: Instant, w: &str, emoji: Vec<(String, Custom)>) {
+    c.get(&ws(w), "party");
+    c.ask(r, now);
+    let id = asked(r)[0].0;
+    assert!(c.answered(id, emoji, false));
+}
+
+#[test]
+fn a_live_change_patches_the_list_in_place_and_asks_nothing() {
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    let pic = |n: &str| format!("https://{}/T1/{n}/abc.png", slakio_core::images::EMOJI_HOSTS[0]);
+    let added = Change::Added { name: "sand".into(), value: pic("sand") };
+    assert!(!c.changed(&ws("T1"), &added), "no list yet: nothing to patch (the list will say it)");
+    listed(&mut c, &mut r, now, "T1", vec![("party".into(), Custom::Picture(pic("party")))]);
+    assert!(c.changed(&ws("T1"), &added));
+    assert_eq!(c.get(&ws("T1"), "sand"), Some(&Custom::Picture(pic("sand"))));
+    let hostile = Change::Added { name: "far".into(), value: "https://evil.example/far.png".into() };
+    c.changed(&ws("T1"), &hostile);
+    assert_eq!(c.get(&ws("T1"), "far"), None, "never trusted");
+    c.changed(&ws("T1"), &Change::Renamed { from: "sand".into(), to: "dune".into(), value: pic("dune") });
+    assert_eq!((c.get(&ws("T1"), "sand"), c.get(&ws("T1"), "dune")), (None, Some(&Custom::Picture(pic("dune")))));
+    c.changed(&ws("T1"), &Change::Removed { names: vec!["dune".into()] });
+    assert_eq!(c.get(&ws("T1"), "dune"), None);
+    assert!(!c.ask(&mut r, now), "nothing asked");
+    assert!(asked(&mut r).is_empty());
+}
+
+#[test]
+fn a_change_not_read_or_while_the_list_comes_forgets_the_list() {
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    listed(&mut c, &mut r, now, "T1", vec![("party".into(), Custom::Standard("tada".into()))]);
+    assert!(c.changed(&ws("T1"), &Change::Unread));
+    assert_eq!(c.get(&ws("T1"), "party"), None, "forgotten");
+    assert!(c.ask(&mut r, now), "read again when next wanted");
+    let id = asked(&mut r)[0].0;
+    // While it comes, a change it may predate: its answer is not waited for, the list asked again.
+    assert!(!c.changed(&ws("T1"), &Change::Removed { names: vec!["party".into()] }));
+    assert!(!c.answered(id, Vec::new(), false), "the older answer is not taken");
+    c.get(&ws("T1"), "party");
+    assert!(c.ask(&mut r, now));
+}
