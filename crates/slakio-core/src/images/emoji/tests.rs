@@ -318,7 +318,7 @@ fn an_emoji_added_live_draws_as_a_listed_one_and_an_alias_follows_the_set() {
 #[test]
 fn a_removed_emoji_takes_its_aliases_and_a_renamed_one_moves_with_them() {
     let mut set = set_of(&[("party-blob", &pic("party-blob")), ("blob2", "alias:party-blob"), ("cat", &pic("cat"))]);
-    assert!(apply(&mut set, &Change::Removed { names: vec!["party-blob".into()] }));
+    assert!(apply(&mut set, &Change::Removed { names: vec!["party-blob".into(), "blob2".into()] }));
     assert_eq!((set.get("party-blob"), set.get("blob2")), (None, None), "its alias went with it");
     assert_eq!(set.get("cat"), Some(&Custom::Picture(pic("cat"))));
     let mut set = set_of(&[("party-blob", &pic("party-blob")), ("blob2", "alias:party-blob")]);
@@ -348,4 +348,14 @@ fn a_live_change_reads_jamo_names_as_syllables_and_keeps_the_names_cap() {
     assert_eq!((full.len(), full.get("one-more")), (NAMES_MAX, None), "at the cap: not kept");
     apply(&mut full, &Change::Added { name: "e0".into(), value: pic("e0") });
     assert_eq!(full.get("e0"), Some(&Custom::Picture(pic("e0"))), "a name it has changes in place");
+}
+
+#[test]
+fn removing_only_an_alias_keeps_the_emoji_it_names_and_its_other_aliases() {
+    let mut set =
+        set_of(&[("party-blob", &pic("party-blob")), ("blob2", "alias:party-blob"), ("blob3", "alias:party-blob")]);
+    assert!(apply(&mut set, &Change::Removed { names: vec!["blob2".into()] }));
+    assert_eq!(set.get("blob2"), None);
+    assert_eq!(set.get("party-blob"), Some(&Custom::Picture(pic("party-blob"))), "the emoji stays");
+    assert_eq!(set.get("blob3"), Some(&Custom::Picture(pic("party-blob"))), "its other alias stays");
 }
