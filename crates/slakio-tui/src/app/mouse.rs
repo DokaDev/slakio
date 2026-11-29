@@ -34,7 +34,9 @@ impl App {
             self.pointer.at = Some(at);
         }
         let routed = self.route(m, now);
-        routed || self.hover_key() != before
+        // A motion rests on what is under it; a click or the wheel ends the rest.
+        let tip = if motion { self.tip_moved(now) } else { self.tips.hush() };
+        routed || self.hover_key() != before || tip
     }
 
     /// The mouse, to the popup that takes it or to the screen.

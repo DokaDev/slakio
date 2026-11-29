@@ -82,11 +82,11 @@ impl App {
             .or_else(|| self.hovered_message().map(|(id, i)| HoverKey::Message(id, i)))
     }
 
-    /// The terminal lost the focus: the pointer is gone with it. `true` when something was
-    /// hovered.
+    /// The terminal lost the focus: the pointer is gone with it, and the rest of a tip. `true`
+    /// when something was hovered.
     pub(super) fn pointer_gone(&mut self) -> bool {
         let was = self.hover_key().is_some();
         self.pointer.at = None;
-        was
+        self.tips.hush() || was
     }
 }

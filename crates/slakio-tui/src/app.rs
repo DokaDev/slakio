@@ -183,6 +183,8 @@ pub struct App {
     effects: Vec<Effect>,
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
+    /// What the pointer rests on, for its tip ([`tips`]).
+    tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
     tab_drag: Option<usize>,
     /// The seam between panes being dragged ([`splits`]).
@@ -235,6 +237,7 @@ impl App {
             boots: Vec::new(),
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
+            tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
             restoring: None,
@@ -263,6 +266,7 @@ impl App {
     pub fn resize(&mut self, width: u16, height: u16) {
         self.size = Rect::new(0, 0, width, height);
         self.pointer.at = None;
+        self.tips.hush();
         self.shell.scroll(self.list_height());
     }
 
@@ -336,6 +340,7 @@ impl App {
         match ev {
             // Release and repeat events come only with kitty flags this app never asks for; a press counts.
             Event::Key(k) if k.kind == KeyEventKind::Press => {
+                self.tips.hush();
                 let key = KeyChord::from_event(&k);
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is

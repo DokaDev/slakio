@@ -9,7 +9,8 @@
 //!   view switcher (and [`switcher`], the workspace switcher); [`tabbar`] — the work area's
 //!   tabs, when there are two or more; [`timeline`] — a pane's messages;
 //!   [`statusline`] — the bottom line with its hints; [`empty`] — empty states that list keys;
-//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`] — the popups.
+//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`] — the popups; [`tips`] — the
+//!   tip over what the pointer rests on, under them.
 //!
 //! Names and messages drawn here are remote text ([`slakio_core::sanitize::Remote`]): it can
 //! only be drawn through the sanitiser (`line()`, `block()`), never as it came. A test keeps
@@ -33,6 +34,7 @@ mod statusline;
 mod switcher;
 mod tabbar;
 pub mod timeline;
+mod tips;
 mod todos;
 mod work;
 
@@ -76,6 +78,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
         if let Some(bar) = app.tab_bar() {
             tabbar::draw(f, app, &bar);
         }
+        tips::draw_hover(f, app);
     }
     statusline::draw(f, app, status, now);
     // The popups bottom up, in the order the keys and the mouse follow; the palette and the
