@@ -291,7 +291,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     }
     if pane.visual.is_none() {
         let in_range = |i: usize| range.is_some_and(|(a, b)| (a..=b).contains(&i));
-        super::hover::message(f, app, area, &hits, &paint_rows, in_range);
+        super::hover::message(f, app, area, (&hits, &tips), &paint_rows, in_range);
     }
     // Where the selection is, for a change that must not move it ([`Pane::held`]).
     let below = sel_last.map(|y| usize::from(area.bottom() - 1 - y));

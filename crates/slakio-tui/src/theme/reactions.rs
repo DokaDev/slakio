@@ -4,7 +4,9 @@
 
 use super::code::{contrast, mix};
 use super::{Kind, Theme};
+use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
+use std::ops::Range;
 
 /// The percent of body text mixed into the background for a reaction chip a theme file leaves
 /// out ([`Theme::derive_reactions`]).
@@ -19,6 +21,10 @@ pub const CHANNEL_APART: u8 = 8;
 /// The least contrast of the accent count on the user's own chip; under it the count is body
 /// text.
 const COUNT_ON_MINE: f64 = 3.0;
+
+/// The percent of the accent mixed into a chip's colour under the pointer
+/// ([`Theme::paint_chip_hover`]).
+pub const CHIP_HOVER_SHARE: u16 = 25;
 
 /// How a reaction chip is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +71,36 @@ impl Theme {
             true => self.accent().bg(chip).add_modifier(Modifier::BOLD),
         };
         ChipLook { body, count, cap: cap(Some(chip)) }
+    }
+
+    /// Paint the reaction chip under the pointer, the cells `xs` of row `y` already drawn, so it
+    /// reads as something to click: with 24-bit colour the chip's colour (its cells', its caps')
+    /// takes [`CHIP_HOVER_SHARE`] percent of the accent; any other cell of it (no chip colour:
+    /// the 16-color theme, no colour at all, a theme file's style) is reversed. A picture's cell
+    /// stays as it is.
+    pub fn paint_chip_hover(&self, buf: &mut Buffer, y: u16, xs: Range<u16>) {
+        let area = buf.area;
+        if !(area.top()..area.bottom()).contains(&y) {
+            return;
+        }
+        let tint = |c: Color| {
+            (self.kind == Kind::Truecolor && self.reaction_bg(c))
+                .then(|| mix(self.accent, c, CHIP_HOVER_SHARE))
+                .flatten()
+        };
+        for x in xs.start.max(area.left())..xs.end.min(area.right()) {
+            let cell = &mut buf[(x, y)];
+            if crate::images::graphics::is_placeholder(cell.symbol()) {
+                continue;
+            }
+            match (tint(cell.bg), tint(cell.fg)) {
+                (Some(bg), _) => cell.bg = bg,
+                (None, Some(fg)) => cell.fg = fg,
+                (None, None) => {
+                    cell.modifier.insert(Modifier::REVERSED);
+                }
+            }
+        }
     }
 
     /// `c` is the background of a reaction chip (kept under a bar painted over its row), and of

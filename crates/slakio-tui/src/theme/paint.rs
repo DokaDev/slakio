@@ -310,4 +310,51 @@ mod tests {
             }
         }
     }
+
+    /// A reaction chip under the pointer (a cap or a pad, its emoji, its count, a cap or a pad,
+    /// a picture's cells): with 24-bit colour each of its cells on the chip's colour and its
+    /// caps take a wash of the accent, without colours each is reversed; its text as it was. The
+    /// picture's cells and every cell past the chip stay as they are.
+    #[test]
+    fn a_chip_under_the_pointer_takes_a_wash_or_is_reversed_its_picture_kept() {
+        let others = [resolve("terminal", false, Background::Dark), Theme::no_color()];
+        for t in BUILTINS.iter().copied().chain(others.iter()) {
+            for mine in [false, true] {
+                let n = format!("{} mine={mine}", t.name);
+                let area = Rect::new(0, 0, 14, 1);
+                let mut buf = Buffer::empty(area);
+                buf.set_style(area, t.base());
+                let look = t.reaction_chip(mine);
+                let (left, right) = match look.cap {
+                    Some(cap) => (("\u{E0B6}", cap), ("\u{E0B4}", cap)),
+                    None => ((" ", look.body), (" ", look.body)),
+                };
+                buf.set_string(1, 0, left.0, left.1);
+                buf.set_string(2, 0, "ab", look.body);
+                let mut picture = Style::new().fg(graphics::color(0x0012_3456));
+                picture.bg = look.body.bg;
+                buf.set_string(4, 0, graphics::row(0, 2), picture);
+                buf.set_string(6, 0, " 2", look.count);
+                buf.set_string(8, 0, right.0, right.1);
+                buf.set_string(10, 0, "ok", t.text());
+                let before = buf.clone();
+                t.paint_chip_hover(&mut buf, 0, 1..9);
+                for x in 0..14 {
+                    let (b, a) = (&before[(x, 0)], &buf[(x, 0)]);
+                    if !(1..9).contains(&x) || (4..6).contains(&x) {
+                        assert_eq!(a, b, "{n}: cell {x} stays");
+                        continue;
+                    }
+                    assert_eq!(a.symbol(), b.symbol(), "{n}: cell {x}");
+                    if t.kind == Kind::Truecolor && look.cap.is_some() {
+                        let washed = if x == 1 || x == 8 { (a.fg, b.bg) } else { (b.fg, a.bg) };
+                        assert_eq!((a.fg, a.bg, a.modifier), (washed.0, washed.1, b.modifier), "{n}: cell {x}");
+                        assert_ne!(a, b, "{n}: cell {x} washed");
+                    } else {
+                        assert!(a.modifier.contains(ratatui::style::Modifier::REVERSED), "{n}: cell {x} reversed");
+                    }
+                }
+            }
+        }
+    }
 }
