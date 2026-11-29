@@ -3,9 +3,10 @@
 //! tips say under the mouse). A message with neither is said in the status line instead.
 //!
 //! It sits in the middle of the pane's messages (never over the composer). It scrolls by
-//! reaction, so who reacted always shows under its reaction, and the reactions get its rows
-//! before the status does. `j`/`k` (and the arrows) scroll it, any other key closes it; the wheel
-//! scrolls it, a press outside it closes it. Text only, as the tips.
+//! reaction, so who reacted always shows under its reaction. The status, while it shows, is a
+//! first line that never scrolls; the reactions get the rows before it does. `j`/`k` (and the
+//! arrows) scroll it, any other key closes it; the wheel scrolls it, a press outside it closes
+//! it. Text only, as the tips.
 
 use super::super::App;
 use super::super::overlay::Layer;
@@ -91,10 +92,9 @@ fn ellipsis(line: &str, w: usize) -> String {
 }
 
 /// The rows `room` rows show from reaction `top` on, names `w` cells wide, and the reaction
-/// after the last one in view. Reactions get the rows first: each one whole, with who reacted
-/// under it (never who without the reaction), the first one in view cut to fit if it must be.
-/// The author's `status` comes first, at the top only, in a row left over.
-fn layout(status: Option<&String>, groups: &[Group], top: usize, room: usize, w: usize) -> (Vec<Row>, usize) {
+/// after the last one in view. Each reaction shows whole, with who reacted under it (never who
+/// without the reaction), the first one in view cut to fit if it must be.
+fn layout(groups: &[Group], top: usize, room: usize, w: usize) -> (Vec<Row>, usize) {
     let mut rows = Vec::new();
     let mut end = top;
     for g in groups.iter().skip(top) {
@@ -111,12 +111,6 @@ fn layout(status: Option<&String>, groups: &[Group], top: usize, room: usize, w:
             *last = ellipsis(last, w);
         }
         end += 1;
-    }
-    if top == 0
-        && rows.len() < room
-        && let Some(s) = status
-    {
-        rows.insert(0, Row::Status(s.clone()));
     }
     (rows, end)
 }
@@ -196,10 +190,18 @@ impl App {
         let h = u16::try_from(need).unwrap_or(u16::MAX).saturating_add(2).min(bounds.height);
         let rect =
             Rect { x: bounds.x + (bounds.width - w) / 2, y: bounds.y + (bounds.height - h) / 2, width: w, height: h };
-        let room = usize::from(h - 2);
+        // The author's status is a first line that never scrolls, kept while every reaction
+        // still fits whole under it (so it never comes and goes as the popup scrolls); the
+        // reactions get the rows before it does.
+        let tallest = groups.iter().map(Group::height).max().unwrap_or(0);
+        let header = status.filter(|_| usize::from(h - 2) > tallest);
+        let room = usize::from(h - 2) - usize::from(header.is_some());
         let max = furthest(&groups, room);
         let top = d.top.min(max);
-        let (rows, end) = layout(status.as_ref(), &groups, top, room, usize::from(w - 6));
+        let (mut rows, end) = layout(&groups, top, room, usize::from(w - 6));
+        if let Some(line) = header {
+            rows.insert(0, Row::Status(line));
+        }
         let scrolls = max > 0;
         Some(View { rect, rows, first: top + 1, last: end, total: groups.len(), scrolls, top, max })
     }
