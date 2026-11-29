@@ -259,18 +259,107 @@ fn a_live_change_patches_the_list_in_place_and_asks_nothing() {
 }
 
 #[test]
-fn a_change_not_read_or_while_the_list_comes_forgets_the_list() {
+fn a_change_not_read_keeps_the_list_stale_and_reads_it_again_only_as_the_budget_allows() {
     let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
     listed(&mut c, &mut r, now, "T1", vec![("party".into(), Custom::Standard("tada".into()))]);
-    assert!(c.changed(&ws("T1"), &Change::Unread));
-    assert_eq!(c.get(&ws("T1"), "party"), None, "forgotten");
-    assert!(c.ask(&mut r, now), "read again when next wanted");
+    assert!(!c.changed(&ws("T1"), &Change::Unread), "nothing drawn changed");
+    assert_eq!(c.get(&ws("T1"), "party"), Some(&Custom::Standard("tada".into())), "kept meanwhile");
+    assert!(!c.ask(&mut r, now + REREAD_AFTER - Duration::from_secs(1)), "within its fifteen minutes: none");
+    c.get(&ws("T1"), "party");
+    assert!(c.ask(&mut r, now + REREAD_AFTER), "stale: a name it has reads it again, once allowed");
     let id = asked(&mut r)[0].0;
-    // While it comes, a change it may predate: its answer is not waited for, the list asked again.
-    assert!(!c.changed(&ws("T1"), &Change::Removed { names: vec!["party".into()] }));
-    assert!(!c.answered(id, Vec::new(), false), "the older answer is not taken");
+    assert!(c.answered(id, vec![("party".into(), Custom::Standard("+1".into()))], false));
+    c.get(&ws("T1"), "party");
+    assert!(!c.ask(&mut r, now + REREAD_AFTER * 3), "read again: no longer stale");
+}
+
+#[test]
+fn a_change_while_the_list_comes_is_patched_over_its_answer_and_cancels_nothing() {
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    let pic = |n: &str| format!("https://{}/T1/{n}/abc.png", slakio_core::images::EMOJI_HOSTS[0]);
     c.get(&ws("T1"), "party");
     assert!(c.ask(&mut r, now));
+    let id = asked(&mut r)[0].0;
+    assert!(!c.changed(&ws("T1"), &Change::Added { name: "sand".into(), value: pic("sand") }));
+    assert!(c.answered(id, vec![("party".into(), Custom::Picture(pic("party")))], false), "its answer is taken");
+    assert_eq!(c.get(&ws("T1"), "sand"), Some(&Custom::Picture(pic("sand"))), "the change is not lost");
+    // A read again on its way: the old list is patched at once and its answer after it.
+    c.get(&ws("T1"), "dune");
+    assert!(c.ask(&mut r, now + REREAD_AFTER));
+    let id = asked(&mut r)[0].0;
+    assert!(c.changed(&ws("T1"), &Change::Removed { names: vec!["party".into()] }));
+    assert_eq!(c.sets[&ws("T1")].get("party"), None, "the old list at once");
+    assert!(c.answered(id, vec![("party".into(), Custom::Picture(pic("party")))], false));
+    assert_eq!(c.sets[&ws("T1")].get("party"), None, "and over the answer, which may predate it");
+    // More than are kept: the answer is stale, read again once its fifteen minutes allow.
+    c.get(&ws("T1"), "dune");
+    let at = now + REREAD_AFTER * 2;
+    assert!(c.ask(&mut r, at));
+    let id = asked(&mut r)[0].0;
+    for k in 0..=PENDING_MAX {
+        c.changed(&ws("T1"), &Change::Added { name: format!("e{k}"), value: pic("e") });
+    }
+    assert!(c.answered(id, Vec::new(), false));
+    c.get(&ws("T1"), "e0");
+    assert!(!c.ask(&mut r, at + REREAD_AFTER - Duration::from_secs(1)), "never sooner");
+    c.get(&ws("T1"), "e0");
+    assert!(c.ask(&mut r, at + REREAD_AFTER), "stale: read again");
+}
+
+#[test]
+fn a_burst_of_live_changes_reads_the_list_at_most_once_a_quarter_hour() {
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    let pic = |n: &str| format!("https://{}/T1/{n}/abc.png", slakio_core::images::EMOJI_HOSTS[0]);
+    let mut reads = 0;
+    let round = |c: &mut Customs, r: &mut Requests, at: Instant, change: Change| {
+        c.changed(&ws("T1"), &change);
+        c.get(&ws("T1"), "party");
+        c.get(&ws("T1"), "sand-cat");
+        c.ask(r, at);
+        asked(r)
+    };
+    c.get(&ws("T1"), "party");
+    c.ask(&mut r, now);
+    let first = asked(&mut r);
+    reads += first.len();
+    for k in 0..20 {
+        let change = if k % 2 == 0 { Change::Unread } else { Change::Added { name: format!("e{k}"), value: pic("e") } };
+        reads += round(&mut c, &mut r, now, change).len();
+    }
+    assert!(c.answered(first[0].0, vec![("party".into(), Custom::Picture(pic("party")))], false), "never cancelled");
+    for k in 0..20 {
+        let change = if k % 2 == 0 { Change::Unread } else { Change::Added { name: format!("f{k}"), value: pic("f") } };
+        reads += round(&mut c, &mut r, now + Duration::from_secs(k), change).len();
+    }
+    assert_eq!(reads, 1, "the first read only, within fifteen minutes");
+    let again = round(&mut c, &mut r, now + REREAD_AFTER, Change::Unread);
+    assert_eq!(again.len(), 1, "one more once fifteen minutes passed");
+    assert!(c.answered(again[0].0, vec![("party".into(), Custom::Picture(pic("party")))], false));
+    for k in 0..20 {
+        assert!(round(&mut c, &mut r, now + REREAD_AFTER + Duration::from_secs(k), Change::Unread).is_empty());
+    }
+}
+
+#[test]
+fn a_barred_or_backed_off_list_stays_so_after_live_changes() {
+    use super::super::RETRY_AFTER;
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    let pic = |n: &str| format!("https://{}/T1/{n}/abc.png", slakio_core::images::EMOJI_HOSTS[0]);
+    assert_eq!(fail_at(&mut c, &mut r, now, &FailKind::Api { code: "missing_scope".into() }), None);
+    for change in [Change::Unread, Change::Added { name: "sand".into(), value: pic("sand") }, Change::Unread] {
+        c.changed(&ws("T1"), &change);
+        c.get(&ws("T1"), "party");
+        assert!(!c.ask(&mut r, now + BACKOFF_MAX * 10), "barred for the run: {change:?}");
+    }
+    c.forget(&ws("T1"));
+    let again = fail_at(&mut c, &mut r, now, &FailKind::Network).expect("asked again later");
+    assert_eq!(again - now, RETRY_AFTER);
+    c.changed(&ws("T1"), &Change::Unread);
+    c.get(&ws("T1"), "party");
+    assert!(!c.ask(&mut r, again - Duration::from_secs(1)), "its wait holds");
+    assert_eq!(c.tries.get(&ws("T1")), Some(&1), "its run of failures holds");
+    c.get(&ws("T1"), "party");
+    assert!(c.ask(&mut r, again), "once its wait is over");
 }
 
 #[test]
