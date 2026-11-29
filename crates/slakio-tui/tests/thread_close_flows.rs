@@ -1,6 +1,7 @@
-//! A thread pane's close button: a `×` on its top border before the corner (`─ × ╮`), tinted
-//! under the pointer. A click on it closes the pane as `Ctrl+W` does from it, the keyboard going
-//! where `Ctrl+W` sends it; the title is cut before it and a click on the title closes nothing.
+//! A thread pane's close button: ` × ` on its top border before the corner (`─ × ╮`), its `×`
+//! tinted with the pointer on any of its three cells. A click on any of them closes the pane as
+//! `Ctrl+W` does from it, the keyboard going where `Ctrl+W` sends it; the title is cut before it,
+//! and a click on the title, the border left of it or the corner closes nothing.
 //! A conversation pane has none, nor a pane too narrow for it.
 
 #[path = "support/demo.rs"]
@@ -89,7 +90,7 @@ fn a_narrow_pane_has_no_close_button() {
     assert_eq!(screen::close_button(Rect::new(0, 0, screen::CLOSE_MIN_WIDTH - 1, 10)), None);
     assert_eq!(screen::close_button(Rect::new(4, 2, 30, 1)), None, "too low");
     let at = screen::close_button(Rect::new(4, 2, screen::CLOSE_MIN_WIDTH, 10));
-    assert_eq!(at, Some(Rect::new(4 + screen::CLOSE_MIN_WIDTH - 3, 2, 1, 1)));
+    assert_eq!(at, Some(Rect::new(4 + screen::CLOSE_MIN_WIDTH - 4, 2, 3, 1)));
 }
 
 #[test]
@@ -107,8 +108,8 @@ fn the_close_button_is_tinted_under_the_pointer_and_not_once_it_leaves() {
         assert!(d.mouse(MouseEventKind::Moved, x, y), "{size:?}: onto it draws");
         assert_eq!(style(&d).fg, tinted.fg, "{size:?}: hovered");
         assert_eq!(style(&d).add_modifier, tinted.add_modifier, "{size:?}");
-        // The blank beside it is not the button.
-        assert!(d.mouse(MouseEventKind::Moved, x - 1, y), "{size:?}: off it draws");
+        // The border left of its blank is not the button.
+        assert!(d.mouse(MouseEventKind::Moved, x - 2, y), "{size:?}: off it draws");
         assert_eq!(style(&d).fg, plain.fg, "{size:?}: left: plain again");
     }
 }
@@ -145,14 +146,69 @@ fn a_click_on_the_close_button_closes_the_thread_pane_as_ctrl_w_does() {
 }
 
 #[test]
-fn a_click_on_the_title_or_beside_the_button_closes_nothing() {
+fn a_click_on_the_title_left_of_the_button_or_on_the_corner_closes_nothing() {
     for size in SIZES {
         let mut d = threaded(size);
         let r = thread(&d);
-        for x in [r.x + 3, r.right() - 4, r.right() - 2] {
+        for x in [r.x + 3, r.right() - 5, r.right() - 1] {
             d.now += std::time::Duration::from_secs(2);
             click(&mut d, x, r.y);
             assert!(d.pane(PaneKind::Thread).is_some(), "{size:?}: column {x} closes nothing");
+        }
+    }
+}
+
+/// The button is ` × ` whole: its three cells, the corner and the border left of it left out, at
+/// every width; the title never reaches it.
+#[test]
+fn the_close_button_is_its_cross_and_both_blanks_and_the_title_never_reaches_it() {
+    let mut d = threaded((120, 40));
+    for w in (70..=200).step_by(7) {
+        d.app.resize(w, 40);
+        d.screen();
+        let frame = d.app.frame();
+        let l = frame.panes.iter().find(|p| p.close.is_some()).expect("the thread pane's button");
+        let (r, at) = (l.rect, l.close.unwrap());
+        assert_eq!(at, Rect::new(r.right() - 4, r.y, 3, 1), "at {w}");
+        assert_eq!(cells(&d, r.y, at.x, at.right()), " × ", "at {w}");
+        assert!(at.right() < r.right() && at.x > r.x + 1, "at {w}: the corner and the border are not the button");
+        // The title, from the cell after the corner, ends before the border left of the button.
+        assert!(r.x + 1 + (l.title_room() as u16) < at.x, "at {w}: {} cells of title", l.title_room());
+        assert_eq!(cells(&d, r.y, at.x - 1, at.x), "─", "at {w}: {}", cells(&d, r.y, r.x, r.right()));
+    }
+}
+
+#[test]
+fn the_pointer_on_any_cell_of_the_close_button_tints_its_cross() {
+    for size in SIZES {
+        let mut d = threaded(size);
+        let r = thread(&d);
+        let cross = (r.right() - 3, r.y);
+        let focused = d.focused_kind() == Some(PaneKind::Thread);
+        let (plain, tinted) = (d.app.theme.pane_close(focused, false), d.app.theme.pane_close(focused, true));
+        let style = |d: &Demo| d.buffer()[cross].style();
+        for x in r.right() - 4..r.right() - 1 {
+            d.mouse(MouseEventKind::Moved, r.x + 3, r.y + 2);
+            assert_eq!(style(&d).fg, plain.fg, "{size:?}: not hovered");
+            assert!(d.mouse(MouseEventKind::Moved, x, r.y), "{size:?}: onto column {x} draws");
+            assert_eq!((style(&d).fg, style(&d).add_modifier), (tinted.fg, tinted.add_modifier), "{size:?}: {x}");
+        }
+        for x in [r.right() - 5, r.right() - 1] {
+            d.mouse(MouseEventKind::Moved, x, r.y);
+            assert_eq!(style(&d).fg, plain.fg, "{size:?}: column {x} is not the button");
+        }
+    }
+}
+
+#[test]
+fn a_click_on_any_cell_of_the_close_button_closes_the_thread_pane() {
+    for size in SIZES {
+        for k in 0..3 {
+            let mut d = threaded(size);
+            let r = thread(&d);
+            click(&mut d, r.right() - 4 + k, r.y);
+            assert!(d.pane(PaneKind::Thread).is_none(), "{size:?}: column {} closes it", r.right() - 4 + k);
+            assert!(d.pane(PaneKind::Conversation).is_some(), "{size:?}: the conversation stays");
         }
     }
 }
