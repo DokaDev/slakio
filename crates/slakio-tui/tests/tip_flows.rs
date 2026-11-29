@@ -495,3 +495,59 @@ fn status_tip_keeps_the_custom_status_picture_cells() {
         assert_eq!(after[(x, spot.y)], before[(x, spot.y)], "({x}, {}) keeps its picture", spot.y);
     }
 }
+
+/// WCAG 2 relative luminance of an RGB colour.
+fn luminance(c: ratatui::style::Color) -> f64 {
+    let ratatui::style::Color::Rgb(r, g, b) = c else { panic!("{c:?} is not RGB") };
+    let lin = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+fn contrast(a: ratatui::style::Color, b: ratatui::style::Color) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Every built-in theme that draws with 24-bit colours, and a theme file of the user's own
+/// (`dark` with a background of its own).
+fn truecolor_themes() -> Vec<slakio_tui::theme::Theme> {
+    use slakio_tui::theme::{BUILTINS, Background, Kind, Look};
+    let mut themes: Vec<_> = BUILTINS.iter().filter(|t| t.kind == Kind::Truecolor).map(|t| (*t).clone()).collect();
+    let dir = std::env::temp_dir().join(format!("slakio-tip-look-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("own.toml"), "extends = \"dark\"\n\n[colors]\nbg = \"#3A3F4B\"\n").unwrap();
+    let look = Look { truecolor: true, background: Background::Dark, no_color: false };
+    let own = slakio_tui::theme::load("own", look, Some(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+    themes.push(own.expect("the theme file"));
+    themes
+}
+
+/// The tip is a popup as the others are: their border (the accent, which every built-in theme
+/// keeps at 3:1 at least on its background) on their surface. So its border stands 3:1 at
+/// least apart from the timeline under it, and its text reads 4.5:1 on its surface, in every
+/// theme and in a theme file of the user's own.
+#[test]
+fn the_tip_stands_apart_from_the_timeline_in_every_theme() {
+    let themes = truecolor_themes();
+    assert!(themes.len() >= 12, "the built-ins and the user's own");
+    for theme in themes {
+        let mut s = one(|_| vec![reaction("eyes", 1, false, vec![person(2)])]);
+        s.d.app.theme = theme.clone();
+        let before = s.d.buffer();
+        let spot = chip(&s, 0);
+        let (rect, _) = rest_on(&mut s, &spot);
+        let after = s.d.buffer();
+        let n = &theme.name;
+        let border = after[(rect.x, rect.y)].fg;
+        let under = before[(rect.x, rect.y)].bg;
+        let under = if matches!(under, ratatui::style::Color::Rgb(..)) { under } else { theme.bg };
+        assert!(contrast(border, under) >= 3.0, "{n}: border on the timeline {:.2}", contrast(border, under));
+        assert_eq!(Some(border), theme.border(true).fg, "{n}: the popups' border");
+        let text = &after[(rect.x + 5, rect.y + 1)];
+        assert!(contrast(text.fg, text.bg) >= 4.5, "{n}: text on the tip {:.2}", contrast(text.fg, text.bg));
+    }
+}

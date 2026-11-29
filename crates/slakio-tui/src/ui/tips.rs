@@ -111,7 +111,9 @@ fn draw_box(f: &mut Frame, app: &App, bounds: Rect, (x0, y0, below): (u16, u16, 
     let t = &app.theme;
     f.render_widget(Clear, rect);
     f.buffer_mut().set_style(rect, t.surface());
-    f.render_widget(Block::bordered().border_set(border::ROUNDED).border_style(t.border(false)), rect);
+    // The border of every other popup (the palette, the help, the reactions), so the tip reads
+    // as a box above the timeline in every theme.
+    f.render_widget(Block::bordered().border_set(border::ROUNDED).border_style(t.border(true)), rect);
     let rows: Vec<Line> = (lines.into_iter().enumerate())
         .map(|(k, l)| match l.strip_prefix(head).filter(|_| k == 0 && !head.is_empty()) {
             Some(rest) => {
