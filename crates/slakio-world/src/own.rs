@@ -40,10 +40,23 @@ pub(crate) fn add_dms(w: &mut World) {
 }
 
 /// Person 0 of each workspace's status ends at 23:30 UTC a week after the day of the snapshot
-/// (so it holds while the demo runs, and a tip says until when).
+/// (so it holds on the world's own clock, and a tip says until when).
 pub(crate) fn expire(w: &mut World) {
-    let day = w.snapshot.taken.0 / 1_000_000 / DAY;
-    let end = (day + 7) * DAY + 23 * 3_600 + 30 * 60;
+    end_after(w, w.snapshot.taken.0 / 1_000_000);
+}
+
+impl World {
+    /// The world of a run whose clock reads `now` (seconds since the epoch): person 0's status
+    /// ends a week after the day of `now` instead, so it holds on any date the demo runs, with
+    /// an end. The world's own clock and everything else stay as [`World::new`] made them.
+    pub fn end_statuses_after(&mut self, now: u64) {
+        end_after(self, now);
+    }
+}
+
+/// Person 0 of each workspace's status ends at 23:30 UTC a week after the day of `now`.
+fn end_after(w: &mut World, now: u64) {
+    let end = (now / DAY + 7) * DAY + 23 * 3_600 + 30 * 60;
     let first: Vec<UserId> =
         w.snapshot.workspaces.iter().map(|ws| UserId::new(format!("UDEMO{}001", &ws.id.as_str()[5..]))).collect();
     for u in w.snapshot.users.iter_mut().filter(|u| first.contains(&u.id)) {

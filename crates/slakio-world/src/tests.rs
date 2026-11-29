@@ -390,3 +390,20 @@ fn the_first_persons_status_ends_a_week_after_the_snapshot() {
         assert_eq!(status(format!("UDEMO{tag}000")).unwrap().expires, None, "nor the user's own");
     }
 }
+
+/// A run long after the snapshot (a year on): its world's first person still has a status that
+/// holds then, with an end a week after that day.
+#[test]
+fn a_run_long_after_the_snapshot_keeps_a_status_with_an_end() {
+    let mut w = world();
+    let later = w.snapshot().taken.0 / 1_000_000 + 365 * 86_400;
+    w.end_statuses_after(later);
+    let end = (later / 86_400 + 7) * 86_400 + 23 * 3_600 + 30 * 60;
+    for ws in &w.snapshot().workspaces {
+        let id = format!("UDEMO{}001", &ws.id.as_str()[5..]);
+        let user = w.snapshot().users.iter().find(|u| u.id.as_str() == id).unwrap();
+        let status = user.status.clone().unwrap();
+        assert_eq!((status.emoji.unsanitized(), status.expires), ("palm_tree", Some(end)), "{id}");
+        assert!(status.holds(later), "{id}: holds on the run's date");
+    }
+}
