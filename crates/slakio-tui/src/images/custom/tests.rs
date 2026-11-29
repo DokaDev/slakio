@@ -327,3 +327,15 @@ fn a_list_cut_at_its_cap_is_never_read_again_for_a_name_it_lacks() {
     c.get(&ws("T1"), "sand-cat");
     assert!(!c.ask(&mut r, t0 + REREAD_AFTER * 4));
 }
+
+#[test]
+fn removing_only_an_alias_live_keeps_the_emoji_a_picture_and_asks_nothing() {
+    let (mut c, mut r, now) = (Customs::default(), Requests::default(), Instant::now());
+    let pic = Custom::Picture(format!("https://{}/T1/party/abc.png", slakio_core::images::EMOJI_HOSTS[0]));
+    listed(&mut c, &mut r, now, "T1", vec![("party".into(), pic.clone()), ("party2".into(), pic.clone())]);
+    assert!(c.changed(&ws("T1"), &Change::Removed { names: vec!["party2".into()] }));
+    assert_eq!(c.sets[&ws("T1")].get("party2"), None, "the alias went");
+    assert_eq!(c.get(&ws("T1"), "party"), Some(&pic), "the emoji the alias named stays a picture");
+    assert!(!c.ask(&mut r, now + REREAD_AFTER), "nothing missing on screen: no list asked");
+    assert!(asked(&mut r).is_empty());
+}

@@ -251,8 +251,9 @@ pub enum Change {
 
 /// Workspace list `set` ([`resolve`]'s) after `change`, through the same checks as a list: an
 /// added or renamed name's value is resolved as a list's would be, an alias of a name `set`
-/// has followed to what that draws; one that draws nothing is left out. An emoji's aliases go
-/// with it when it is removed and follow it when it is renamed (as Slack's own do). At most
+/// has followed to what that draws; one that draws nothing is left out. A removal takes exactly
+/// the names it lists (Slack lists an emoji's aliases with it);
+/// an emoji's aliases follow it when it is renamed (as Slack's own do). At most
 /// [`NAMES_MAX`] names are kept. `false` for [`Change::Unread`], which nothing patches.
 pub fn apply(set: &mut HashMap<String, Custom>, change: &Change) -> bool {
     match change {
@@ -264,8 +265,11 @@ pub fn apply(set: &mut HashMap<String, Custom>, change: &Change) -> bool {
             };
         }
         Change::Removed { names } => {
-            let gone: Vec<Custom> = names.iter().filter_map(|n| set.remove(compose_hangul(n).as_ref())).collect();
-            set.retain(|_, c| !matches!(c, Custom::Picture(_)) || !gone.contains(c));
+            // Only the names listed go: an alias draws its emoji's very picture, so going by the
+            // picture would take the emoji and its other aliases with a removed alias.
+            for n in names {
+                set.remove(compose_hangul(n).as_ref());
+            }
         }
         Change::Renamed { from, to, value } => {
             let old = set.remove(compose_hangul(from).as_ref());
