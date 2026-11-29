@@ -2,7 +2,7 @@
 source: crates/slakio-tui/tests/resize_flows.rs
 expression: d.snap()
 ---
-╭ ▌A company ▾ · B @9 ────────────╮╭ ▌#long-threads ────────────────────────┬ ▌⤷ Ivy Moon · #long-threads ────────────┬ ▌⤷ Eve Bae · #long-threads ────────────╮
+╭ ▌A company ▾ · B @9 ────────────╮╭ ▌#long-threads ────────────────────────┬ ▌⤷ Ivy Moon · #long-threads ───────── × ┬ ▌⤷ Eve Bae · #long-threads ───────── × ╮
 │▎Home                        @24 ││ ＊  ＊＊＊  11:23                      │ ───────────── 2026-01-06 ────────────── │ ───────────── 2026-01-06 ───────────── │
 │ DMs                         ●11 ││     see https://docs.example.com/      │ IM  Ivy Moon  12:15                     │ EB  Eve Bae  12:05                     │
 │ Activity                    @36 ││     runbooks/latency                   │     We customer migration now now       │     Tomorrow can merge invoice pager   │

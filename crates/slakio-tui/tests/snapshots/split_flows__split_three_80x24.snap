@@ -13,7 +13,7 @@ expression: d.snap()
 │   # backend                ││                       │ Grafana app  13:51     │
 │▎  # incidents           3  ││ ＊＊＊  06:59         ├─ Message #incidents ───┤
 │                            ││ Confirmed             │ › Press i to write     │
-│ ▾ Ops                      ││                       ├ ▌⤷ Thread · #inciden…──┤
+│ ▾ Ops                      ││                       ├ ▌⤷ Thread · #incid…─ × ┤
 │   # deploys                ││ Kate Nam  07:05       │ ───── 2026-01-05 ───── │
 │   # alerts                 ││ Ticket review pager   │ Tom Ko  13:14          │
 │   ⌗ partner-shared         ││ pager production on   │ On can meeting today   │

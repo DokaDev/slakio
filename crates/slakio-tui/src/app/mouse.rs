@@ -90,6 +90,12 @@ impl App {
             // A border between panes pressed follows the mouse the same way.
             MouseEventKind::Drag(MouseButton::Left) if self.seam_drag.is_some() => self.seam_move(at, now),
             MouseEventKind::Up(MouseButton::Left) => self.tab_drag.take().is_some() | self.seam_release(),
+            // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
+            MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
+                self.keys.clear();
+                self.guide = Guide::default();
+                true
+            }
             MouseEventKind::Down(MouseButton::Left) if a.work.contains(at) && self.seam_press(at) => {
                 self.keys.clear();
                 self.guide = Guide::default();
@@ -131,6 +137,17 @@ impl App {
             }
             _ => false,
         }
+    }
+
+    /// A press at `at` on a pane's close button: the pane gets the keyboard and closes as with
+    /// `Ctrl+W`, which says where the keyboard goes then. `false` off every close button.
+    fn close_press(&mut self, at: Position, now: Instant) -> bool {
+        let Some(id) = self.frame().panes.iter().find(|p| p.close.is_some_and(|c| c.contains(at))).map(|p| p.id) else {
+            return false;
+        };
+        self.set_focus(Focus::on(id));
+        self.close_pane(now);
+        true
     }
 
     /// A click on row `row` of the list, `x` cells from its left edge: a conversation or an

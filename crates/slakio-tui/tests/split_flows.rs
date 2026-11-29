@@ -544,7 +544,7 @@ fn narrow_pane_titles_and_empty_threads_are_cut_whole_or_with_an_ellipsis() {
     let r = rect(&d, focused(&d));
     let top: String = screen.lines().nth(usize::from(r.y)).unwrap().chars().skip(usize::from(r.x)).collect();
     let top: String = top.chars().take(usize::from(r.width)).collect();
-    assert!(top.contains('…') && top.ends_with("──╮"), "{top:?}");
+    assert!(top.contains('…') && top.ends_with("─ × ╮"), "{top:?}");
     // A thread with no replies, in a narrow pane: its words whole, the key left out.
     let mut d = Demo::new(80, 24);
     d.open("backend");

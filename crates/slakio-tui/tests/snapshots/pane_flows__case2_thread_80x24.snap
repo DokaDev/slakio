@@ -2,7 +2,7 @@
 source: crates/slakio-tui/tests/pane_flows.rs
 expression: mask_hangul(&s)
 ---
-╭ ▌#long-threads ────────────────────────────┬ ▌⤷ Thread · #long-threads ──────╮
+╭ ▌#long-threads ────────────────────────────┬ ▌⤷ Thread · #long-threads ─── × ╮
 │ ─────────────── 2026-01-06 ─────────────── │     check sprint deploy review  │
 │▎JL  Jiyoung Lee  07:23                     │     maybe is build tracing      │
 │▎    We waiting waiting now index a the a   │     latency                     │
