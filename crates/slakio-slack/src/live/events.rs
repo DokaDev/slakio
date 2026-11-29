@@ -2,7 +2,8 @@
 //! `goodbye`, a message posted, changed or deleted, a conversation read elsewhere, a person's
 //! profile changed (`user_change`, `user_profile_changed`: the record they carry, nothing asked)
 //! — and that the sidebar's sections changed (`channel_section_*`, `channel_sections_channels_*`:
-//! only the event's type) — and nothing else (presence, typing, reactions and the rest are left unread for now). A frame that cannot
+//! only the event's type), and that the workspace's own emoji changed (`emoji_changed`, [`emoji`])
+//! — and nothing else (presence, typing, reactions and the rest are left unread for now). A frame that cannot
 //! be read, or that lacks what it needs (a channel, a timestamp, the counts), is left out:
 //! unknown is not zero.
 //!
@@ -13,6 +14,8 @@
 use crate::messages::{Bots, read};
 use crate::wire;
 use serde_json::Value;
+use slakio_core::images::emoji::{CHANGED_MAX, Change, SHORTCODE_BYTES, compose_hangul, shortcode};
+use slakio_core::images::{ADDRESS_MAX, emoji_address};
 use slakio_core::model::{Message, Ts, UserId};
 
 /// One frame of the socket, as the client acts on it.
@@ -47,6 +50,8 @@ pub(crate) enum Frame {
     /// The user's sidebar sections changed (one added, changed or removed, or conversations
     /// moved between them): what changed is not read, the sections are read again.
     Sections,
+    /// The workspace's own emoji changed.
+    Emoji(Change),
     /// Anything else.
     Other,
 }
@@ -67,6 +72,7 @@ pub(crate) fn frame(text: &str, me: Option<&UserId>) -> Frame {
             | "channel_sections_channels_upserted"
             | "channel_sections_channels_removed",
         ) => Frame::Sections,
+        Some("emoji_changed") => emoji(&v),
         _ => Frame::Other,
     }
 }
@@ -118,6 +124,49 @@ fn mentions(text: &str, me: Option<&UserId>) -> bool {
 fn person(v: &Value) -> Option<Frame> {
     let p: wire::Person = serde_json::from_value(v.get("user")?.clone()).ok()?;
     (!p.id.is_empty()).then_some(Frame::Person(p))
+}
+
+/// An `emoji_changed` frame (`subtype` `add` with `name` and `value`, `remove` with `names`,
+/// `rename` with `old_name`, `new_name` and `value`), read as [`Change`]. A name is kept only
+/// when a shortcode may have it (read as the list's are, decomposed Hangul as syllables); a
+/// value only when it is at most [`ADDRESS_MAX`] bytes and an address on the emoji host or
+/// `alias:<shortcode>`: an added or renamed emoji whose value is neither is removed instead,
+/// never trusted. A subtype not known, a field missing, or more than [`CHANGED_MAX`] names is
+/// [`Change::Unread`]: the list is read again.
+fn emoji(v: &Value) -> Frame {
+    // Decomposed Hangul is at most three times its syllables' bytes.
+    let name = |key: &str| {
+        let raw = str_of(v, key).filter(|n| n.len() <= 3 * SHORTCODE_BYTES);
+        raw.map(|n| compose_hangul(n).into_owned()).filter(|n| shortcode(n))
+    };
+    let alias = |t: &str| shortcode(&compose_hangul(t));
+    let value = str_of(v, "value")
+        .filter(|x| x.len() <= ADDRESS_MAX && x.strip_prefix("alias:").map_or(emoji_address(x).is_some(), alias))
+        .map(str::to_string);
+    let has = |key: &str| str_of(v, key).is_some();
+    let change = match str_of(v, "subtype") {
+        Some("add") if has("name") && has("value") => match (name("name"), value) {
+            (Some(name), Some(value)) => Change::Added { name, value },
+            (name, _) => Change::Removed { names: name.into_iter().collect() },
+        },
+        Some("remove") => match v.get("names").and_then(Value::as_array).filter(|n| n.len() <= CHANGED_MAX) {
+            Some(names) => {
+                let names = names.iter().filter_map(Value::as_str).filter(|n| n.len() <= 3 * SHORTCODE_BYTES);
+                Change::Removed {
+                    names: names.map(|n| compose_hangul(n).into_owned()).filter(|n| shortcode(n)).collect(),
+                }
+            }
+            None => Change::Unread,
+        },
+        Some("rename") if has("old_name") && has("new_name") && has("value") => {
+            match (name("old_name"), name("new_name"), value) {
+                (Some(from), Some(to), Some(value)) => Change::Renamed { from, to, value },
+                (from, to, _) => Change::Removed { names: from.into_iter().chain(to).collect() },
+            }
+        }
+        _ => Change::Unread,
+    };
+    Frame::Emoji(change)
 }
 
 fn marked(v: &Value) -> Option<Frame> {

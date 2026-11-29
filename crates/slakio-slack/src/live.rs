@@ -1,6 +1,6 @@
 //! A workspace's live updates: one socket to Slack's realtime host, opened once the workspace has
 //! booted, which only receives — new, changed and deleted messages, conversations read elsewhere,
-//! people's profiles changed — and pushes them to the UI as [`Event::Live`]. The client sends
+//! people's profiles and the workspace's own emoji changed — and pushes them to the UI as [`Event::Live`]. The client sends
 //! nothing over it but what its protocol needs (a pong for each ping, a close); no message,
 //! typing or read mark ever goes out.
 //!
@@ -450,6 +450,8 @@ async fn connection(
                 resections.notify_one();
                 continue;
             }
+            // Patched in place by the UI, through the same checks as the list: nothing asked.
+            Frame::Emoji(change) => Live::Emoji { workspace: ws.clone(), change },
             Frame::Hello | Frame::Other => continue,
         };
         if out.send((live, who)).await.is_err() {
