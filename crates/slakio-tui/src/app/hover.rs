@@ -23,12 +23,13 @@ pub(super) struct Pointer {
     pub last_click: Option<(Instant, Position)>,
 }
 
-/// What is under the pointer: a row of the list (the row of an item, for its second line), or
-/// a message of a pane (whether on its "Show more" row, on its "N replies" link: both are drawn
+/// What is under the pointer: a row of the list (the row of an item, for its second line), a
+/// pane's close button, or a message of a pane (whether on its "Show more" row, on its "N replies" link: both are drawn
 /// apart). A change of it is what draws the screen again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HoverKey {
     List(usize),
+    Close(PaneId),
     Message(PaneId, usize, bool, bool),
 }
 
@@ -65,6 +66,12 @@ impl App {
         list.get(row).is_some_and(|r| r.is_selectable()).then_some(row)
     }
 
+    /// The pane whose close button is under the pointer.
+    pub(crate) fn hovered_close(&self) -> Option<PaneId> {
+        let at = self.hover_at()?;
+        self.frame().panes.iter().find(|p| p.close.is_some_and(|c| c.contains(at))).map(|p| p.id)
+    }
+
     /// The message of a pane under the pointer, as last drawn; whether on its "Show more" row,
     /// on its "N replies" link.
     fn hovered_message(&self) -> Option<(PaneId, usize, bool, bool)> {
@@ -81,6 +88,7 @@ impl App {
     pub(super) fn hover_key(&self) -> Option<HoverKey> {
         self.hovered_list_row()
             .map(HoverKey::List)
+            .or_else(|| self.hovered_close().map(HoverKey::Close))
             .or_else(|| self.hovered_message().map(|(id, i, more, link)| HoverKey::Message(id, i, more, link)))
     }
 

@@ -13,7 +13,7 @@ expression: d.snap()
 │   # backend                ││ Meeting moved to 3pm  │ Grafana app  13:51     │
 │   # incidents           3  │├─ Message #backend ────┼─ Message #incidents ───┤
 │                            ││ › Press i to write    │ › Press i to write     │
-│ ▾ Ops                      │├ ▌#deploys ────────────┼ ▌⤷ Thread · #inciden…──┤
+│ ▾ Ops                      │├ ▌#deploys ────────────┼ ▌⤷ Thread · #incid…─ × ┤
 │▎  # deploys                ││ ⤷ 7 replies · last 0… │ ───── 2026-01-05 ───── │
 │   # alerts                 ││                       │ Tom Ko  13:14          │
 │   ⌗ partner-shared         ││ Ava Shin  07:37       │ On can meeting today   │

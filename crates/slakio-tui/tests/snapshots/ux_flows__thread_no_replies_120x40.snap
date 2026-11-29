@@ -2,7 +2,7 @@
 source: crates/slakio-tui/tests/ux_flows.rs
 expression: "demo::mask_hangul(&s)"
 ---
-╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────┬ ▌⤷ Thread · #backend ─────────────╮
+╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────┬ ▌⤷ Thread · #backend ────────── × ╮
 │▎Home                   @24 ││                                                    │ ────────── 2026-01-06 ─────────── │
 │ DMs                    ●11 ││ KN  Kate Nam  06:13                                │ SR  Sam Rivera  07:14             │
 │ Activity               @36 ││     Suspect the DB pool 🎉                         │     Meeting moved to 3pm          │

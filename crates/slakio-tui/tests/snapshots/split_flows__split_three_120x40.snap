@@ -21,7 +21,7 @@ expression: d.snap()
 │   # big-history            ││     on staging tomorrow                   │ LK  Leo Kang  15:35                        │
 │   # long-threads           ││                                           ├─ Message #incidents ───────────────────────┤
 │                            ││ TK  Tom Ko  06:41                         │ › Press i to write                         │
-│ ▾ Channels                 ││     On waiting migration someone index    ├ ▌⤷ Thread · #incidents ────────────────────┤
+│ ▾ Channels                 ││     On waiting migration someone index    ├ ▌⤷ Thread · #incidents ───────────────── × ┤
 │   # announcements          ││     can staging should                    │ ─────────────── 2026-01-05 ─────────────── │
 │   # design-review          ││                                           │ TK  Tom Ko  13:14                          │
 │   # feed-alert-134         ││ KN  Kate Nam  06:51                       │     On can meeting today please we still   │

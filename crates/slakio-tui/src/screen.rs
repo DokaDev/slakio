@@ -225,12 +225,32 @@ pub fn pane_parts(area: Rect, lines: usize) -> PaneParts {
     PaneParts { messages, divider: Some(divider), input }
 }
 
-/// A pane as laid out: which, its area and its parts.
+/// A pane as laid out: which, its area, its parts and its close button (a thread pane's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneLayout {
     pub id: PaneId,
     pub rect: Rect,
     pub parts: PaneParts,
+    /// The `×` drawn and clicked ([`close_button`]); `None` for a pane without one.
+    pub close: Option<Rect>,
+}
+
+impl PaneLayout {
+    /// The most cells its title takes on the top border, from the cell after the corner: two of
+    /// the border are left before the other corner, or before the close button and its blanks.
+    pub fn title_room(&self) -> usize {
+        usize::from(self.rect.width).saturating_sub(if self.close.is_some() { 6 } else { 4 })
+    }
+}
+
+/// The narrowest pane with a close button: its title keeps six cells.
+pub const CLOSE_MIN_WIDTH: u16 = 12;
+
+/// The close button of pane `area`, the one cell of its `×` on the top border, a blank either
+/// side of it before the corner (`─ × ╮`); `None` on a pane too narrow ([`CLOSE_MIN_WIDTH`]) or
+/// too low for it. Drawing puts the `×` there and the mouse closes the pane on it.
+pub fn close_button(area: Rect) -> Option<Rect> {
+    (area.width >= CLOSE_MIN_WIDTH && area.height >= 2).then(|| Rect::new(area.right() - 3, area.y, 1, 1))
 }
 
 /// A whole frame: the regions and the panes shown in the work area.
@@ -255,7 +275,8 @@ impl FrameLayout {
 
 /// The frame for a screen of `size` whose work area holds `tree` (none: no pane), `focused`
 /// the pane with the keyboard. `composer_lines(id, width)` is how many lines the composer of
-/// pane `id` takes when it wraps at `width`.
+/// pane `id` takes when it wraps at `width`. No pane has a close button yet (the app gives thread
+/// panes theirs).
 pub fn frame(
     size: Rect,
     s: Shape,
@@ -267,7 +288,12 @@ pub fn frame(
     let shown = tree.map(|t| work_panes(areas.work, t, focused)).unwrap_or_default();
     let panes = shown
         .into_iter()
-        .map(|(id, rect)| PaneLayout { id, rect, parts: pane_parts(rect, composer_lines(id, composer_width(rect))) })
+        .map(|(id, rect)| PaneLayout {
+            id,
+            rect,
+            parts: pane_parts(rect, composer_lines(id, composer_width(rect))),
+            close: None,
+        })
         .collect();
     FrameLayout { areas, panes }
 }

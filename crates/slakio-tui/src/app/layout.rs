@@ -43,17 +43,22 @@ impl App {
 
     /// The frame, and the view of the composer of each pane laid out (wrapped at its width).
     /// The panes go where the work area's layout puts them; on a screen too narrow for two, and
-    /// in a zoomed tab, the active pane is the one shown.
+    /// in a zoomed tab, the active pane is the one shown. A thread pane has a close button.
     pub(crate) fn frame_with_views(&self) -> (FrameLayout, Vec<(PaneId, View)>) {
         let mut views = Vec::new();
         let (tree, active) = (self.work.shown_layout(), self.work.active());
-        let layout = screen::frame(self.size, self.shape(), tree.as_deref(), active, |id, width| {
+        let mut layout = screen::frame(self.size, self.shape(), tree.as_deref(), active, |id, width| {
             let Some(pane) = self.work.pane(id) else { return 1 };
             let view = self.work.draft(pane).view(width);
             let lines = view.lines.len();
             views.push((id, view));
             lines
         });
+        for p in &mut layout.panes {
+            if self.work.pane(p.id).is_some_and(|pane| pane.is_thread()) {
+                p.close = screen::close_button(p.rect);
+            }
+        }
         (layout, views)
     }
 }

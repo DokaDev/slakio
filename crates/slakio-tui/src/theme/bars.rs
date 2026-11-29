@@ -1,5 +1,5 @@
 //! The styles of the tab bar (the work area's first row): on the background, the tab shown
-//! raised.
+//! raised; and the close button of a pane, the tab bar's `×` on a pane's border.
 
 use super::{Kind, Theme};
 use ratatui::style::{Color, Modifier, Style};
@@ -43,6 +43,16 @@ impl Theme {
             self.tab(true).fg(self.accent)
         } else {
             self.tab(shown)
+        }
+    }
+
+    /// A pane's close button (`×` on its border): the border's look, the error colour under the
+    /// pointer (reversed without colours).
+    pub fn pane_close(&self, focused: bool, hovered: bool) -> Style {
+        match (self.plain(), hovered) {
+            (_, false) => self.border(focused),
+            (true, true) => self.border(focused).add_modifier(Modifier::REVERSED),
+            (false, true) => Style::new().fg(self.error).add_modifier(Modifier::BOLD),
         }
     }
 
