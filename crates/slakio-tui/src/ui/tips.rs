@@ -141,12 +141,17 @@ pub(super) fn draw_detail(f: &mut Frame, app: &App, body: Rect) {
     for (k, row) in rows.iter().skip(top).take(shown).enumerate() {
         let line = match row {
             Row::Status(text) => Line::from(vec![Span::raw(" "), Span::styled(text.clone(), t.muted())]),
-            Row::Reaction(emoji, count) => Line::from(vec![
-                Span::raw(" "),
-                Span::styled(emoji.clone(), t.bold()),
-                Span::raw(" "),
-                Span::styled(count.to_string(), t.faint()),
-            ]),
+            // A long name is cut with `…`, so how many reacted always shows.
+            Row::Reaction(emoji, count) => {
+                let count = count.to_string();
+                let room = usize::from(inner.width).saturating_sub(2 + count.len());
+                Line::from(vec![
+                    Span::raw(" "),
+                    Span::styled(clip(emoji, room), t.bold()),
+                    Span::raw(" "),
+                    Span::styled(count, t.faint()),
+                ])
+            }
             Row::Names(text) => Line::from(vec![Span::raw("   "), Span::styled(text.clone(), t.text())]),
         };
         f.render_widget(Paragraph::new(line), Rect { y: inner.y + k as u16, height: 1, ..inner });

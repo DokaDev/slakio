@@ -366,3 +366,23 @@ fn too_small_to_draw_the_popup_goes() {
     s.d.app.handle_event(TermEvent::Resize(120, 40), s.d.now);
     gone_for_good(&mut s);
 }
+
+#[test]
+fn a_long_reaction_name_is_cut_so_its_count_shows() {
+    let long = "a-very-long-custom-emoji-name-that-a-workspace-uploaded-once-for-fun-x";
+    assert_eq!(long.len(), 70);
+    // Two cells a letter: cut by the cells it takes.
+    let wide = "\u{d55c}".repeat(35);
+    let (mut s, _) =
+        one(120, 40, Lang::En, |_| vec![reaction(long, 3, false, Vec::new()), reaction(&wide, 12, false, Vec::new())]);
+    s.keys("K");
+    let buf = s.d.buffer();
+    let (rect, rows) = popup(&buf, "Reactions").expect("the popup");
+    for (y, count) in [(rect.y + 1, " 3"), (rect.y + 3, " 12")] {
+        let row = pictures::text_at(&buf, y, rect.x + 1, rect.right() - 1);
+        assert!(row.trim_end().ends_with(count), "the count inside the box: {row:?}");
+    }
+    assert!(rows[0].starts_with(":a-very-long") && rows[0].contains('\u{2026}'), "cut with an ellipsis: {rows:?}");
+    assert!(rows[2].starts_with(":\u{d55c}") && rows[2].contains('\u{2026}'), "cut with an ellipsis: {rows:?}");
+    assert_eq!(rows[1], "3 people");
+}
