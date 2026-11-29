@@ -12,6 +12,21 @@
 //!  (ee 3) (ee 1)
 //! ```
 //!
+//! A workspace's own emoji is drawn large above the words, as Slack's desktop tip does, once its
+//! picture is in the terminal ([`crate::images::Images::look_big_emoji`]: [`BIG_EMOJI_COLS`] ×
+//! [`BIG_EMOJI_ROWS`] cells, made from the bytes kept on disk, never fetched again). With
+//! pictures off, the picture not there (yet) or no room for it, the tip is its text alone.
+//!
+//! ```text
+//!  ╭──────────────────────────╮
+//!  │ PPPPPP                   │   PPPPPP = the picture's cells (three rows)
+//!  │ PPPPPP                   │
+//!  │ PPPPPP                   │
+//!  │ 3 people reacted with    │
+//!  │ :party-blob:             │
+//!  ╰──────────────────────────╯
+//! ```
+//!
 //! The reactions popup (`K`, [`crate::app::tips::detail`]) in the middle of the pane's messages,
 //! over the rest dimmed: the author's status first (muted), then each reaction (its emoji bold,
 //! how many in body text) and who reacted with it, indented.
@@ -24,21 +39,27 @@
 //!  ╰───────────────────────────── Esc close ╯
 //! ```
 //!
-//! Text only: the box clears every cell it covers and writes its own, and leaves every other
-//! cell as it was (a picture's cells outside it keep theirs, none inside it is kept restyled).
+//! The box clears every cell it covers and writes its own, and leaves every other cell as it was
+//! (a picture's cells outside it keep theirs, none inside it is kept restyled). Its own picture's
+//! cells are written last, in the picture's id colour on the box's surface, and nothing is drawn
+//! over them: a popup hides the tip.
 
 use crate::app::App;
 use crate::app::pane::{Tip, TipSpot};
 use crate::app::tips::detail::Row;
 use crate::app::tips::{StatusSpot, Under, words};
+use crate::images::decode::{BIG_EMOJI_COLS, BIG_EMOJI_ROWS};
+use crate::images::{Look, graphics};
 use crate::text::{clip, width, wrap_kept};
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use slakio_core::i18n::Label;
 use slakio_core::layout::PaneId;
+use slakio_core::model::WorkspaceId;
 
 /// The widest a tip's text is: room for three names and how many more on one line, "reacted
 /// with" on the next.
@@ -54,12 +75,14 @@ pub(super) fn draw_hover(f: &mut Frame, app: &App) {
         Some(Under::Message(id, spot)) => {
             let Some(bounds) = app.frame().pane(id).map(|p| p.parts.messages) else { return };
             let Some((head, body, keep)) = message_words(app, id, &spot) else { return };
-            draw_box(f, app, bounds, (spot.x0, spot.y, false), (&head, &body), &keep);
+            let picture = message_picture(app, id, &spot);
+            let picture = picture.as_ref().map(|(ws, a)| (ws, a.as_str()));
+            draw_box(f, app, bounds, (spot.x0, spot.y, false), (&head, &body), &keep, picture);
         }
         Some(Under::Status(spot)) => {
             let Some(bounds) = app.areas().list.map(crate::screen::inner) else { return };
             let Some((head, body)) = status_words(app, &spot) else { return };
-            draw_box(f, app, bounds, (spot.x0, spot.y, true), (&head, &body), &[]);
+            draw_box(f, app, bounds, (spot.x0, spot.y, true), (&head, &body), &[], None);
         }
         None => {}
     }
@@ -91,8 +114,24 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     }
 }
 
+/// The workspace's own emoji the tip over `spot` of pane `id` is about, as its workspace and the
+/// address of its picture: `None` for a standard emoji (its glyph is the tip's).
+fn message_picture(app: &App, id: PaneId, spot: &TipSpot) -> Option<(WorkspaceId, String)> {
+    let pane = app.work.pane(id)?;
+    let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
+    let name = match &spot.tip {
+        Tip::Emoji(name) => name.as_str(),
+        Tip::Reaction(i) => m.reactions.get(*i)?.name.as_str(),
+    };
+    let ws = pane.target.workspace();
+    let address = super::timeline::custom::address(app, ws, name, &m.emoji_pictures)?;
+    Some((ws.clone(), address.to_string()))
+}
+
 /// A tip of `head` (bold) then `body` by the thing at `(x, y)`, inside `bounds`: above it if it
 /// fits, else below it (`below`: the other way round). Its lines never break inside one of `keep`.
+/// The emoji `picture` (its workspace and address) is drawn large above the words when it is in
+/// the terminal and the box fits with it; else the box is the words alone.
 fn draw_box(
     f: &mut Frame,
     app: &App,
@@ -100,6 +139,7 @@ fn draw_box(
     (x0, y0, below): (u16, u16, bool),
     (head, body): (&str, &str),
     keep: &[String],
+    picture: Option<(&WorkspaceId, &str)>,
 ) {
     if bounds.width < ROOM_MIN {
         return;
@@ -111,11 +151,25 @@ fn draw_box(
         let cut = format!("{last}…");
         *last = if width(&cut) <= room { cut } else { clip(&cut, room) };
     }
-    let w = lines.iter().map(|l| width(l)).max().unwrap_or(0) as u16 + 4;
-    let h = lines.len() as u16 + 2;
-    let above = (y0 >= bounds.y + h).then(|| y0 - h);
-    let under = (y0 + 1 + h <= bounds.bottom()).then_some(y0 + 1);
-    let Some(y) = (if below { under.or(above) } else { above.or(under) }) else { return };
+    let text_w = lines.iter().map(|l| width(l)).max().unwrap_or(0) as u16;
+    let place = |h: u16| {
+        let above = (y0 >= bounds.y + h).then(|| y0 - h);
+        let under = (y0 + 1 + h <= bounds.bottom()).then_some(y0 + 1);
+        if below { under.or(above) } else { above.or(under) }
+    };
+    let text_h = lines.len() as u16 + 2;
+    // Looked at only where it fits: a picture not drawn is not wanted.
+    let big = picture
+        .filter(|_| BIG_EMOJI_COLS + 4 <= bounds.width && place(text_h + BIG_EMOJI_ROWS).is_some())
+        .and_then(|(ws, address)| match app.images.look_big_emoji(ws, address) {
+            Look::Ready { id, cols, rows } if cols + 4 <= bounds.width && place(text_h + rows).is_some() => {
+                Some((id, cols, rows))
+            }
+            _ => None,
+        });
+    let (pw, ph) = big.map_or((0, 0), |(_, cols, rows)| (cols, rows));
+    let (w, h) = (text_w.max(pw) + 4, text_h + ph);
+    let Some(y) = place(h) else { return };
     let x = x0.saturating_sub(1).clamp(bounds.x, bounds.right() - w);
     let rect = Rect { x, y, width: w, height: h };
     let t = &app.theme;
@@ -132,8 +186,16 @@ fn draw_box(
             None => Line::styled(l, t.text()),
         })
         .collect();
-    let inner = Rect { x: x + 2, y: y + 1, width: w - 4, height: h - 2 };
+    let inner = Rect { x: x + 2, y: y + 1 + ph, width: w - 4, height: h - 2 - ph };
     f.render_widget(Paragraph::new(rows), inner);
+    if let Some((id, cols, rows)) = big {
+        // The picture's cells: its id in their colour, on the box's surface.
+        let mut cells = Style::default().fg(graphics::color(id));
+        cells.bg = t.surface().bg;
+        for r in 0..rows {
+            f.buffer_mut().set_string(x + 2, y + 1 + r, graphics::row(r, cols), cells);
+        }
+    }
 }
 
 /// Draw the reactions popup over `body` dimmed, while it shows.

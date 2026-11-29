@@ -1,7 +1,7 @@
 //! Pictures in the timeline: previews of the pictures messages share, under their cards,
 //! people's profile photos in the comfortable layout's picture slot and in the list's DM rows
 //! (`avatars = "image"`), and a workspace's own emoji in text and reaction chips ([`custom`],
-//! two cells each, [`Shape::Emoji`]), drawn with the kitty graphics protocol where the terminal draws it
+//! two cells each, [`Shape::Emoji`]; large in a tip, [`Images::look_big_emoji`]), drawn with the kitty graphics protocol where the terminal draws it
 //! ([`detect`]); elsewhere, and while a picture is not there yet, the text card and the initials
 //! stay as they are. A picture is kept per address and the cells it fills ([`Shape`]): a photo
 //! shown in both places is two pictures to the terminal, fetched once (the bytes of the last
@@ -425,6 +425,18 @@ impl Images {
             looks.push((key.clone(), true));
         }
         self.look_as(ws, &key.0, key.1)
+    }
+
+    /// What the emoji picture at `address` (of workspace `ws`) is for drawing large in a tip
+    /// ([`Shape::BigEmoji`]): only once its two cells are in the terminal, and then made from the
+    /// bytes kept on disk, never fetched again ([`Images::ask`] asks no network for it). Not
+    /// there (no cache, not kept, not read yet): [`Look::Pending`], and the tip is text.
+    pub fn look_big_emoji(&self, ws: &WorkspaceId, address: &str) -> Look {
+        let source = Source::Emoji(address.to_string());
+        if !self.on || !matches!(self.entries.get(&(source.clone(), Shape::Emoji)), Some(Entry::Ready { .. })) {
+            return Look::Pending;
+        }
+        self.look_as(ws, &source, Shape::BigEmoji)
     }
 
     /// `key` was looked at by the latest shown frame or the one before it: it stays.

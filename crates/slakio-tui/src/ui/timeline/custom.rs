@@ -88,6 +88,21 @@ fn toned<'a>(app: &App, ws: &WorkspaceId, name: &str, rest: &'a str) -> Option<(
     emoji::get(&format!("{standard}::skin-tone-{digit}")).map(|e| (e, past))
 }
 
+/// The address of the picture `:name:` of workspace `ws` is drawn as: one of the workspace's
+/// own, or, only once the list says the name is none of them, the one its message gives
+/// (`given`). `None` for a standard emoji, an alias of one, or a name with no picture.
+pub fn address<'a>(app: &'a App, ws: &WorkspaceId, name: &str, given: &'a [(String, String)]) -> Option<&'a str> {
+    if emoji::get(name).is_some() {
+        return None;
+    }
+    match app.images.customs.get(ws, name) {
+        Some(Custom::Picture(address)) => Some(address.as_str()),
+        Some(Custom::Standard(_)) => None,
+        None if app.images.customs.listed(ws) => given.iter().find(|(n, _)| n == name).map(|g| g.1.as_str()),
+        None => None,
+    }
+}
+
 /// What `:name:` is drawn as in workspace `ws`, when it is one of the workspace's own emoji that
 /// can be drawn now (`true`: as its picture), or one the list lacks whose message gives its
 /// address (`given`).
@@ -101,14 +116,10 @@ fn drawn(
     if emoji::get(name).is_some() {
         return None;
     }
-    let address = match app.images.customs.get(ws, name) {
-        Some(Custom::Standard(standard)) => return emoji::get(standard).map(|e| ((e.to_string(), style), false)),
-        Some(Custom::Picture(address)) => address,
-        // Only once the list says the name is none of the workspace's own.
-        None if app.images.customs.listed(ws) => &given.iter().find(|(n, _)| n == name)?.1,
-        None => return None,
-    };
-    match app.images.look_emoji(ws, address) {
+    if let Some(Custom::Standard(standard)) = app.images.customs.get(ws, name) {
+        return emoji::get(standard).map(|e| ((e.to_string(), style), false));
+    }
+    match app.images.look_emoji(ws, address(app, ws, name, given)?) {
         Look::Ready { id, cols: 2, rows: 1 } => {
             let mut cells = Style::default().fg(graphics::color(id));
             cells.bg = style.bg;
