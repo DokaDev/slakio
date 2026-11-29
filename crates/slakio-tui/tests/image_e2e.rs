@@ -237,6 +237,14 @@ fn a_panic_while_a_picture_is_kept_leaves_it_shown_and_says_so() {
     assert!(!log.contains("https://") && !log.contains("files-tmb") && !log.contains("avatars/"), "{log}");
 }
 
+/// The previews (a file's smaller copy) fetched, from the `from`th on, sorted.
+fn previews_from(fake: &FakeSlack, from: usize) -> Vec<String> {
+    let all = fake.log().into_iter().filter(|l| l.method() == PICTURES && l.path.starts_with("/files-tmb/"));
+    let mut paths = all.map(|l| l.path).skip(from).collect::<Vec<_>>();
+    paths.sort();
+    paths
+}
+
 /// A terminal tall enough for every message the opened conversation shows, its pictures and
 /// files' cards drawn, with rows to spare.
 const TALL: (u16, u16) = (120, 300);
@@ -256,7 +264,7 @@ fn a_second_run_draws_the_pictures_kept_on_disk_without_fetching_them() {
     let env = [("SLAKIO_IMAGES", "on"), ("TERM", "xterm-kitty"), ("SLAKIO_TEST_TMUTIL", tmutil.as_str())];
     // A file's preview is never kept on disk: fetched each run.
     let fetches = || m.fake.log().into_iter().filter(|l| l.method() == PICTURES).collect::<Vec<_>>();
-    let previews = || fetches().iter().filter(|l| l.path.starts_with("/files-tmb/")).count();
+    let previews = || previews_from(&m.fake, 0).len();
     let pictures = || fetches().len() - previews();
     let kept = m.dir.join("cache").join("slakio").join("pictures");
     let files = || std::fs::read_dir(&kept).map_or(0, |d| d.count());
@@ -301,6 +309,7 @@ fn a_second_run_draws_the_pictures_kept_on_disk_without_fetching_them() {
     assert!(top.trim().is_empty(), "the timeline's top row is free: {top:?}\n{screen}");
     run.quit();
     let (fetched, previewed) = (pictures(), previews());
+    let first = previews_from(&m.fake, 0);
     assert!(fetched >= 1 && previewed >= 1, "a preview and photos: {fetched} {previewed}");
     #[cfg(unix)]
     {
@@ -327,7 +336,10 @@ fn a_second_run_draws_the_pictures_kept_on_disk_without_fetching_them() {
     std::thread::sleep(Duration::from_millis(800));
     run.quit();
     assert_eq!(pictures(), fetched, "nothing fetched again: every photo came from the disk");
-    assert!(previews() > previewed, "the preview fetched again: never kept");
+    // Not only fetched again (what the wait above saw): each preview of the first run, from
+    // the network once each run, so none came from the disk and none was asked twice.
+    assert!(first.windows(2).all(|w| w[0] != w[1]), "each preview fetched once a run: {first:?}");
+    assert_eq!(previews_from(&m.fake, previewed), first, "each preview fetched again, once: never kept");
     // Kept out of backups when it was made, once.
     let excluded = std::fs::read_to_string(&calls).unwrap_or_default();
     let line = format!("addexclusion\n{}\n", kept.display());
