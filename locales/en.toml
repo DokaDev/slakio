@@ -235,6 +235,7 @@
 "status.no_earlier" = "No earlier conversation"
 "status.no_later" = "No later conversation"
 "status.no_reactions" = "No reactions on this message"
+"status.no_message" = "No message selected"
 
 # A terminal smaller than the screen needs.
 "screen.too_small" = "The terminal is {width}×{height}; slakio needs at least {min_width}×{min_height}."

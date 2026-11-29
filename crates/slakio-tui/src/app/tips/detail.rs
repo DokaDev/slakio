@@ -135,7 +135,7 @@ fn furthest(groups: &[Group], room: usize) -> usize {
 
 impl App {
     /// `K`: the reactions of the selected message of the active pane, and its author's status;
-    /// with neither, the status line says so.
+    /// with neither, or with no message selected, the status line says so.
     pub(in crate::app) fn open_reactions(&mut self, now: Instant) {
         let selected = self.work.active().and_then(|id| {
             let p = self.work.pane(id)?;
@@ -149,6 +149,7 @@ impl App {
                 self.tips.detail = Some(Detail { pane, ts, top: 0 });
                 self.tips.hush();
             }
+            None if selected.is_none() => self.info(Msg::Label(Label::StatusNoMessage), now),
             None => self.info(Msg::Label(Label::StatusNoReactions), now),
         }
     }
