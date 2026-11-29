@@ -14,7 +14,7 @@
 //!
 //! The reactions popup (`K`, [`crate::app::tips::detail`]) in the middle of the pane's messages,
 //! over the rest dimmed: the author's status first (muted), then each reaction (its emoji bold,
-//! how many faint) and who reacted with it, indented.
+//! how many in body text) and who reacted with it, indented.
 //!
 //! ```text
 //!  ╭ Reactions ─────────────────────────────╮
@@ -151,7 +151,7 @@ pub(super) fn draw_detail(f: &mut Frame, app: &App, body: Rect) {
                     Span::raw(" "),
                     Span::styled(clip(emoji, room), t.bold()),
                     Span::raw(" "),
-                    Span::styled(count, t.faint()),
+                    Span::styled(count, t.text()),
                 ])
             }
             Row::Names(text) => Line::from(vec![Span::raw("   "), Span::styled(text.clone(), t.text())]),
