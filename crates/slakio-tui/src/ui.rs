@@ -168,22 +168,23 @@ fn modal(f: &mut Frame, app: &App, rect: Rect, title: &str, footer: &str) -> Rec
     screen::inner(rect)
 }
 
-/// Clear `rect` for a box over what is drawn. A wide character the box's left or right edge
-/// cuts is blanked first: a terminal draws a wide character whole, over the border's cell. A
-/// picture's cell stays as it is (it is one column wide, so never cut).
+/// Clear `rect` for a box over what is drawn. A wide character the box's left edge cuts is
+/// blanked first: a terminal draws a wide character whole, over the border's cell. One the right
+/// edge cuts starts inside the box, so the clear takes it, and the cells it covers past the edge
+/// are already blank (a buffer resets them when it writes the character). A picture's cell stays
+/// as it is (it is one column wide, so never cut).
 fn clear_box(f: &mut Frame, rect: Rect) {
     let buf = f.buffer_mut();
     let rect = rect.intersection(buf.area);
+    let edge = rect.left();
     for y in rect.top()..rect.bottom() {
-        for edge in [rect.left(), rect.right()] {
-            // A character starts at most three columns before the edge it goes past.
-            for x in edge.saturating_sub(3).max(buf.area.left())..edge {
-                let sym = buf[(x, y)].symbol();
-                let end = x + crate::text::width(sym) as u16;
-                if end > edge && !crate::images::graphics::is_placeholder(sym) {
-                    for c in x..end.min(buf.area.right()) {
-                        buf[(c, y)].set_symbol(" ");
-                    }
+        // A character starts at most three columns before the edge it goes past.
+        for x in edge.saturating_sub(3).max(buf.area.left())..edge {
+            let sym = buf[(x, y)].symbol();
+            let end = x + crate::text::width(sym) as u16;
+            if end > edge && !crate::images::graphics::is_placeholder(sym) {
+                for c in x..end.min(buf.area.right()) {
+                    buf[(c, y)].set_symbol(" ");
                 }
             }
         }
