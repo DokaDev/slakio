@@ -50,6 +50,21 @@ impl UserId {
     pub fn plausible(s: &str) -> bool {
         (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
     }
+
+    /// Who reacted, of `ids` as a remote party (or a kept cache row) gave them: the plausible
+    /// ones, each once, in their order, [`REACTION_USERS_MAX`] at most.
+    pub fn reactors<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<UserId> {
+        let mut named: Vec<UserId> = Vec::new();
+        for u in ids.into_iter().filter(|u| Self::plausible(u)) {
+            if named.len() == REACTION_USERS_MAX {
+                break;
+            }
+            if !named.iter().any(|n| n.as_str() == u) {
+                named.push(UserId::new(u));
+            }
+        }
+        named
+    }
 }
 
 string_id!(

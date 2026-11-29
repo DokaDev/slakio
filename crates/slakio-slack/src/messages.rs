@@ -3,8 +3,8 @@
 
 use crate::wire;
 use slakio_core::model::{
-    EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, REACTION_USERS_MAX, Reaction, System, ThreadSummary, Ts,
-    User, UserId, WorkspaceId,
+    EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, Reaction, System, ThreadSummary, Ts, User, UserId,
+    WorkspaceId,
 };
 use slakio_core::sanitize::Remote;
 use std::collections::HashMap;
@@ -113,15 +113,7 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
             let users = r.users.unwrap_or_default();
             let mine = me.is_some_and(|me| users.iter().any(|u| u == me.as_str()));
             let count = r.count.unwrap_or_else(|| u32::try_from(users.len()).unwrap_or(u32::MAX));
-            let mut named: Vec<UserId> = Vec::new();
-            for u in users.iter().filter(|u| UserId::plausible(u)) {
-                if named.len() == REACTION_USERS_MAX {
-                    break;
-                }
-                if !named.iter().any(|n| n.as_str() == u.as_str()) {
-                    named.push(UserId::new(u.as_str()));
-                }
-            }
+            let named = UserId::reactors(users.iter().map(String::as_str));
             Reaction { name: Remote::new(r.name), count, mine, users: named }
         })
         .collect();
