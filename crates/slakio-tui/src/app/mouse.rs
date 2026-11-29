@@ -34,8 +34,9 @@ impl App {
             self.pointer.at = Some(at);
         }
         let routed = self.route(m, now);
-        // A motion rests on what is under it; a click or the wheel ends the rest.
-        let tip = if motion { self.tip_moved(now) } else { self.tips.hush() };
+        // A move rests on what is under it; a drag (a held click), a click or the wheel ends
+        // the rest.
+        let tip = if m.kind == MouseEventKind::Moved { self.tip_moved(now) } else { self.tips.hush() };
         routed || self.hover_key() != before || tip
     }
 

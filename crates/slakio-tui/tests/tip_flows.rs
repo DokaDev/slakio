@@ -15,7 +15,7 @@ mod scripted;
 
 use pictures::{booted, drawn, open, reactions};
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{Event, MouseEventKind};
+use ratatui::crossterm::event::{Event, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::i18n::{I18n, Lang};
@@ -319,6 +319,31 @@ fn clipped_at_the_pane_edge() {
     assert_eq!(text, format!("{face} 2 people reacted with :{}:", names[i]));
     assert!(rect.x >= bounds.x && rect.right() <= bounds.right(), "{rect:?} in {bounds:?}");
     assert!(rect.x < spot.x0.saturating_sub(1), "moved left to fit: {rect:?} {spot:?}");
+}
+
+#[test]
+fn a_drag_neither_rests_nor_shows_a_tip() {
+    let make = |_: &UserId| vec![reaction("tada", 2, false, vec![person(0), person(1)])];
+    let gone = |s: &Scripted| !s.d.screen().contains("reacted with");
+    let mut s = one(make);
+    let spot = chip(&s, 0);
+    let base = s.d.app.deadline();
+    // A press beside the chip, then dragged onto it and held still there.
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), spot.x0, spot.y - 2);
+    s.d.mouse(MouseEventKind::Drag(MouseButton::Left), spot.x0, spot.y);
+    s.d.mouse(MouseEventKind::Drag(MouseButton::Left), spot.x0 + 1, spot.y);
+    assert_eq!(s.d.app.deadline(), base, "no rest while the button is held");
+    s.d.now += TIP_DELAY;
+    s.d.app.on_tick(s.d.now);
+    assert!(gone(&s), "no tip under a drag");
+    // A rest that began before the drag ends with it.
+    let mut s = one(make);
+    moved(&mut s, spot.x0, spot.y);
+    s.d.mouse(MouseEventKind::Drag(MouseButton::Left), spot.x0 + 1, spot.y);
+    assert_eq!(s.d.app.deadline(), base, "the rest ended");
+    s.d.now += TIP_DELAY;
+    s.d.app.on_tick(s.d.now);
+    assert!(gone(&s), "no tip under a drag");
 }
 
 #[test]
