@@ -235,6 +235,8 @@ impl App {
         for gone in self.model.take_gone_photos() {
             self.images.forget_photo(&gone);
         }
+        // A reactions popup whose message or pane went goes too.
+        self.forget_unseen_reactions();
         // A link's message, selected as its page came, is marked from now.
         self.landed(now);
         // A workspace booted while Activity shows is read.

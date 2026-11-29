@@ -16,11 +16,12 @@ mod scripted;
 
 use pictures::{booted, drawn, open};
 use ratatui::buffer::Buffer;
-use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{Event as TermEvent, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use scripted::Scripted;
+use slakio_core::backend::{Envelope, Event, Generation, Live};
 use slakio_core::i18n::{I18n, Lang};
-use slakio_core::model::{Org, Presence, Reaction, Status, User, UserId, WorkspaceId};
+use slakio_core::model::{Org, Presence, Reaction, Status, Ts, User, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use slakio_tui::action::{Action, PaneAction};
 use slakio_tui::app::PaneKind;
@@ -304,4 +305,64 @@ fn the_popup_keeps_every_picture_cell_outside_it_and_none_inside() {
         }
     }
     assert!(inside > 0 && outside > 0, "{rect:?} {pictured:?}");
+}
+
+/// `deploys` with four messages, the last one's reaction drawn; the second selected and its
+/// popup up: the selected message's ts.
+fn up_on_the_second(s: &mut Scripted) -> Ts {
+    open(
+        s,
+        vec![
+            ("one", Vec::new()),
+            ("two", pictures::reactions(&["tada"])),
+            ("three", Vec::new()),
+            ("four", pictures::reactions(&["eyes"])),
+        ],
+    );
+    s.keys("G k k");
+    s.keys("K");
+    assert!(popup(&s.d.buffer(), "Reactions").is_some(), "up");
+    selected(s)
+}
+
+fn selected(s: &Scripted) -> Ts {
+    let p = s.d.pane(PaneKind::Conversation).expect("a pane");
+    p.messages()[p.selected().expect("a selection")].ts
+}
+
+/// Once the popup cannot be drawn any more, `j` moves the selection, the hover shows a tip and
+/// the popup does not come back.
+fn gone_for_good(s: &mut Scripted) {
+    assert!(popup(&s.d.buffer(), "Reactions").is_none(), "not drawn");
+    let before = selected(s);
+    s.keys("j");
+    assert_ne!(selected(s), before, "j moved the selection, not swallowed by an unseen popup");
+    assert!(popup(&s.d.buffer(), "Reactions").is_none(), "not back");
+    let spot = s.d.pane(PaneKind::Conversation).expect("a pane").tip_spots().last().cloned().expect("a chip");
+    s.d.mouse(MouseEventKind::Moved, spot.x0, spot.y);
+    s.d.now += TIP_DELAY;
+    assert!(s.d.app.on_tick(s.d.now), "the hover rests again");
+    assert!(s.d.screen().contains("reacted with"), "a tip");
+}
+
+#[test]
+fn its_message_deleted_the_popup_goes() {
+    let mut s = booted(120, 40, false);
+    let ts = up_on_the_second(&mut s);
+    let target = s.d.pane(PaneKind::Conversation).expect("a pane").target().clone();
+    let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
+    let live = Live::Deleted { workspace, conversation, thread: None, ts };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+    assert!(s.d.pane(PaneKind::Conversation).expect("a pane").messages().iter().all(|m| m.ts != ts), "deleted");
+    gone_for_good(&mut s);
+}
+
+#[test]
+fn too_small_to_draw_the_popup_goes() {
+    let mut s = booted(120, 40, false);
+    up_on_the_second(&mut s);
+    s.d.app.handle_event(TermEvent::Resize(120, 6), s.d.now);
+    s.d.app.handle_event(TermEvent::Resize(120, 40), s.d.now);
+    gone_for_good(&mut s);
 }
