@@ -188,3 +188,81 @@ fn a_live_notice_is_a_system_message_and_an_unknown_one_is_plain() {
     };
     assert_eq!(message.system, None);
 }
+
+fn pic(name: &str) -> String {
+    format!("https://{}/T1/{name}/abc123.png", slakio_core::images::EMOJI_HOSTS[0])
+}
+
+#[test]
+fn an_emoji_added_removed_renamed_or_aliased() {
+    let add = |name: &str, value: &str| {
+        of(&json!({"type": "emoji_changed", "subtype": "add", "name": name, "value": value, "event_ts": "1.0"}))
+    };
+    assert_eq!(
+        add("sand-cat", &pic("sand-cat")),
+        Frame::Emoji(Change::Added { name: "sand-cat".into(), value: pic("sand-cat") })
+    );
+    assert_eq!(
+        add("cat2", "alias:sand-cat"),
+        Frame::Emoji(Change::Added { name: "cat2".into(), value: "alias:sand-cat".into() })
+    );
+    let removed =
+        of(&json!({"type": "emoji_changed", "subtype": "remove", "names": ["sand-cat", "cat2", 7, "no space"]}));
+    assert_eq!(removed, Frame::Emoji(Change::Removed { names: vec!["sand-cat".into(), "cat2".into()] }));
+    let renamed = of(&json!({
+        "type": "emoji_changed", "subtype": "rename", "old_name": "sand-cat", "new_name": "dune-cat", "value": pic("dune-cat")
+    }));
+    assert_eq!(
+        renamed,
+        Frame::Emoji(Change::Renamed { from: "sand-cat".into(), to: "dune-cat".into(), value: pic("dune-cat") })
+    );
+    // A name written in jamo is read as its syllables.
+    let (nfc, nfd) = ("\u{AC10}\u{C0AC}", "\u{1100}\u{1161}\u{11B7}\u{1109}\u{1161}");
+    assert_eq!(add(nfd, &pic("thanks")), Frame::Emoji(Change::Added { name: nfc.into(), value: pic("thanks") }));
+}
+
+#[test]
+fn an_emoji_change_to_another_host_or_an_odd_value_removes_the_name_instead() {
+    let add = |value: serde_json::Value| {
+        of(&json!({"type": "emoji_changed", "subtype": "add", "name": "far", "value": value}))
+    };
+    let gone = Frame::Emoji(Change::Removed { names: vec!["far".into()] });
+    let plain = pic("far").replacen("https", "http", 1);
+    let long = format!("{}?{}", pic("far"), "a".repeat(slakio_core::images::ADDRESS_MAX));
+    for value in
+        ["https://evil.example/far.png", plain.as_str(), long.as_str(), "alias:no space", "alias:", "javascript:x"]
+    {
+        assert_eq!(add(json!(value)), gone, "{value}");
+    }
+    assert_eq!(add(json!(12)), Frame::Emoji(Change::Unread), "a value that is not text: not read");
+    let renamed = of(&json!({
+        "type": "emoji_changed", "subtype": "rename", "old_name": "cat", "new_name": "far", "value": "https://evil.example/far.png"
+    }));
+    assert_eq!(renamed, Frame::Emoji(Change::Removed { names: vec!["cat".into(), "far".into()] }));
+}
+
+#[test]
+fn an_emoji_change_too_large_or_not_known_is_read_as_unread() {
+    let many: Vec<String> = (0..=slakio_core::images::emoji::CHANGED_MAX).map(|k| format!("e{k}")).collect();
+    let long = "a".repeat(slakio_core::images::emoji::SHORTCODE_BYTES + 1);
+    for v in [
+        json!({"type": "emoji_changed", "subtype": "remove", "names": many}),
+        json!({"type": "emoji_changed", "subtype": "remove"}),
+        json!({"type": "emoji_changed", "subtype": "remove", "names": "e1"}),
+        json!({"type": "emoji_changed", "subtype": "add", "name": "x"}),
+        json!({"type": "emoji_changed", "subtype": "rename", "old_name": "x", "value": pic("x")}),
+        json!({"type": "emoji_changed", "subtype": "upload"}),
+        json!({"type": "emoji_changed"}),
+    ] {
+        assert_eq!(of(&v), Frame::Emoji(Change::Unread), "{v}");
+    }
+    let at_cap: Vec<String> = many[..slakio_core::images::emoji::CHANGED_MAX].to_vec();
+    let Frame::Emoji(Change::Removed { names }) =
+        of(&json!({"type": "emoji_changed", "subtype": "remove", "names": at_cap}))
+    else {
+        panic!("read")
+    };
+    assert_eq!(names.len(), slakio_core::images::emoji::CHANGED_MAX);
+    let add = of(&json!({"type": "emoji_changed", "subtype": "add", "name": long, "value": pic("x")}));
+    assert_eq!(add, Frame::Emoji(Change::Removed { names: Vec::new() }), "a name no shortcode has: nothing to add");
+}

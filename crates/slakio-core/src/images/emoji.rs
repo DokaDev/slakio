@@ -229,5 +229,77 @@ fn follow(names: &HashMap<&str, &str>, name: &str) -> Option<Custom> {
     }
 }
 
+/// The most names one change of a workspace's own emoji names (a removal names an emoji and
+/// its aliases): one that names more is not read ([`Change::Unread`]).
+pub const CHANGED_MAX: usize = 1024;
+
+/// A change to a workspace's own emoji, as Slack's live updates say it (`emoji_changed`), each
+/// name one a shortcode may have and each value one a list may hold (a picture on the emoji
+/// host, or `alias:<shortcode>`): a value that is neither is no change of its own, its name
+/// removed instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// `name` was added; `value` is what it draws, as `emoji.list` says it.
+    Added { name: String, value: String },
+    /// These names were removed (an emoji and its aliases).
+    Removed { names: Vec<String> },
+    /// `from` is now named `to`, `value` what it draws.
+    Renamed { from: String, to: String, value: String },
+    /// Something changed that could not be read: the list is read again.
+    Unread,
+}
+
+/// Workspace list `set` ([`resolve`]'s) after `change`, through the same checks as a list: an
+/// added or renamed name's value is resolved as a list's would be, an alias of a name `set`
+/// has followed to what that draws; one that draws nothing is left out. An emoji's aliases go
+/// with it when it is removed and follow it when it is renamed (as Slack's own do). At most
+/// [`NAMES_MAX`] names are kept. `false` for [`Change::Unread`], which nothing patches.
+pub fn apply(set: &mut HashMap<String, Custom>, change: &Change) -> bool {
+    match change {
+        Change::Added { name, value } => {
+            let name = compose_hangul(name).into_owned();
+            match drawn_as(set, &name, value) {
+                Some(c) if set.len() < NAMES_MAX || set.contains_key(&name) => set.insert(name, c),
+                _ => set.remove(&name),
+            };
+        }
+        Change::Removed { names } => {
+            let gone: Vec<Custom> = names.iter().filter_map(|n| set.remove(compose_hangul(n).as_ref())).collect();
+            set.retain(|_, c| !matches!(c, Custom::Picture(_)) || !gone.contains(c));
+        }
+        Change::Renamed { from, to, value } => {
+            let old = set.remove(compose_hangul(from).as_ref());
+            let to = compose_hangul(to).into_owned();
+            let new = drawn_as(set, &to, value);
+            match &new {
+                Some(c) => set.insert(to, c.clone()),
+                None => set.remove(&to),
+            };
+            if let Some(old @ Custom::Picture(_)) = old {
+                match new {
+                    Some(new) => set.values_mut().filter(|c| **c == old).for_each(|c| *c = new.clone()),
+                    None => set.retain(|_, c| *c != old),
+                }
+            }
+        }
+        Change::Unread => return false,
+    }
+    true
+}
+
+/// What `name` (composed) of `value` draws beside `set`: [`resolve`] of it alone, with what an
+/// alias of it names in `set` written back as a list would hold it.
+fn drawn_as(set: &HashMap<String, Custom>, name: &str, value: &str) -> Option<Custom> {
+    let mut list = vec![(name.to_string(), value.to_string())];
+    if let Some(target) = value.strip_prefix("alias:").map(compose_hangul).filter(|t| t != name) {
+        match set.get(target.as_ref()) {
+            Some(Custom::Picture(address)) => list.push((target.into_owned(), address.clone())),
+            Some(Custom::Standard(standard)) => list.push((target.into_owned(), format!("alias:{standard}"))),
+            None => {}
+        }
+    }
+    resolve(&list).into_iter().find(|(n, _)| n == name).map(|(_, c)| c)
+}
+
 #[cfg(test)]
 mod tests;

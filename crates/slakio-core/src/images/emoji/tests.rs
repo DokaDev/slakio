@@ -288,3 +288,64 @@ fn both_forms_of_one_name_take_one_of_the_names_cap() {
     assert_eq!(get(&r, &format!("e{}", NAMES_MAX - 1)), Some(Custom::Standard("tada".to_string())));
     assert_eq!(get(&r, nfc), Some(Custom::Picture(pic("typed"))));
 }
+
+fn set_of(pairs: &[(&str, &str)]) -> HashMap<String, Custom> {
+    resolve(&list(pairs)).into_iter().collect()
+}
+
+#[test]
+fn an_emoji_added_live_draws_as_a_listed_one_and_an_alias_follows_the_set() {
+    let mut set = set_of(&[("party-blob", &pic("party-blob")), ("yes", "alias:white_check_mark")]);
+    let added = |name: &str, value: &str| Change::Added { name: name.into(), value: value.into() };
+    assert!(apply(&mut set, &added("sand-cat", &pic("sand-cat"))));
+    assert_eq!(set.get("sand-cat"), Some(&Custom::Picture(pic("sand-cat"))));
+    apply(&mut set, &added("blob2", "alias:party-blob"));
+    assert_eq!(set.get("blob2"), Some(&Custom::Picture(pic("party-blob"))), "an alias of one of its own");
+    apply(&mut set, &added("yes2", "alias:yes"));
+    assert_eq!(set.get("yes2"), Some(&Custom::Standard("white_check_mark".into())), "an alias of an alias");
+    apply(&mut set, &added("ok", "alias:ok_hand"));
+    assert_eq!(set.get("ok"), Some(&Custom::Standard("ok_hand".into())), "an alias of a standard one");
+    // The same checks as a list's: another host, plain http, an alias of itself draw nothing.
+    for value in ["https://evil.example/e.png", &format!("http://{}/T1/x/0.png", EMOJI_HOSTS[0]), "alias:loop"] {
+        apply(&mut set, &added("loop", value));
+        assert_eq!(set.get("loop"), None, "{value}");
+    }
+    // Added again with a value that draws nothing: the name it had goes.
+    apply(&mut set, &added("sand-cat", "https://evil.example/sand-cat.png"));
+    assert_eq!(set.get("sand-cat"), None, "never trusted");
+}
+
+#[test]
+fn a_removed_emoji_takes_its_aliases_and_a_renamed_one_moves_with_them() {
+    let mut set = set_of(&[("party-blob", &pic("party-blob")), ("blob2", "alias:party-blob"), ("cat", &pic("cat"))]);
+    assert!(apply(&mut set, &Change::Removed { names: vec!["party-blob".into()] }));
+    assert_eq!((set.get("party-blob"), set.get("blob2")), (None, None), "its alias went with it");
+    assert_eq!(set.get("cat"), Some(&Custom::Picture(pic("cat"))));
+    let mut set = set_of(&[("party-blob", &pic("party-blob")), ("blob2", "alias:party-blob")]);
+    let renamed = Change::Renamed { from: "party-blob".into(), to: "blob".into(), value: pic("blob") };
+    apply(&mut set, &renamed);
+    assert_eq!(set.get("party-blob"), None);
+    assert_eq!(set.get("blob"), Some(&Custom::Picture(pic("blob"))));
+    assert_eq!(set.get("blob2"), Some(&Custom::Picture(pic("blob"))), "its alias follows it");
+    let hostile =
+        Change::Renamed { from: "blob".into(), to: "far".into(), value: "https://evil.example/far.png".into() };
+    apply(&mut set, &hostile);
+    assert!(set.is_empty(), "renamed to what draws nothing: it and its alias go: {set:?}");
+    assert!(!apply(&mut set, &Change::Unread), "nothing patches what could not be read");
+}
+
+#[test]
+fn a_live_change_reads_jamo_names_as_syllables_and_keeps_the_names_cap() {
+    let (nfc, nfd) = ("\u{AC10}\u{C0AC}", "\u{1100}\u{1161}\u{11B7}\u{1109}\u{1161}");
+    let mut set = HashMap::new();
+    apply(&mut set, &Change::Added { name: nfd.into(), value: pic("thanks") });
+    assert_eq!(set.get(nfc), Some(&Custom::Picture(pic("thanks"))));
+    apply(&mut set, &Change::Removed { names: vec![nfd.into()] });
+    assert!(set.is_empty());
+    let mut full: HashMap<String, Custom> =
+        (0..NAMES_MAX).map(|k| (format!("e{k}"), Custom::Standard("tada".into()))).collect();
+    apply(&mut full, &Change::Added { name: "one-more".into(), value: pic("one-more") });
+    assert_eq!((full.len(), full.get("one-more")), (NAMES_MAX, None), "at the cap: not kept");
+    apply(&mut full, &Change::Added { name: "e0".into(), value: pic("e0") });
+    assert_eq!(full.get("e0"), Some(&Custom::Picture(pic("e0"))), "a name it has changes in place");
+}

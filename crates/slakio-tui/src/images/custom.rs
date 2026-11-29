@@ -10,11 +10,13 @@
 //! offline backend asked nothing of Slack, so it counts toward neither). Any other
 //! failure (a refused sign-in, a missing scope) leaves the shortcodes as text for the run.
 //! Nothing of it is ever said in the status line: until a list comes, `:name:` stays text.
+//! Once it came, what Slack's live updates say changed ([`Customs::changed`]) patches it in
+//! place, asking nothing.
 
 use crate::app::requests::Requests;
 use slakio_core::backend::{Command, FailKind, Generation};
 use slakio_core::diag::{Diag, Kind, Stage};
-use slakio_core::images::emoji::Custom;
+use slakio_core::images::emoji::{Change, Custom, apply};
 use slakio_core::model::WorkspaceId;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -198,6 +200,28 @@ impl Customs {
         let mut all = vec![("ws", id.as_str())];
         all.extend_from_slice(pairs);
         self.diag.line(Kind::EmojiList, stage, result, &all);
+    }
+
+    /// Slack said workspace `ws`'s own emoji changed: its list, when it came, is patched in
+    /// place through the same checks as a list's ([`apply`]), nothing asked. A change that could
+    /// not be read, or one that comes while the list is on its way (its answer may be older than
+    /// the change), forgets the list instead ([`Customs::forget`]): read again when next wanted.
+    /// `true` when what is drawn may have changed.
+    pub fn changed(&mut self, ws: &WorkspaceId, change: &Change) -> bool {
+        let waiting = self.asked.values().any(|w| w == ws);
+        if *change == Change::Unread || waiting {
+            let had = self.sets.contains_key(ws);
+            if had || waiting {
+                self.note(ws, Stage::Applied, "live-forget", &[]);
+            }
+            self.forget(ws);
+            return had;
+        }
+        let Some(set) = self.sets.get_mut(ws) else { return false };
+        apply(set, change);
+        let names = set.len().to_string();
+        self.note(ws, Stage::Applied, "live", &[("names", &names)]);
+        true
     }
 
     /// Workspace `ws` was signed in again: its list is read again when next wanted (one asked

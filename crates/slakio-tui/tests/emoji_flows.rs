@@ -890,3 +890,64 @@ fn a_custom_emoji_reaction_keeps_its_picture_id() {
     s.d.app.select_message(0);
     assert_eq!(picture(&s), before, "selected, the picture's cells stay");
 }
+
+/// Slack's live updates saying the workspace's own emoji changed.
+fn emoji_changed(s: &mut Scripted, ws: &WorkspaceId, change: slakio_core::images::emoji::Change) {
+    let live = slakio_core::backend::Live::Emoji { workspace: ws.clone(), change };
+    s.b.push(Envelope { generation: slakio_core::backend::Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
+/// An emoji added while slakio runs is drawn as its picture with no list asked again; renamed,
+/// its old name is text and its new one its picture; removed, its name is text again.
+#[test]
+fn an_emoji_added_live_is_drawn_without_a_list_renamed_it_moves_removed_it_is_text() {
+    use slakio_core::images::emoji::Change;
+    let (mut s, ws) = shown(&[("new :sand-cat: and :party-blob:", &[]), ("later :dune-cat:", &[])], 120, 40, true);
+    drawn(&mut s);
+    let screen = s.d.screen();
+    assert!(screen.contains(":sand-cat:") && !screen.contains(":party-blob:"), "the list lacks it:\n{screen}");
+    let pic = |n: &str| slakio_world::emoji::picture(ws.as_str(), n);
+    emoji_changed(&mut s, &ws, Change::Added { name: "sand-cat".into(), value: pic("sand-cat") });
+    let asked = frame(&mut s);
+    assert!(lists(&asked).is_empty(), "no list asked again");
+    assert_eq!(pictures(&asked), [emoji(&ws, "sand-cat")]);
+    give_picture(&mut s, &asked[0]);
+    let screen = s.d.screen();
+    assert!(!screen.contains(":sand-cat:"), "drawn as its picture:\n{screen}");
+    assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 4, "two emoji, two cells each");
+    emoji_changed(
+        &mut s,
+        &ws,
+        Change::Renamed { from: "sand-cat".into(), to: "dune-cat".into(), value: pic("dune-cat") },
+    );
+    let asked = frame(&mut s);
+    assert!(lists(&asked).is_empty(), "no list asked again");
+    assert_eq!(pictures(&asked), [emoji(&ws, "dune-cat")]);
+    give_picture(&mut s, &asked[0]);
+    let screen = s.d.screen();
+    assert!(screen.contains(":sand-cat:") && !screen.contains(":dune-cat:"), "the picture moved:\n{screen}");
+    emoji_changed(&mut s, &ws, Change::Removed { names: vec!["dune-cat".into()] });
+    let screen = s.d.screen();
+    assert!(screen.contains(":sand-cat:") && screen.contains(":dune-cat:"), "text again:\n{screen}");
+    assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 2, "party-blob alone");
+    assert!(frame(&mut s).is_empty(), "nothing asked");
+}
+
+/// An emoji change Slack's live updates could not read, or one added on another host: the list
+/// is read again when next shown, and the other host's picture never asked for.
+#[test]
+fn an_emoji_change_not_read_reads_the_list_again_and_another_host_is_never_asked() {
+    use slakio_core::images::emoji::Change;
+    let (mut s, ws) = shown(&[("new :sand-cat: and :party-blob:", &[])], 120, 40, true);
+    drawn(&mut s);
+    emoji_changed(&mut s, &ws, Change::Removed { names: vec!["sand-cat".into()] });
+    emoji_changed(&mut s, &ws, Change::Added { name: "sand-cat".into(), value: "https://evil.example/s.png".into() });
+    let asked = frame(&mut s);
+    assert!(asked.is_empty(), "nothing asked: {asked:?}");
+    assert!(s.d.screen().contains(":sand-cat:"));
+    emoji_changed(&mut s, &ws, Change::Unread);
+    assert!(s.d.screen().contains(":party-blob:"), "forgotten: text until the list comes again");
+    let asked = frame(&mut s);
+    assert_eq!(lists(&asked).len(), 1, "read again");
+}
