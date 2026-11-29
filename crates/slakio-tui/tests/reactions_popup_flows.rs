@@ -541,3 +541,24 @@ fn who_reacted_never_breaks_inside_a_name_or_how_many_more() {
         assert!(broke > 0, "{lang:?}: some width wraps who reacted");
     }
 }
+
+/// With no message selected, `K` says so (not that the message has no reactions).
+#[test]
+fn no_message_selected_says_so() {
+    for (lang, title, want) in [
+        (Lang::En, "Reactions", "No message selected"),
+        (
+            Lang::Ko,
+            "\u{bc18}\u{c751}",
+            "\u{ace0}\u{b978} \u{BA54}\u{C2DC}\u{C9C0}\u{AC00} \u{c5c6}\u{c2b5}\u{b2c8}\u{b2e4}",
+        ),
+    ] {
+        let mut s = booted(120, 40, false);
+        s.d.app.i18n = I18n::new(lang);
+        open(&mut s, vec![("hello", pictures::reactions(&["tada"]))]);
+        assert!(s.d.pane(PaneKind::Conversation).expect("a pane").selected().is_none(), "nothing selected");
+        s.keys("K");
+        assert!(popup(&s.d.buffer(), title).is_none(), "no popup");
+        assert!(s.d.status_line().contains(want), "{lang:?}: {}", s.d.status_line());
+    }
+}

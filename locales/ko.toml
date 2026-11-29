@@ -203,6 +203,7 @@
 "status.no_earlier" = "이전 대화가 없습니다"
 "status.no_later" = "다음 대화가 없습니다"
 "status.no_reactions" = "이 메시지에는 반응이 없습니다"
+"status.no_message" = "고른 메시지가 없습니다"
 
 "screen.too_small" = "터미널이 {width}×{height}입니다. slakio는 최소 {min_width}×{min_height} 크기가 필요합니다."
 
