@@ -322,6 +322,7 @@ impl App {
     /// Handle a terminal event at `now`. `true` when the screen may have changed.
     pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
         let changed = self.handle(ev, now);
+        self.forget_unseen_reactions();
         self.watch_activity(now, true);
         self.forget_zoomed(now);
         self.landed(now);

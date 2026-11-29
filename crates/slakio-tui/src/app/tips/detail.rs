@@ -103,7 +103,7 @@ impl App {
 
     /// The popup while it shows: where it is, its rows, and the first row shown.
     pub(crate) fn reactions_popup(&self) -> Option<(Rect, Vec<Row>, usize)> {
-        let d = self.tips.detail?;
+        let d = self.tips.detail.filter(|_| !crate::screen::too_small(self.size))?;
         let bounds = self.frame().pane(d.pane)?.parts.messages;
         let w = bounds.width.min(WIDTH_MAX);
         if w < 10 || bounds.height < 3 {
@@ -115,6 +115,15 @@ impl App {
             Rect { x: bounds.x + (bounds.width - w) / 2, y: bounds.y + (bounds.height - h) / 2, width: w, height: h };
         let top = d.top.min(rows.len().saturating_sub(usize::from(h - 2)));
         Some((rect, rows, top))
+    }
+
+    /// The popup goes once it can no longer be drawn (its message left the timeline, its pane
+    /// is gone or shows another conversation, its area is too small), so it never takes a key,
+    /// the wheel or the hover unseen.
+    pub(in crate::app) fn forget_unseen_reactions(&mut self) {
+        if self.tips.detail.is_some() && self.reactions_popup().is_none() {
+            self.tips.detail = None;
+        }
     }
 
     /// The popup is the top one.
