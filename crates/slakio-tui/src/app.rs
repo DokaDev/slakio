@@ -61,6 +61,7 @@ mod tabs;
 mod themes;
 mod tick;
 pub(crate) mod timelines;
+pub mod tips;
 pub mod todos;
 mod typing;
 pub(crate) mod work;

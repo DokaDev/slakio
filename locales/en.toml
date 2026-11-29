@@ -132,6 +132,26 @@
 "list.you" = "you"
 # A group DM named by two of its people and how many more: "Ann, Bob and 6 others".
 "group.others" = { one = "{names} and {count} other", other = "{names} and {count} others" }
+# A tip over a reaction: who reacted with it. A person's name as the tip lists it, and the user.
+"tip.name" = "{name}"
+"tip.you_name" = "You"
+"tip.you" = "You reacted with {emoji}"
+"tip.one" = "{a} reacted with {emoji}"
+"tip.two" = "{a} and {b} reacted with {emoji}"
+"tip.three" = "{a}, {b} and {c} reacted with {emoji}"
+"tip.one_others" = { one = "{a} and {count} other reacted with {emoji}", other = "{a} and {count} others reacted with {emoji}" }
+"tip.two_others" = { one = "{a}, {b} and {count} other reacted with {emoji}", other = "{a}, {b} and {count} others reacted with {emoji}" }
+"tip.three_others" = { one = "{a}, {b}, {c} and {count} other reacted with {emoji}", other = "{a}, {b}, {c} and {count} others reacted with {emoji}" }
+# Nobody named: how many people reacted.
+"tip.people" = { one = "{count} person reacted with {emoji}", other = "{count} people reacted with {emoji}" }
+"tip.people_count" = { one = "{count} person", other = "{count} people" }
+# Until when a status holds: "Until Sun 3 January, 23:30". The names of the weekdays (Sunday
+# first) and of the months, each one word, split by spaces.
+"tip.until" = "Until {weekday} {day} {month}, {time}"
+"tip.weekdays" = "Sun Mon Tue Wed Thu Fri Sat"
+"tip.months" = "January February March April May June July August September October November December"
+# The popup of a message's reactions and who reacted.
+"reactions.title" = "Reactions"
 # The sidebar's built-in sections, and a section of the user's own with no name.
 "section.starred" = "Starred"
 "section.channels" = "Channels"
@@ -214,6 +234,7 @@
 "status.no_pane_below" = "No pane below"
 "status.no_earlier" = "No earlier conversation"
 "status.no_later" = "No later conversation"
+"status.no_reactions" = "No reactions on this message"
 
 # A terminal smaller than the screen needs.
 "screen.too_small" = "The terminal is {width}×{height}; slakio needs at least {min_width}×{min_height}."
@@ -259,6 +280,7 @@
 "action.pane.copy" = "Copy the selected messages"
 "action.pane.open_link" = "Open a message's link (or :open <url>)"
 "action.pane.files" = "Download a file shared in a message"
+"action.pane.reactions" = "Show who reacted to a message"
 "action.pane.files_cancel" = "Stop the downloads on their way"
 "action.pane.escape" = "One step out (VISUAL, selection, thread, list)"
 "action.pane.insert" = "Write in the composer"

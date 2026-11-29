@@ -414,11 +414,13 @@ fn format_lit(pieces: &[Piece]) -> String {
     lit(&s)
 }
 
-/// An expression for a message text: `format!(..)`, or a plain `String` when it has no
-/// placeholder (a plural `one` form may have none).
+/// An expression for a message text: `format!(..)`, its one argument when it is nothing else,
+/// or a plain `String` when it has no placeholder (a plural `one` form may have none).
 fn text_expr(template: &str) -> String {
     let ps = pieces(template);
-    if ps.iter().any(|p| matches!(p, Piece::Placeholder(_))) {
+    if let [Piece::Placeholder(n)] = ps.as_slice() {
+        format!("{n}.to_string()")
+    } else if ps.iter().any(|p| matches!(p, Piece::Placeholder(_))) {
         format!("format!({})", format_lit(&ps))
     } else {
         format!("{}.to_string()", lit(template))

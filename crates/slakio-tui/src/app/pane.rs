@@ -74,6 +74,8 @@ pub struct ShownReaction {
     pub name: Safe,
     pub count: u32,
     pub mine: bool,
+    /// Who reacted, in Slack's order (may name fewer than `count`).
+    pub users: Vec<UserId>,
 }
 
 /// A message as drawn: every remote text already sanitised.
@@ -114,7 +116,7 @@ impl Shown {
             reactions: m
                 .reactions
                 .iter()
-                .map(|r| ShownReaction { name: r.name.line(), count: r.count, mine: r.mine })
+                .map(|r| ShownReaction { name: r.name.line(), count: r.count, mine: r.mine, users: r.users.clone() })
                 .collect(),
             edited: m.edited,
             emoji_pictures: m.emoji_pictures.iter().map(|(n, a)| (n.line().as_str().to_string(), a.clone())).collect(),
