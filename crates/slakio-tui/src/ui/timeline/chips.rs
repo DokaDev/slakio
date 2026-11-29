@@ -14,10 +14,20 @@
 use crate::app::App;
 use crate::app::pane::Shown;
 use crate::emoji;
-use crate::text::{clip, width};
+use crate::text::{Spot, clip, width};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use slakio_core::model::WorkspaceId;
+
+/// What a run of a message's rows shows, for the mouse: a link (its number among the
+/// message's links), a reaction chip (its number among the message's reactions), or a
+/// workspace's own emoji drawn as its picture (its name).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tag {
+    Link(usize),
+    Reaction(usize),
+    Emoji(String),
+}
 
 /// The left end of a pill (a Nerd Font glyph, one cell).
 pub const CAP_LEFT: &str = "\u{E0B6}";
@@ -27,12 +37,13 @@ pub const CAP_RIGHT: &str = "\u{E0B4}";
 /// The reactions of `m` (of workspace `ws`) as chips: a cap (icons on) or a pad, the emoji, the
 /// count, a cap or a pad; one cell apart, wrapped at `w` cells. An emoji Slack names that is not
 /// a standard one is the workspace's own picture for it where it can be drawn
-/// ([`super::custom`]; its cells keep their colour, the picture's id), else `:name:`.
-pub fn chips(app: &App, ws: &WorkspaceId, m: &Shown, w: usize) -> Vec<Vec<Span<'static>>> {
+/// ([`super::custom`]; its cells keep their colour, the picture's id), else `:name:`. With each
+/// line, where each chip is on it ([`Tag::Reaction`], cells from the line's start).
+pub fn chips(app: &App, ws: &WorkspaceId, m: &Shown, w: usize) -> Vec<(Vec<Span<'static>>, Vec<Spot<Tag>>)> {
     let t = &app.theme;
-    let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut lines: Vec<(Vec<Span<'static>>, Vec<Spot<Tag>>)> = Vec::new();
     let mut used = 0;
-    for r in &m.reactions {
+    for (i, r) in m.reactions.iter().enumerate() {
         let name = r.name.as_str();
         let look = t.reaction_chip(r.mine);
         let ends: [(&str, Style); 2] = match look.cap.filter(|_| app.settings.icons) {
@@ -54,15 +65,16 @@ pub fn chips(app: &App, ws: &WorkspaceId, m: &Shown, w: usize) -> Vec<Vec<Span<'
             (runs, cw) = (vec![(clip(&text, w.max(1)), look.body)], width(&text));
         }
         if lines.is_empty() || (used > 0 && used + 1 + cw > w) {
-            lines.push(Vec::new());
+            lines.push((Vec::new(), Vec::new()));
             used = 0;
         }
-        let line = lines.last_mut().expect("a line was pushed");
+        let (line, spots) = lines.last_mut().expect("a line was pushed");
         if used > 0 {
             line.push(Span::raw(" "));
             used += 1;
         }
         line.extend(runs.into_iter().map(|(s, st)| Span::styled(s, st)));
+        spots.push((used, used + cw.min(w.max(1)), Tag::Reaction(i)));
         used += cw;
     }
     lines

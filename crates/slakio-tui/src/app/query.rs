@@ -125,6 +125,11 @@ impl<'a> PaneRef<'a> {
         self.pane.hits.borrow().iter().map(|h| (h.message, h.y)).collect()
     }
 
+    /// The reactions and emoji pictures drawn last, top down, each where it is.
+    pub fn tip_spots(self) -> Vec<super::pane::TipSpot> {
+        self.pane.tips.borrow().clone()
+    }
+
     /// What its composer holds.
     pub fn composer_text(self) -> &'a str {
         self.draft.text()

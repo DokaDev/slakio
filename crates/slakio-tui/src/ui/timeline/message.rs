@@ -73,9 +73,9 @@ pub enum Kind {
     Gap,
 }
 
-/// A row laid out, and where the message's links are on it ([`crate::text::Spot`]: cells from
-/// the row's text start, the link's number).
-pub type Laid = (Line<'static>, Kind, Vec<crate::text::Spot>);
+/// A row laid out, and where the message's links, emoji pictures and reaction chips are on it
+/// ([`crate::text::Spot`]: cells from the row's text start, what is there).
+pub type Laid = (Line<'static>, Kind, Vec<crate::text::Spot<super::chips::Tag>>);
 
 /// Message `i` follows one of the same sender closely: no picture, no name.
 pub fn grouped(pane: &Pane, tl: &Timeline, i: usize, zone: &crate::time::Zone) -> bool {
@@ -215,7 +215,7 @@ fn text_lines(app: &App, pane: &Pane, m: &Shown, text_w: usize) -> (body::Rows, 
 }
 
 /// `spots` moved `by` cells right (the text starts there on its row).
-fn shifted(spots: Vec<crate::text::Spot>, by: usize) -> Vec<crate::text::Spot> {
+fn shifted<T>(spots: Vec<crate::text::Spot<T>>, by: usize) -> Vec<crate::text::Spot<T>> {
     spots.into_iter().map(|(a, b, i)| (a + by, b + by, i)).collect()
 }
 
@@ -455,10 +455,10 @@ fn footer(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid
     }
     // A chip's first cell is its pad: it sits in the gap, so the emoji lines up with the text.
     let chip_indent = " ".repeat(indent_w.saturating_sub(1));
-    for line in super::chips::chips(app, pane.target.workspace(), m, text_w) {
+    for (line, spots) in super::chips::chips(app, pane.target.workspace(), m, text_w) {
         let mut spans = vec![Span::raw(chip_indent.clone())];
         spans.extend(line);
-        out.push((Line::from(spans), Kind::Content, Vec::new()));
+        out.push((Line::from(spans), Kind::Content, shifted(spots, chip_indent.len())));
     }
     if pane.root(tl) == Some(i) {
         let replies = m.thread.map_or(tl.items.len().saturating_sub(1), |t| t.replies as usize);

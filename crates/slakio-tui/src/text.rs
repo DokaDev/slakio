@@ -159,36 +159,40 @@ pub fn wrap_styled(
     max_lines: usize,
     fallback: Style,
 ) -> (Vec<Vec<Span<'static>>>, bool) {
-    let (lines, _, more) = wrap_tagged(runs, &[], w, max_lines, fallback);
+    let (lines, _, more) = wrap_tagged(runs, &[] as &[Option<usize>], w, max_lines, fallback);
     (lines, more)
 }
 
 /// Where a tagged run's text is on a line: its cells `[from, to)` and the run's tag.
-pub type Spot = (usize, usize, usize);
+pub type Spot<T = usize> = (usize, usize, T);
+
+/// What [`wrap_tagged`] gives: the lines, where the tagged runs are on each, whether text was
+/// left out.
+pub type Tagged<T> = (Vec<Vec<Span<'static>>>, Vec<Vec<Spot<T>>>, bool);
 
 /// [`wrap_styled`], each run `i` tagged `tags[i]` (none past the end of `tags`): also, for every
 /// line, where the text of a tagged run is on it ([`Spot`], one a run and a line).
-pub fn wrap_tagged(
+pub fn wrap_tagged<T: Clone + PartialEq>(
     runs: &[(String, Style)],
-    tags: &[Option<usize>],
+    tags: &[Option<T>],
     w: usize,
     max_lines: usize,
     fallback: Style,
-) -> (Vec<Vec<Span<'static>>>, Vec<Vec<Spot>>, bool) {
+) -> Tagged<T> {
     let plain: String = runs.iter().map(|(s, _)| s.as_str()).collect();
     let (lines, more) = wrap(&plain, w, max_lines);
     // Where each run starts in `plain`, its style and its tag.
-    let mut starts: Vec<(usize, Style, Option<usize>)> = Vec::with_capacity(runs.len());
+    let mut starts: Vec<(usize, Style, Option<T>)> = Vec::with_capacity(runs.len());
     let mut at = 0;
     for (i, (s, st)) in runs.iter().enumerate() {
         if !s.is_empty() {
-            starts.push((at, *st, tags.get(i).copied().flatten()));
+            starts.push((at, *st, tags.get(i).cloned().flatten()));
         }
         at += s.len();
     }
     let run_at = |byte: usize| match starts.partition_point(|(b, ..)| *b <= byte) {
         0 => (fallback, None),
-        n => (starts[n - 1].1, starts[n - 1].2),
+        n => (starts[n - 1].1, starts[n - 1].2.clone()),
     };
     let mut cursor = 0;
     let mut spots = Vec::with_capacity(lines.len());
@@ -196,7 +200,7 @@ pub fn wrap_tagged(
         .iter()
         .map(|line| {
             let mut spans: Vec<Span<'static>> = Vec::new();
-            let mut on: Vec<Spot> = Vec::new();
+            let mut on: Vec<Spot<T>> = Vec::new();
             let mut col = 0;
             for g in line.graphemes(true) {
                 // Pass over the blanks and breaks the wrap left out.

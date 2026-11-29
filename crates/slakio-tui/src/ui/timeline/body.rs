@@ -12,6 +12,7 @@
 //! A workspace's own emoji in text is drawn as its picture, two cells that wrap as one
 //! ([`super::custom`]).
 
+use super::chips::Tag;
 use crate::app::App;
 use crate::app::pane::Shown;
 use crate::mrkdwn::{Block, Marks, Piece, plain, real_target};
@@ -28,8 +29,9 @@ const QUOTE: &str = "▎ ";
 const CODE: &str = "│ ";
 
 /// The rows of a message's text, and on each where its links are ([`Spot`]: cells from the
-/// row's start, the link's number among the message's links, from 0).
-pub type Rows = (Vec<Vec<Span<'static>>>, Vec<Vec<Spot>>);
+/// row's start, [`Tag::Link`] with the link's number among the message's links, from 0) and
+/// its emoji drawn as pictures ([`Tag::Emoji`]).
+pub type Rows = (Vec<Vec<Span<'static>>>, Vec<Vec<Spot<Tag>>>);
 
 /// The rows of `m`'s text in a pane of workspace `ws`, `w` cells wide, at most `max` of them;
 /// whether text was left out. `hints`: the letters still to type for each link, by its number,
@@ -37,7 +39,7 @@ pub type Rows = (Vec<Vec<Span<'static>>>, Vec<Vec<Spot>>);
 pub fn rows(app: &App, ws: &WorkspaceId, m: &Shown, w: usize, max: usize, hints: &[Option<String>]) -> (Rows, bool) {
     let t = &app.theme;
     let mut out: Vec<Vec<Span<'static>>> = Vec::new();
-    let mut spots: Vec<Vec<Spot>> = Vec::new();
+    let mut spots: Vec<Vec<Spot<Tag>>> = Vec::new();
     let mut link = 0;
     let mut placed = std::collections::HashSet::new();
     for (k, block) in m.body.iter().enumerate() {
@@ -56,9 +58,9 @@ pub fn rows(app: &App, ws: &WorkspaceId, m: &Shown, w: usize, max: usize, hints:
                 let (mut runs, mut tags) = (Vec::new(), Vec::new());
                 for p in pieces {
                     let of_link = matches!(p, Piece::Link { .. }).then_some(link);
-                    for r in runs_of(app, ws, p, &m.emoji_pictures) {
+                    for (r, picture) in runs_of(app, ws, p, &m.emoji_pictures) {
                         runs.push(r);
-                        tags.push(of_link);
+                        tags.push(of_link.map(Tag::Link).or(picture.map(Tag::Emoji)));
                     }
                     link += usize::from(of_link.is_some());
                 }
@@ -66,8 +68,9 @@ pub fn rows(app: &App, ws: &WorkspaceId, m: &Shown, w: usize, max: usize, hints:
                 let (lines, on, more) = wrap_tagged(&runs, &tags, inner, room, t.text());
                 for (mut line, mut on) in lines.into_iter().zip(on) {
                     // The letters go over a link's first cells: nothing moves or wraps again.
-                    for &(a, _, i) in &on {
-                        if let Some(hint) = hints.get(i).and_then(Option::as_deref).filter(|_| placed.insert(i)) {
+                    for (a, _, tag) in &on {
+                        let (&a, Tag::Link(i)) = (a, tag) else { continue };
+                        if let Some(hint) = hints.get(*i).and_then(Option::as_deref).filter(|_| placed.insert(*i)) {
                             line = over(line, a, hint, t.hint());
                         }
                     }
@@ -127,13 +130,19 @@ fn over(line: Vec<Span<'static>>, at: usize, text: &str, style: Style) -> Vec<Sp
     out
 }
 
-/// Piece `p` as text in its styles: most pieces one run; a link whose label hides where it
-/// goes, and an app named, a faint run after it.
-fn runs_of(app: &App, ws: &WorkspaceId, p: &Piece, given: &[(String, String)]) -> Vec<(String, Style)> {
+/// Piece `p` as text in its styles, each run drawn as a picture with the name of its emoji:
+/// most pieces one run; a link whose label hides where it goes, and an app named, a faint run
+/// after it.
+fn runs_of(
+    app: &App,
+    ws: &WorkspaceId,
+    p: &Piece,
+    given: &[(String, String)],
+) -> Vec<((String, Style), Option<String>)> {
     let t = &app.theme;
     let text = plain(p, &|p| app.model.named(ws, p));
-    match p {
-        Piece::Text(_, marks) => super::custom::runs(app, ws, &text, marked(t.text(), *marks), given),
+    let runs = match p {
+        Piece::Text(_, marks) => return super::custom::runs_named(app, ws, &text, marked(t.text(), *marks), given),
         Piece::Code(code) if t.code_marks() => vec![(format!("`{code}`"), t.code())],
         Piece::Code(_) => vec![(text, t.code())],
         Piece::User { id, marks, .. } => {
@@ -157,7 +166,8 @@ fn runs_of(app: &App, ws: &WorkspaceId, p: &Piece, given: &[(String, String)]) -
             out.extend(real.map(|r| (format!(" → {r}"), t.faint())));
             out
         }
-    }
+    };
+    runs.into_iter().map(|r| (r, None)).collect()
 }
 
 /// `base` with `marks`.

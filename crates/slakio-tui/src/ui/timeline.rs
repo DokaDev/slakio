@@ -22,10 +22,11 @@ pub mod wheel;
 use super::highlight;
 use crate::action::{Action, PaneAction};
 use crate::app::App;
-use crate::app::pane::{Hit, LinkSpot, Pane};
+use crate::app::pane::{Hit, LinkSpot, Pane, Tip, TipSpot};
 use crate::images::Mark;
 use crate::keymap::Ctx;
 use crate::theme::Selection;
+use chips::Tag;
 use message::{Kind, Laid};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -61,6 +62,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     let t = &app.theme;
     pane.hits.borrow_mut().clear();
     pane.links.borrow_mut().clear();
+    pane.tips.borrow_mut().clear();
     if area.height == 0 || area.width < 3 {
         return;
     }
@@ -224,6 +226,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     let mut y = if from_top { area.y } else { area.y + h.saturating_sub(total) as u16 };
     let mut hits = pane.hits.borrow_mut();
     let mut links = pane.links.borrow_mut();
+    let mut tips = pane.tips.borrow_mut();
     let mut sel_last = None;
     // The message whose links are being picked shows its letters, not the selection.
     let picking = app.picking_in(pane);
@@ -235,7 +238,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
         let mut urls = None;
         for (line, kind, spots) in rows {
             // Where a link starts, counted on the rows cut off too.
-            let firsts: Vec<bool> = spots.iter().map(|s| seen.insert(s.2)).collect();
+            let firsts: Vec<bool> = spots.iter().map(|s| matches!(s.2, Tag::Link(l) if seen.insert(l))).collect();
             if skip > 0 {
                 skip -= 1;
                 continue;
@@ -262,11 +265,20 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
                 hits.push(Hit { y, message: i, link: kind == Kind::Link });
             }
             let x = text_area(row).x;
-            for ((a, b, link), first) in spots.into_iter().zip(firsts) {
+            for ((a, b, tag), first) in spots.into_iter().zip(firsts) {
                 let (x0, x1) = (x.saturating_add(a as u16), x.saturating_add(b as u16).min(row.right()));
-                let urls = urls.get_or_insert_with(|| crate::app::links::links_of(&tl.items[i].body));
-                let url = urls.get(link).map(|u| u.0.clone()).unwrap_or_default();
-                links.push(LinkSpot { y, x0, x1, ts: tl.items[i].ts, link, first, url });
+                let ts = tl.items[i].ts;
+                let tip = match tag {
+                    Tag::Link(link) => {
+                        let urls = urls.get_or_insert_with(|| crate::app::links::links_of(&tl.items[i].body));
+                        let url = urls.get(link).map(|u| u.0.clone()).unwrap_or_default();
+                        links.push(LinkSpot { y, x0, x1, ts, link, first, url });
+                        continue;
+                    }
+                    Tag::Reaction(r) => Tip::Reaction(r),
+                    Tag::Emoji(name) => Tip::Emoji(name),
+                };
+                tips.push(TipSpot { y, x0, x1, ts, tip });
             }
             y += 1;
         }

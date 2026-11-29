@@ -20,7 +20,18 @@ use slakio_core::model::WorkspaceId;
 /// emoji it is an alias of), or, for a name the workspace's list lacks, of the picture its
 /// message gives an address for (`given`: name and address, as another workspace's emoji).
 pub fn runs(app: &App, ws: &WorkspaceId, text: &str, style: Style, given: &[(String, String)]) -> Vec<(String, Style)> {
-    let mut out: Vec<(String, Style)> = Vec::new();
+    runs_named(app, ws, text, style, given).into_iter().map(|(run, _)| run).collect()
+}
+
+/// [`runs`], each run drawn as a picture with the name of its emoji.
+pub fn runs_named(
+    app: &App,
+    ws: &WorkspaceId,
+    text: &str,
+    style: Style,
+    given: &[(String, String)],
+) -> Vec<((String, Style), Option<String>)> {
+    let mut out: Vec<((String, Style), Option<String>)> = Vec::new();
     let mut plain = String::new();
     let mut rest = text;
     while let Some(start) = rest.find(':') {
@@ -32,7 +43,7 @@ pub fn runs(app: &App, ws: &WorkspaceId, text: &str, style: Style, given: &[(Str
         match name.as_deref().and_then(|n| drawn(app, ws, n, style, given)) {
             Some((mut run, picture)) => {
                 if !plain.is_empty() {
-                    out.push((std::mem::take(&mut plain), style));
+                    out.push(((std::mem::take(&mut plain), style), None));
                 }
                 rest = &after[written.unwrap_or_default().len() + 1..];
                 if picture {
@@ -40,7 +51,7 @@ pub fn runs(app: &App, ws: &WorkspaceId, text: &str, style: Style, given: &[(Str
                 } else if let Some((toned, past)) = toned(app, ws, name.as_deref().unwrap_or_default(), rest) {
                     (run.0, rest) = (toned.to_string(), past);
                 }
-                out.push(run);
+                out.push((run, name.filter(|_| picture).map(String::from)));
             }
             None => {
                 plain.push(':');
@@ -50,7 +61,7 @@ pub fn runs(app: &App, ws: &WorkspaceId, text: &str, style: Style, given: &[(Str
     }
     plain.push_str(rest);
     if !plain.is_empty() || out.is_empty() {
-        out.push((plain, style));
+        out.push(((plain, style), None));
     }
     out
 }

@@ -150,6 +150,25 @@ pub struct LinkSpot {
     pub url: String,
 }
 
+/// What a tip is about ([`TipSpot`]): a reaction of a message (its number among the message's
+/// reactions), or a workspace's own emoji drawn as its picture in the message's text (its name).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tip {
+    Reaction(usize),
+    Emoji(String),
+}
+
+/// Something of a message as last drawn that has a tip, for the mouse: its row, its cells
+/// `[x0, x1)`, its message and what it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipSpot {
+    pub y: u16,
+    pub x0: u16,
+    pub x1: u16,
+    pub ts: Ts,
+    pub tip: Tip,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pane {
     pub target: Target,
@@ -197,6 +216,8 @@ pub struct Pane {
     pub hits: RefCell<Vec<Hit>>,
     /// The links drawn last, by drawing.
     pub links: RefCell<Vec<LinkSpot>>,
+    /// The reactions and emoji pictures drawn last, by drawing.
+    pub tips: RefCell<Vec<TipSpot>>,
     /// When its links were last drawn where they were not before (a message came, was edited,
     /// or the view moved), by drawing: a click on one just after only selects.
     pub links_moved: Cell<Option<std::time::Instant>>,
@@ -232,6 +253,7 @@ impl Pane {
             history: History::default(),
             hits: RefCell::new(Vec::new()),
             links: RefCell::new(Vec::new()),
+            tips: RefCell::new(Vec::new()),
             links_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
