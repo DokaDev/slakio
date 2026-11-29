@@ -276,7 +276,7 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "pageup", PaneAction::PageUp),
     pane(Ctx::PaneNormal, "enter", PaneAction::OpenThread),
     // `Enter` keeps the thread (and writing in one): a long message unfolds with its own key.
-    pane(Ctx::PaneNormal, "m", PaneAction::More),
+    pane(Ctx::PaneNormal, "x", PaneAction::More),
     pane(Ctx::PaneNormal, "i", PaneAction::Insert),
     pane(Ctx::PaneNormal, "a", PaneAction::Insert),
     pane(Ctx::PaneNormal, "y", PaneAction::Copy),

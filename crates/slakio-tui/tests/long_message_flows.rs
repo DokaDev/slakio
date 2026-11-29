@@ -1,6 +1,6 @@
 //! A long message, as in GUI Slack: up to 200 wrapped rows of text show whole; a longer one
 //! folds behind a "Show more" row drawn as a link (underlined under the pointer, which moving
-//! onto it draws). A click on it, or `m` on the selected message, shows it whole, up to what the
+//! onto it draws). A click on it, or `x` on the selected message, shows it whole, up to what the
 //! sanitiser keeps, with a "Show less" row under it that folds it again; `Enter` still opens the
 //! thread. A thread's own message shows whole in its pane, with neither row. The rows counted
 //! are wrapped ones: a narrow pane folds sooner. A message taller than the pane scrolls through
@@ -19,6 +19,7 @@ use slakio_core::backend::{Command, Envelope, Event, Page};
 use slakio_core::model::{Message, Target, Ts};
 use slakio_core::sanitize::Remote;
 use slakio_tui::app::PaneKind;
+use slakio_tui::keymap::{Ctx, KeyState, Resolved, parse_keys};
 
 const ROOT_TS: u64 = 1_767_603_600_000_000;
 
@@ -118,23 +119,29 @@ fn a_click_on_show_more_shows_it_whole_and_show_less_folds_it_again() {
 }
 
 #[test]
-fn m_on_the_selected_long_message_toggles_it_and_enter_still_opens_the_thread() {
+fn x_on_the_selected_long_message_toggles_it_and_enter_still_opens_the_thread() {
     let mut s = shown(&lines(250, 4), 120, 40);
     s.keys("k");
     s.d.screen();
     s.keys("j");
     s.d.screen();
     assert_eq!(s.d.pane(PaneKind::Conversation).unwrap().selected(), Some(1));
+    // `m` is left free (for the message actions): it folds nothing and is bound to nothing.
+    let m = parse_keys("m").unwrap().remove(0);
+    let km = &s.d.app.keymap;
+    assert!(matches!(km.feed(&mut KeyState::default(), Ctx::PaneNormal, m), Resolved::Unbound(_)), "m in a pane");
     s.keys("m");
+    assert!(s.d.screen().contains("Show more"), "m unfolds nothing");
+    s.keys("x");
     let screen = s.d.screen();
     assert!(screen.contains("L250") && screen.contains("Show less"), "{screen}");
-    s.keys("m");
+    s.keys("x");
     let screen = s.d.screen();
     assert!(!screen.contains("L201") && screen.contains("Show more"), "{screen}");
-    // On a short message `m` does nothing (it has no row to take).
+    // On a short message `x` does nothing (it has no row to take).
     s.keys("k");
     s.d.screen();
-    s.keys("m j");
+    s.keys("x j");
     assert!(s.d.screen().contains("Show more"));
     s.b.held.clear();
     s.keys("enter");
@@ -215,7 +222,7 @@ fn moving_onto_show_more_draws_it_underlined() {
 #[test]
 fn a_message_taller_than_the_pane_scrolls_through_with_the_selection_on_it() {
     let mut s = shown(&lines(250, 4), 120, 40);
-    s.keys("j m");
+    s.keys("j x");
     s.d.screen();
     let a = s.d.app.message_area(s.d.pane(PaneKind::Conversation).unwrap().handle()).unwrap();
     // The number of the first of its lines on screen.

@@ -178,7 +178,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `PageDown` | A page of messages down | `pane.page_down` |
 | `PageUp` | A page of messages up | `pane.page_up` |
 | `Enter` | Open the thread (with none selected: write) | `pane.open_thread` |
-| `m` | Show all of a long message, or fold it again | `pane.more` |
+| `x` | Show all of a long message, or fold it again | `pane.more` |
 | `i` | Write in the composer | `pane.insert` |
 | `a` | Write in the composer | `pane.insert` |
 | `y` | Copy the selected messages | `pane.copy` |
