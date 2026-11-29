@@ -31,7 +31,7 @@ use crate::app::App;
 use crate::app::pane::{Tip, TipSpot};
 use crate::app::tips::detail::Row;
 use crate::app::tips::{StatusSpot, Under, words};
-use crate::text::{clip, width, wrap};
+use crate::text::{clip, width, wrap_kept};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::symbols::border;
@@ -40,8 +40,9 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 use slakio_core::i18n::Label;
 use slakio_core::layout::PaneId;
 
-/// The widest a tip's text is.
-const TEXT_MAX: usize = 40;
+/// The widest a tip's text is: room for three names and how many more on one line, "reacted
+/// with" on the next.
+const TEXT_MAX: usize = 48;
 /// The most lines a tip's text takes (the last one cut with `…`).
 const LINES_MAX: usize = 4;
 /// The narrowest room a tip is drawn in.
@@ -52,13 +53,13 @@ pub(super) fn draw_hover(f: &mut Frame, app: &App) {
     match app.tip_shown() {
         Some(Under::Message(id, spot)) => {
             let Some(bounds) = app.frame().pane(id).map(|p| p.parts.messages) else { return };
-            let Some((head, body)) = message_words(app, id, &spot) else { return };
-            draw_box(f, app, bounds, (spot.x0, spot.y, false), &head, &body);
+            let Some((head, body, keep)) = message_words(app, id, &spot) else { return };
+            draw_box(f, app, bounds, (spot.x0, spot.y, false), (&head, &body), &keep);
         }
         Some(Under::Status(spot)) => {
             let Some(bounds) = app.areas().list.map(crate::screen::inner) else { return };
             let Some((head, body)) = status_words(app, &spot) else { return };
-            draw_box(f, app, bounds, (spot.x0, spot.y, true), &head, &body);
+            draw_box(f, app, bounds, (spot.x0, spot.y, true), (&head, &body), &[]);
         }
         None => {}
     }
@@ -72,31 +73,40 @@ fn status_words(app: &App, spot: &StatusSpot) -> Option<(String, String)> {
     Some((head.to_string(), body.to_string()))
 }
 
-/// What the tip over `spot` of pane `id` says: its emoji (bold), and the words after it.
-fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, String)> {
+/// What the tip over `spot` of pane `id` says: its emoji (bold), the words after it, and the
+/// phrases of them a line never breaks inside.
+fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, String, Vec<String>)> {
     let pane = app.work.pane(id)?;
     let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
     match &spot.tip {
-        Tip::Emoji(name) => Some((format!(":{name}:"), String::new())),
+        Tip::Emoji(name) => Some((format!(":{name}:"), String::new(), Vec::new())),
         Tip::Reaction(i) => {
             let r = m.reactions.get(*i)?;
             let name = r.name.as_str();
             let who = words::reactors(&app.model, pane.target.workspace(), r, words::NAMES_MAX);
             let text = words::tip(&app.i18n, &who, &format!(":{name}:"));
-            Some((crate::emoji::get(name).unwrap_or_default().to_string(), text))
+            let keep = words::kept(&app.i18n, &who);
+            Some((crate::emoji::get(name).unwrap_or_default().to_string(), text, keep))
         }
     }
 }
 
 /// A tip of `head` (bold) then `body` by the thing at `(x, y)`, inside `bounds`: above it if it
-/// fits, else below it (`below`: the other way round).
-fn draw_box(f: &mut Frame, app: &App, bounds: Rect, (x0, y0, below): (u16, u16, bool), head: &str, body: &str) {
+/// fits, else below it (`below`: the other way round). Its lines never break inside one of `keep`.
+fn draw_box(
+    f: &mut Frame,
+    app: &App,
+    bounds: Rect,
+    (x0, y0, below): (u16, u16, bool),
+    (head, body): (&str, &str),
+    keep: &[String],
+) {
     if bounds.width < ROOM_MIN {
         return;
     }
     let text = [head, body].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     let room = TEXT_MAX.min(usize::from(bounds.width) - 4);
-    let (mut lines, more) = wrap(&text, room, LINES_MAX);
+    let (mut lines, more) = wrap_kept(&text, keep, room, LINES_MAX);
     if more && let Some(last) = lines.last_mut() {
         let cut = format!("{last}…");
         *last = if width(&cut) <= room { cut } else { clip(&cut, room) };

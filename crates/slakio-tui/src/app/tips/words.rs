@@ -87,6 +87,19 @@ pub fn names_line(i18n: &I18n, who: &Reactors) -> String {
     }
 }
 
+/// The phrases of who reacted that a line never breaks inside: each name (as a tip and as the
+/// popup list it), and how many more ("and 2 others") or how many people.
+pub fn kept(i18n: &I18n, who: &Reactors) -> Vec<String> {
+    let mut out = items(i18n, who);
+    out.extend(who.names.iter().cloned());
+    if who.others > 0 {
+        let more = i18n.msg(&Msg::GroupOthers { names: String::new(), count: who.others });
+        out.push(more.trim().to_string());
+    }
+    out.push(i18n.msg(&Msg::TipPeopleCount { count: who.total }).to_string());
+    out
+}
+
 /// A person's status `s` in words at `now` (seconds since the epoch): its emoji (a standard
 /// one's glyph, else `:name:`), its text, and until when it holds; `None` once it has ended.
 pub fn status_line(i18n: &I18n, zone: &Zone, s: &Status, now: u64) -> Option<String> {

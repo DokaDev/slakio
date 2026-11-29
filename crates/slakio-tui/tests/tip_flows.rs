@@ -551,3 +551,48 @@ fn the_tip_stands_apart_from_the_timeline_in_every_theme() {
         assert!(contrast(text.fg, text.bg) >= 4.5, "{n}: text on the tip {:.2}", contrast(text.fg, text.bg));
     }
 }
+
+/// The lines of the tip over chip `i`, at every width from 50 to 120 columns (24 rows), in
+/// `lang`.
+fn tip_lines_at_every_width(lang: Lang, make: impl Fn(&UserId) -> Vec<Reaction>) -> Vec<(u16, Vec<String>)> {
+    let mut s = one(make);
+    s.d.app.i18n = I18n::new(lang);
+    (50..=120)
+        .map(|w| {
+            s.d.app.resize(w, 24);
+            s.d.screen();
+            let spot = chip(&s, 0);
+            let (rect, _) = rest_on(&mut s, &spot);
+            let buf = s.d.buffer();
+            let lines = (rect.y + 1..rect.bottom() - 1)
+                .map(|y| pictures::text_at(&buf, y, rect.x + 1, rect.right() - 1).trim().to_string())
+                .collect();
+            moved(&mut s, 0, 0);
+            (w, lines)
+        })
+        .collect()
+}
+
+/// A tip's lines break between the names and "and 2 others", never inside one, at any width.
+#[test]
+fn the_tip_never_breaks_inside_a_name_or_how_many_more() {
+    let five = |me: &UserId| vec![reaction("tada", 5, true, vec![me.clone(), person(0), person(1), person(2)])];
+    let en = ["Ada Lee", "Bo Kim", "and 2 others"];
+    let ko = ["Ada Lee \u{b2d8}", "Bo Kim \u{b2d8}", "\u{c678} 2\u{ba85}\u{c774}"];
+    for (lang, kept) in [(Lang::En, en), (Lang::Ko, ko)] {
+        let mut broke = 0;
+        for (w, lines) in tip_lines_at_every_width(lang, five) {
+            broke += usize::from(lines.len() > 1);
+            if w == 120 {
+                let all = lines.join(" ");
+                assert!(kept.iter().all(|k| all.contains(k)), "{lang:?}: every phrase is said: {lines:?}");
+            }
+            for (k, pair) in kept.iter().flat_map(|k| lines.windows(2).map(move |p| (k, p))) {
+                let across = format!("{} {}", pair[0].trim_end(), pair[1]);
+                let split = across.contains(k) && !pair[0].contains(k) && !pair[1].contains(k);
+                assert!(!split, "{lang:?} at {w}: {k:?} broken in {lines:?}");
+            }
+        }
+        assert!(broke > 0, "{lang:?}: some width wraps the tip");
+    }
+}

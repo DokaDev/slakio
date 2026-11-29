@@ -183,3 +183,17 @@ fn a_file_name_is_cut_in_its_middle_and_keeps_its_extension() {
     assert_eq!(clip_name("abc.pdf", 5), "abc.…");
     assert_eq!(clip_middle("#feed-customer-16", 10), "#fee…er-16");
 }
+
+#[test]
+fn wrap_kept_breaks_between_the_phrases_it_keeps() {
+    let keep = ["Minsu Kim".to_string(), "Jiho Park".to_string(), "and 2 others".to_string()];
+    let text = "You, Minsu Kim, Jiho Park and 2 others reacted";
+    assert_eq!(wrap(text, 30, 9).0, ["You, Minsu Kim, Jiho Park and ", "2 others reacted"]);
+    assert_eq!(wrap_kept(text, &keep, 30, 9).0, ["You, Minsu Kim, Jiho Park ", "and 2 others reacted"]);
+    let lines = ["You, ", "Minsu Kim, ", "Jiho Park ", "and 2 others", "reacted"];
+    assert_eq!(wrap_kept(text, &keep, 12, 9).0, lines);
+    // A phrase wider than a line breaks as a word does, its spaces kept.
+    assert_eq!(wrap_kept("a Minsu Kim", &keep, 5, 9).0, ["a ", "Minsu", "Kim"]);
+    // Text that has the stand-in already wraps as it is.
+    assert_eq!(wrap_kept("a\u{e000}b c", &keep, 3, 9), wrap("a\u{e000}b c", 3, 9));
+}

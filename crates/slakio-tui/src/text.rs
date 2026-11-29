@@ -148,6 +148,25 @@ pub fn wrap(s: &str, w: usize, max_lines: usize) -> (Vec<String>, bool) {
     (out, false)
 }
 
+/// What stands for a space inside a phrase [`wrap_kept`] keeps on one line: not a blank, so no
+/// line breaks there.
+const GLUE: char = '\u{e000}';
+
+/// [`wrap`], each of `keep` (a name, "and 2 others") kept on one line where it fits on one:
+/// lines break between them, never inside. One wider than a line still breaks as a word does.
+pub fn wrap_kept(s: &str, keep: &[String], w: usize, max_lines: usize) -> (Vec<String>, bool) {
+    if s.contains(GLUE) {
+        return wrap(s, w, max_lines);
+    }
+    let mut glued = s.to_string();
+    for k in keep.iter().filter(|k| k.contains(' ')) {
+        glued = glued.replace(k.as_str(), &k.replace(' ', &GLUE.to_string()));
+    }
+    let (lines, more) = wrap(&glued, w, max_lines);
+    let lines = lines.into_iter().map(|l| l.trim_matches(GLUE).replace(GLUE, " ")).collect();
+    (lines, more)
+}
+
 /// [`wrap`] for text in styled runs: the same lines, each as spans in the styles of the runs
 /// its text came from. A grapheme takes the style of the run its first character is in (a
 /// combining mark in a run of its own joins the grapheme before it); `fallback` where a line's
