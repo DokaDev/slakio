@@ -283,6 +283,8 @@ fn a_second_run_draws_the_pictures_kept_on_disk_without_fetching_them() {
     run.wait_for("every DM row", |t| t.contains("Alex Morgan") && t.contains("Mallory"));
     run.type_bytes(format!(":open {}\r", m.picture_link()).as_bytes());
     run.wait_for("the message", |t| t.contains("design-review"));
+    // The messages came (the title shows while they load; the DM rows' photos are sent anyway).
+    wait_until("the preview fetched", || previews() > 0);
     wait_until("a picture sent", || contains(&m.written(), b"\x1b_Ga=T,U=1,f=100"));
     // Everything fetched is kept before the run ends.
     wait_until("each picture kept", || files() > 0 && files() == pictures());
@@ -317,6 +319,7 @@ fn a_second_run_draws_the_pictures_kept_on_disk_without_fetching_them() {
     run.wait_for("every DM row", |t| t.contains("Alex Morgan") && t.contains("Mallory"));
     run.type_bytes(format!(":open {}\r", m.picture_link()).as_bytes());
     run.wait_for("the message", |t| t.contains("design-review"));
+    wait_until("the preview fetched again", || previews() > previewed);
     wait_until("a picture sent", || contains(&m.written(), b"\x1b_Ga=T,U=1,f=100"));
     wait_until("placeholders drawn", || contains(&m.written(), "\u{10EEEE}".as_bytes()));
     // As long as the first run: whatever it would fetch again, it has by then.
