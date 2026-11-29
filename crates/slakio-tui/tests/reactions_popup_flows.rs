@@ -386,3 +386,38 @@ fn a_long_reaction_name_is_cut_so_its_count_shows() {
     assert!(rows[2].starts_with(":\u{d55c}") && rows[2].contains('\u{2026}'), "cut with an ellipsis: {rows:?}");
     assert_eq!(rows[1], "3 people");
 }
+
+/// WCAG 2 relative luminance of an RGB colour.
+fn luminance(c: ratatui::style::Color) -> f64 {
+    let ratatui::style::Color::Rgb(r, g, b) = c else { panic!("{c:?} is not RGB") };
+    let lin = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+fn contrast(a: ratatui::style::Color, b: ratatui::style::Color) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// How many reacted is what the row is for: it reads 3:1 at least on the popup in every
+/// built-in theme that draws with 24-bit colours (it is body text).
+#[test]
+fn the_counts_read_on_the_popup_in_every_theme() {
+    use slakio_tui::theme::{BUILTINS, Kind};
+    for theme in BUILTINS.iter().filter(|t| t.kind == Kind::Truecolor) {
+        let (mut s, _) = one(120, 40, Lang::En, three);
+        s.d.app.theme = (*theme).clone();
+        s.keys("K");
+        let buf = s.d.buffer();
+        let (rect, rows) = popup(&buf, "Reactions").expect("the popup");
+        assert_eq!(rows[0], "\u{1f389} :tada: 6");
+        let x = (rect.x..rect.right() - 1).rev().find(|&x| buf[(x, rect.y + 1)].symbol() == "6").expect("the count");
+        let cell = &buf[(x, rect.y + 1)];
+        let n = &theme.name;
+        assert!(contrast(cell.fg, cell.bg) >= 3.0, "{n}: the count {:.2}", contrast(cell.fg, cell.bg));
+        assert_eq!(Some(cell.fg), theme.text().fg, "{n}: body text");
+    }
+}
