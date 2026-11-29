@@ -1,5 +1,5 @@
 //! The first load of a busy channel, over a scripted backend that answers each picture at once:
-//! 20 people's photos and 40 of the workspace's own emoji on one screen. The timeline's pictures
+//! 20 people's photos and 120 of the workspace's own emoji on one screen. The timeline's pictures
 //! are asked before the list's photos, in the order the timeline draws them (the newest message
 //! first, each message's emoji left to right, then its author's photo), at most
 //! [`CDN_IN_FLIGHT_MAX`] at once and the next as soon as one is in: no wait of its own between asks,
@@ -23,7 +23,9 @@ use slakio_tui::images::decode::Shape;
 use slakio_tui::images::{CDN_IN_FLIGHT_MAX, EMOJI_PER_FRAME, Look, prepare};
 
 const PEOPLE: usize = 20;
-const EMOJI: usize = 40;
+/// Each message's emoji: more on screen than a frame's share.
+const PER: usize = 6;
+const EMOJI: usize = PEOPLE * PER;
 
 fn photo(ws: &WorkspaceId, i: usize) -> String {
     format!("https://{}/avatars/{ws}/UP{i:02}-72.png", AVATAR_HOSTS[0])
@@ -34,7 +36,7 @@ fn emoji(ws: &WorkspaceId, i: usize) -> String {
 }
 
 /// Booted at 200x110, pictures and photos on, `deploys` open with 20 messages by 20 people with
-/// photos, each with two of the workspace's 40 emoji; the list asked for and given. The pictures
+/// photos, each with six of the workspace's 120 emoji; the list asked for and given. The pictures
 /// the first frame asked for with the list.
 fn busy() -> (Scripted, WorkspaceId, Vec<Request>) {
     let mut s = Scripted::booted(true, None);
@@ -69,7 +71,10 @@ fn busy() -> (Scripted, WorkspaceId, Vec<Request>) {
         .map(|k| Message {
             ts: Ts(1_767_603_600_000_000 + k as u64 * 60_000_000),
             user: UserId::new(format!("UP{k:02}")),
-            text: Remote::new(format!("note :e{:02}: and :e{:02}:", 2 * k, 2 * k + 1)),
+            text: Remote::new(format!(
+                "note {}",
+                (PER * k..PER * (k + 1)).map(|i| format!(":e{i:02}:")).collect::<Vec<_>>().join(" ")
+            )),
             thread: None,
             reactions: Vec::new(),
             edited: false,
@@ -148,7 +153,8 @@ fn twenty_photos_and_the_frame_s_emoji_fill_the_screen_in_order_a_frame_per_twel
         .filter(|i| ready(s.d.app.images.look_as(&ws, &Source::Emoji(emoji(&ws, *i)), Shape::Emoji)))
         .collect();
     assert_eq!(drawn.len(), EMOJI_PER_FRAME, "the frame's share of emoji drawn: {drawn:?}");
-    assert!(screen.contains(":e00:") && !screen.contains(":e39:"), "past the share, text:\n{screen}");
+    let newest = format!(":e{:02}:", EMOJI - 1);
+    assert!(screen.contains(":e00:") && !screen.contains(&newest), "past the share, text:\n{screen}");
     // Each frame asks twelve, the next frame the next twelve: no frame without an ask until done.
     let timeline = PEOPLE + EMOJI_PER_FRAME;
     assert_eq!(order.len(), timeline, "each asked once, nothing of the list's past the timeline's");
@@ -159,9 +165,8 @@ fn twenty_photos_and_the_frame_s_emoji_fill_the_screen_in_order_a_frame_per_twel
     let early = PEOPLE - CDN_IN_FLIGHT_MAX;
     let mut want: Vec<Source> = (early..PEOPLE).rev().map(|k| Source::Avatar(photo(&ws, k))).collect();
     for k in (0..PEOPLE).rev() {
-        if k >= PEOPLE - EMOJI_PER_FRAME / 2 {
-            want.push(Source::Emoji(emoji(&ws, 2 * k)));
-            want.push(Source::Emoji(emoji(&ws, 2 * k + 1)));
+        if k >= PEOPLE - EMOJI_PER_FRAME / PER {
+            want.extend((PER * k..PER * (k + 1)).map(|i| Source::Emoji(emoji(&ws, i))));
         }
         if k < early {
             want.push(Source::Avatar(photo(&ws, k)));

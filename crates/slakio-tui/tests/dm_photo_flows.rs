@@ -588,7 +588,7 @@ fn crowded(w: u16, h: u16, extra: usize) -> (Scripted, Vec<slakio_core::model::U
 #[test]
 fn more_photos_on_screen_than_the_terminal_holds_are_asked_once_and_none_shown_is_removed() {
     use slakio_tui::images::ENTRIES_MAX;
-    let (mut s, _) = crowded(100, 90, 80);
+    let (mut s, _) = crowded(100, 200, 200);
     let list = expected(&s).len();
     assert!(list > ENTRIES_MAX, "more DM photos on screen ({list}) than the terminal holds");
     s.d.app.images.take_graphics();
@@ -617,7 +617,7 @@ fn more_photos_on_screen_than_the_terminal_holds_are_asked_once_and_none_shown_i
 #[test]
 fn the_timeline_s_photos_are_asked_first_and_the_list_s_yield_their_room() {
     use slakio_tui::images::{ENTRIES_MAX, PHOTO};
-    let (mut s, peers) = crowded(100, 90, 80);
+    let (mut s, peers) = crowded(100, 200, 200);
     let ws = s.d.app.model.workspaces()[0].id.clone();
     let address = |s: &Scripted, p| s.d.app.model.user(&ws, p).and_then(|u| u.avatar.clone()).expect("a photo");
     // The peers whose message the timeline shows, each with its photo slot.
@@ -707,8 +707,8 @@ fn the_list_s_photos_are_asked_as_the_list_s_so_the_timeline_s_keep_their_share(
 fn a_person_in_the_timeline_and_the_list_is_fetched_once() {
     use slakio_tui::images::PHOTO;
     // Room for every photo on screen, then more photos on screen than the terminal holds.
-    for (extra, room) in [(20, true), (80, false)] {
-        let (mut s, peers) = crowded(100, 90, extra);
+    for (extra, h, room) in [(20, 90, true), (200, 200, false)] {
+        let (mut s, peers) = crowded(100, h, extra);
         let ws = s.d.app.model.workspaces()[0].id.clone();
         let mut per: std::collections::HashMap<Source, usize> = Default::default();
         for round in 0..60 {

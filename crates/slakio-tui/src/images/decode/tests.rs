@@ -129,3 +129,23 @@ fn a_tip_s_emoji_fits_whole_in_six_cells_by_three_in_their_middle() {
         assert!(d.png.len() < 16 * 1024, "{w}x{h}: {} bytes", d.png.len());
     }
 }
+
+/// What the terminal's room is sized by ([`crate::images::ENTRIES_MAX`]): an emoji as sent at the
+/// guessed cell is under 2 KB however detailed (here every pixel differs), a tip's under 16 KB.
+#[test]
+fn an_emoji_as_sent_is_a_few_kilobytes_however_detailed() {
+    let mut noise = image::RgbaImage::new(128, 128);
+    let mut x: u32 = 0x9E37_79B9;
+    for p in noise.pixels_mut() {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *p = image::Rgba(x.to_le_bytes());
+    }
+    let mut bytes = Vec::new();
+    noise.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png).unwrap();
+    let small = decode(&bytes, Shape::Emoji, Some(CELL_GUESS)).unwrap();
+    assert!(small.png.len() < 2 * 1024, "{} bytes", small.png.len());
+    let big = decode(&bytes, Shape::BigEmoji, Some(CELL_GUESS)).unwrap();
+    assert!(big.png.len() < 16 * 1024, "{} bytes", big.png.len());
+}
