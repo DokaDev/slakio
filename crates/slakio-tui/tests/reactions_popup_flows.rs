@@ -235,9 +235,9 @@ fn help_and_palette_list_it() {
     let (mut s, _) = one(120, 40, Lang::En, three);
     s.keys("?");
     let listed = s.d.app.help_rows().into_iter().any(
-        |r| matches!(r, help::Row::Entry { action: Action::Pane(PaneAction::Reactions), ref keys, .. } if keys == "K"),
+        |r| matches!(r, help::Row::Entry { action: Action::Pane(PaneAction::Reactions), ref keys, .. } if keys == "K / :reactions"),
     );
-    assert!(listed, "the help lists K");
+    assert!(listed, "the help lists K and, for a Korean input source, :reactions");
     s.keys("esc");
     s.keys(":");
     s.d.type_text("reactions");

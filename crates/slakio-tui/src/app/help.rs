@@ -2,15 +2,20 @@
 //! it always shows what the keys do now. The context it was opened from and its parents are
 //! open first; the others are folded with their number of keys. The commands no key runs
 //! (`:avatars`, `:images`, …) are listed under *Everywhere*, their command in place of keys. `/`
-//! filters the rows; `Enter` runs the action of a row (or opens a section).
+//! filters the rows; `Enter` runs the action of a row (or opens a section). An action whose key
+//! is a Shift letter a Korean input source cannot type ([`COMMAND_TOO`]) shows its command too.
 
 use super::{App, Guide};
-use crate::action::{self, Action, HelpAction};
+use crate::action::{self, Action, HelpAction, PaneAction};
 use crate::keymap::{Ctx, Keymap, keys};
 use slakio_core::i18n::{I18n, Label};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::time::Instant;
+
+/// The actions whose key is a Shift letter that a Korean input source sends as the jamo of the
+/// letter without Shift (`K` arrives as `k`): their command is shown beside their keys.
+const COMMAND_TOO: [Action; 1] = [Action::Pane(PaneAction::Reactions)];
 
 /// One row of the help.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +74,14 @@ impl Help {
                         keys.push_str(&shown);
                     }
                     _ => entries.push(Row::Entry { ctx, action: a, label: action::spec(a).label, keys: shown }),
+                }
+            }
+            for e in &mut entries {
+                if let Row::Entry { action, keys, .. } = e
+                    && COMMAND_TOO.contains(action)
+                    && let Some(command) = action::spec(*action).commands.first()
+                {
+                    keys.push_str(&format!(" / :{command}"));
                 }
             }
             if ctx == Ctx::Root {
