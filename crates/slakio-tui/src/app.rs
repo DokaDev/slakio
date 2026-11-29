@@ -59,6 +59,7 @@ mod splits;
 pub mod status;
 mod tabs;
 mod themes;
+mod tick;
 pub(crate) mod timelines;
 pub mod todos;
 mod typing;
@@ -559,40 +560,5 @@ impl App {
             }
             PaneAction::Close => self.close_pane(now),
         }
-    }
-
-    /// When the screen changes next by itself, if ever (the loop sleeps until then): a notice
-    /// goes away, the which-key popup shows, or a moving picture's next frame is due.
-    pub fn deadline(&self) -> Option<Instant> {
-        let guide = self.guide.at.filter(|_| !self.guide.shown && !self.keys.pending().is_empty());
-        let pictures = self.images.retry_at();
-        let soon = [
-            self.status.deadline(),
-            guide,
-            self.work.deadline(),
-            self.search_deadline(),
-            self.activity_deadline(),
-            pictures,
-            self.images.frame_at(),
-        ];
-        soon.into_iter().flatten().min()
-    }
-
-    /// The deadline passed. `true` when the screen changed.
-    pub fn on_tick(&mut self, now: Instant) -> bool {
-        let mut changed = self.status.expire(now) | self.work.deadline().is_some_and(|at| at <= now);
-        changed |= self.work.expire_flash(now);
-        changed |= self.search_tick(now);
-        changed |= self.activity_tick(now);
-        changed |= self.images.woke(now);
-        changed |= self.images.advance(now);
-        if let Some(at) = self.guide.at
-            && !self.guide.shown
-            && now >= at
-        {
-            self.guide.shown = true;
-            changed |= !self.keys.pending().is_empty();
-        }
-        changed
     }
 }
