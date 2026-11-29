@@ -581,8 +581,11 @@ fn with_the_diagnostics_on_a_parked_picture_says_so() {
     images.decoded(key(&job), Ok(ready(&job, 10)));
     diag.flush();
     let text = std::fs::read_to_string(&path).unwrap();
-    let line =
-        format!("thumb parked room id={} shape=preview held={ENTRIES_MAX} bytes=640", diag.id(extra[0].address()));
+    let line = format!(
+        "thumb parked room id={} shape=preview held={ENTRIES_MAX} bytes={}",
+        diag.id(extra[0].address()),
+        10 * ENTRIES_MAX
+    );
     assert!(text.contains(&line), "no `{line}` in\n{text}");
 }
 
@@ -986,4 +989,70 @@ fn past_the_run_limit_a_picture_is_never_asked_again() {
         images.ahead.paused_until.is_some_and(|t| t >= now + Duration::from_secs(3600)),
         "nothing ahead for an hour"
     );
+}
+
+/// A busy screen as the room is sized for ([`ENTRIES_MAX`]): 80 distinct emoji, 20 profile
+/// photos, 4 previews and 30 of the list's DM photos, each of a size as sent: every one is held
+/// and none parked, with an entry to spare for a tip's emoji. Scrolled to 80 other emoji, the
+/// terminal never holds more than its room, never removes what is on screen, and only the
+/// emoji scrolled away leave it.
+#[test]
+fn a_screen_of_eighty_emoji_with_photos_and_previews_fits_and_scrolling_evicts_only_what_left() {
+    let (mut images, mut requests) = (on(), Requests::default());
+    let emoji = |n: usize| Source::Emoji(format!("https://{}/T1/e{n}/0.png", slakio_core::images::EMOJI_HOSTS[0]));
+    let photo = |n: usize| Source::Avatar(format!("https://{}/p{n}.png", slakio_core::images::AVATAR_HOSTS[0]));
+    let size = |s: &Source, chip: bool| match s {
+        Source::Emoji(_) => 1_500,
+        Source::Avatar(_) if chip => 2_000,
+        Source::Avatar(_) => 5_000,
+        Source::Thumb(_) => 300_000,
+    };
+    let draw = |images: &mut Images, requests: &mut Requests, first: usize| {
+        let mut made = 0;
+        for round in 0..40 {
+            for n in first..first + 80 {
+                images.look_emoji(&ws(), emoji(n).address());
+            }
+            for n in 0..20 {
+                images.look_as(&ws(), &photo(n), PHOTO);
+            }
+            for n in 0..4 {
+                images.look(&ws(), &thumb(n));
+            }
+            for n in 100..130 {
+                images.look_as(&ws(), &photo(n), CHIP_PHOTO);
+            }
+            images.ask(requests, Instant::now());
+            let asked = requests.take();
+            if asked.is_empty() {
+                break;
+            }
+            for r in asked {
+                let job = images.answered(r.id, vec![1]).expect("a job");
+                let png = size(&job.source, job.shape == CHIP_PHOTO);
+                images.decoded(key(&job), Ok(ready(&job, png)));
+                made += 1;
+            }
+            assert!(images.held().0 <= ENTRIES_MAX, "round {round}: {:?}", images.held());
+            let sent = images.take_graphics();
+            assert!(!sent.contains("a=d") || first > 0, "round {round}: a picture on screen left the terminal");
+        }
+        made
+    };
+    let is_held =
+        |images: &Images, s: Source, shape: Shape| matches!(images.entries.get(&(s, shape)), Some(Entry::Ready { .. }));
+    assert_eq!(draw(&mut images, &mut requests, 0), 134, "each asked and made ready once");
+    let (held, bytes) = images.held();
+    assert_eq!(held, 134, "all held, none parked");
+    assert!(held < ENTRIES_MAX && bytes < BYTES_CAP / 10, "{held} pictures, {bytes} bytes: room for a tip's emoji");
+    assert!((0..80).all(|n| is_held(&images, emoji(n), Shape::Emoji)));
+    // Scrolled: 80 other emoji with the same photos and previews.
+    assert_eq!(draw(&mut images, &mut requests, 1000), 80, "only the new emoji asked");
+    assert!(images.held().0 <= ENTRIES_MAX);
+    assert!((1000..1080).all(|n| is_held(&images, emoji(n), Shape::Emoji)), "the new emoji all shown");
+    assert!((0..20).all(|n| is_held(&images, photo(n), PHOTO)), "the photos stayed");
+    assert!((100..130).all(|n| is_held(&images, photo(n), CHIP_PHOTO)), "the list's photos stayed");
+    assert!((0..4).all(|n| is_held(&images, thumb(n), Shape::Preview)), "the previews stayed");
+    let gone = (0..80).filter(|n| !is_held(&images, emoji(*n), Shape::Emoji)).count();
+    assert_eq!(gone, 134 + 80 - ENTRIES_MAX, "only emoji scrolled away left, as few as the room needs");
 }

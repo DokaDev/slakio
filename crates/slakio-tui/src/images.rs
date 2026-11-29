@@ -66,11 +66,26 @@ pub const IN_FLIGHT_MAX: usize = 4;
 /// The most profile photos and emoji (from the picture hosts, with nothing of the session) asked
 /// for or being decoded at once: what the backend lets through to those hosts at once.
 pub const CDN_IN_FLIGHT_MAX: usize = 12;
-/// The most pictures the terminal holds for slakio.
-pub const ENTRIES_MAX: usize = 64;
-/// The most distinct emoji pictures one frame draws (the others stay `:name:`): well below
-/// [`ENTRIES_MAX`], so emoji never fill the terminal's room alone.
-pub const EMOJI_PER_FRAME: usize = ENTRIES_MAX / 2;
+/// The most pictures the terminal holds for slakio. Why 160 (and [`EMOJI_PER_FRAME`] 96): a busy
+/// channel's screen shows about 80 distinct emoji of the workspace's own, beside about 20
+/// profile photos, a few previews, the list's DM photos and a tip's large emoji (one entry
+/// while it shows). The count is not what bounds the terminal's memory, [`BYTES_CAP`] is: an
+/// emoji is sent as a PNG of two cells (18 by 18 pixels at a 9 by 18 cell: under 2 KB however
+/// detailed, its raw pixels being 1.3 KB; a tip's 54 by 54, under 16 KB; a GIF's frames at most
+/// [`frames::FRAMES_MAX`] such, about 85 KB), so 96 still ones are well under 1 MB of the 24 MB
+/// and 96 moving ones about 8 MB, and the terminals that draw these pictures (kitty
+/// and Ghostty, [`detect`]; no iTerm or sixel path here) keep 320 MB of picture data per screen
+/// by default. Past the count the least recently drawn goes first, never one on screen (this
+/// frame's or the one before's): with the emoji share at most 96 of 160, 64 entries stay for
+/// photos, previews and the tip, more than the 32 left before, so a screen of 80 emoji and its
+/// photos neither parks nor evicts what it shows.
+pub const ENTRIES_MAX: usize = 160;
+/// The most distinct emoji pictures one frame draws (the others stay `:name:`): about 80 on a
+/// busy screen fit, and well below [`ENTRIES_MAX`], so emoji never fill the terminal's room
+/// alone ([`ENTRIES_MAX`] says why these numbers).
+pub const EMOJI_PER_FRAME: usize = 96;
+// The emoji share and a tip's emoji leave at least the 32 entries other pictures had before.
+const _: () = assert!(ENTRIES_MAX - EMOJI_PER_FRAME > 32);
 /// The most bytes (PNG, as sent) of the pictures the terminal holds for slakio.
 pub const BYTES_CAP: usize = 24 * 1024 * 1024;
 /// How long a picture that failed for the network or the request budget waits to be asked again.
@@ -78,7 +93,8 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long one that found the backend busy or offline waits (that passes quickly).
 pub const RETRY_SOON: Duration = Duration::from_secs(2);
 /// The most photos whose fetched bytes are kept, for their other place ([`Images::ask`]).
-pub const FETCHED_MAX: usize = 64;
+/// As many as the terminal holds: a photo held in one place is still kept for its other one.
+pub const FETCHED_MAX: usize = ENTRIES_MAX;
 /// The most bytes of those photos kept ([`FETCHED_MAX`]): the oldest go first.
 pub const FETCHED_BYTES_MAX: usize = 8 * 1024 * 1024;
 /// The most pictures that failed whose reason is kept (the oldest is forgotten, and asked for
