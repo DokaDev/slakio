@@ -36,7 +36,6 @@ use slakio_tui::layout_file::{self, LayoutFile};
 use slakio_tui::terminal::{Cursor, cursor_shape, osc52};
 use slakio_tui::theme::{Background, Look};
 use slakio_tui::ui;
-use slakio_world::World;
 use std::io::{self, IsTerminal, Stdout, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -166,7 +165,7 @@ fn main() -> ExitCode {
     // The one place that names a concrete backend: the demo, else the signed-in workspaces;
     // without one the app offers to sign in (also asked for with `slakio login`).
     let (kind, sign_in) = if demo {
-        (Some(BackendKind::Demo(Box::new(DemoBackend::new(World::demo())))), None)
+        (Some(BackendKind::Demo(Box::new(DemoBackend::new(slakio_tui::demo::world(slakio_tui::time::now()))))), None)
     } else if login {
         (None, Some(None))
     } else {

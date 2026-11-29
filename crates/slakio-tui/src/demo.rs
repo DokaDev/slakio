@@ -21,6 +21,15 @@ pub struct DemoBackend {
     ready: VecDeque<Envelope>,
 }
 
+/// The demo's world for a run whose clock reads `now`: the demo world, its statuses that end
+/// ending a week after `now`, so `--demo` shows them on any date (the app still judges them by
+/// its own clock).
+pub fn world(now: Ts) -> World {
+    let mut world = World::demo();
+    world.end_statuses_after(now.0 / 1_000_000);
+    world
+}
+
 impl DemoBackend {
     pub fn new(world: World) -> Self {
         Self { world, ready: VecDeque::new() }

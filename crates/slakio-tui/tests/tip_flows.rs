@@ -464,6 +464,20 @@ fn an_expired_status_has_no_tip() {
     assert!(!s.d.screen().contains("On holiday"), "no tip");
 }
 
+/// The demo as `--demo` builds it for a run long after its snapshot, judged by that run's
+/// clock: Minsu Kim's status still holds, and its tip says until when.
+#[test]
+fn the_demo_run_long_after_its_snapshot_shows_a_status_with_an_end() {
+    let world = slakio_tui::demo::world(much_later());
+    let mut s = Scripted::booted(true, Some(world.snapshot().clone()));
+    s.d.app.clock = Some(much_later);
+    s.keys("space d");
+    s.d.screen();
+    let spot = status_of(&s, MINSU);
+    let tip = rest_on_status(&mut s, &spot);
+    assert!(tip.starts_with("\u{1f334} On holiday \u{b7} Until "), "{tip}");
+}
+
 #[test]
 fn status_tip_keeps_the_custom_status_picture_cells() {
     let mut s = dms(Lang::En, true);
