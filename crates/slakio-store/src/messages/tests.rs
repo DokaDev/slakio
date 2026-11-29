@@ -158,6 +158,10 @@ fn a_row_kept_before_reactors_were_reads_them_as_unknown_not_damage() {
     store.conn.execute("UPDATE messages SET reaction_users = ?1", [hostile.as_str()]).unwrap();
     let back = store.newest_page(&t, 3).unwrap().unwrap().messages;
     assert_eq!(back[2].reactions[0].users, named(&["U1", "UKEPT"]), "only plausible ids are read");
+    let twice = pack(&["U1 U1 U2", ""]);
+    store.conn.execute("UPDATE messages SET reaction_users = ?1", [twice.as_str()]).unwrap();
+    let back = store.newest_page(&t, 3).unwrap().unwrap().messages;
+    assert_eq!(back[2].reactions[0].users, named(&["U1", "U2"]), "each person once");
 }
 
 #[test]

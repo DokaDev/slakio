@@ -16,9 +16,7 @@ use crate::db::Store;
 use crate::snapshot::{put_user, user};
 use rusqlite::{Row, params};
 use slakio_core::backend::Page;
-use slakio_core::model::{
-    File, FileId, Message, REACTION_USERS_MAX, Reaction, System, Target, ThreadSummary, Ts, UserId,
-};
+use slakio_core::model::{File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId};
 use slakio_core::sanitize::Remote;
 
 fn reactions(rs: &[Reaction]) -> String {
@@ -62,7 +60,7 @@ fn reaction_users(rs: &[Reaction]) -> String {
 fn with_users(rs: &mut [Reaction], text: &str) {
     let Some(parts) = unpack(text).filter(|p| p.len() == rs.len()) else { return };
     for (r, part) in rs.iter_mut().zip(parts) {
-        r.users = part.split(' ').filter(|u| UserId::plausible(u)).take(REACTION_USERS_MAX).map(UserId::new).collect();
+        r.users = UserId::reactors(part.split(' '));
     }
 }
 
