@@ -11,7 +11,10 @@
 //! failure (a refused sign-in, a missing scope) leaves the shortcodes as text for the run.
 //! Nothing of it is ever said in the status line: until a list comes, `:name:` stays text.
 //! Once it came, what Slack's live updates say changed ([`Customs::changed`]) patches it in
-//! place, asking nothing.
+//! place, asking nothing; and a frame that shows a name it lacks (one added while Slack's live
+//! updates were away) reads it again, in the same background request, at most once every
+//! [`REREAD_AFTER`] since it was last asked for (never for a list cut at its cap, which lacks
+//! names by design).
 
 use crate::app::requests::Requests;
 use slakio_core::backend::{Command, FailKind, Generation};
@@ -32,6 +35,9 @@ pub const PASSING_TRIES: u32 = 3;
 /// The longest wait before a failed list is asked again.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(15 * 60);
 
+/// The least time between two reads of a workspace's list for a name it lacks.
+pub const REREAD_AFTER: Duration = Duration::from_secs(15 * 60);
+
 /// The workspaces' own emoji.
 #[derive(Debug, Default)]
 pub struct Customs {
@@ -44,8 +50,10 @@ pub struct Customs {
     failed: HashMap<WorkspaceId, Option<Instant>>,
     /// How many times in a row each workspace's list failed (busy or offline not counted).
     tries: HashMap<WorkspaceId, u32>,
-    /// The workspaces a frame showed a shortcode of that no list says yet (`false`: only laid
-    /// out, not shown).
+    /// When each workspace's list was last asked for ([`REREAD_AFTER`]).
+    read_at: HashMap<WorkspaceId, Instant>,
+    /// The workspaces a frame showed a shortcode of that no list says yet, or that the list
+    /// lacks (`false`: only laid out, not shown).
     seen: RefCell<Vec<(WorkspaceId, bool)>>,
     /// The picture diagnostics (off unless asked for).
     pub diag: Diag,
@@ -60,8 +68,13 @@ impl Customs {
             Some(set) => {
                 let got = set.get(name);
                 let lettered = || name.chars().any(char::is_alphabetic);
-                if got.is_none() && lettered() && self.diag.first(Kind::EmojiList, Stage::Missing, ws.as_str()) {
-                    self.note(ws, Stage::Missing, "ui", &[]);
+                if got.is_none() && lettered() {
+                    if !self.truncated.contains(ws) {
+                        self.seen.borrow_mut().push((ws.clone(), true));
+                    }
+                    if self.diag.first(Kind::EmojiList, Stage::Missing, ws.as_str()) {
+                        self.note(ws, Stage::Missing, "ui", &[]);
+                    }
                 }
                 got
             }
@@ -120,13 +133,16 @@ impl Customs {
     }
 
     /// After a frame: the lists it wanted are asked for, each workspace's once (a failed one once
-    /// its wait is over). `true` when something was asked.
+    /// its wait is over), and one it showed a name of that the list lacks again once
+    /// [`REREAD_AFTER`] passed since it was last asked for. `true` when something was asked.
     pub fn ask(&mut self, requests: &mut Requests, now: Instant) -> bool {
         let mut asked = false;
         for (ws, _) in self.seen.take().into_iter().filter(|s| s.1) {
             let waiting = self.asked.values().any(|w| *w == ws);
             let barred = self.failed.get(&ws).is_some_and(|again| again.is_none_or(|at| at > now));
-            if self.sets.contains_key(&ws) || waiting || barred {
+            let fresh = self.read_at.get(&ws).is_some_and(|at| now < *at + REREAD_AFTER);
+            let listed = self.sets.contains_key(&ws);
+            if (listed && fresh) || waiting || barred {
                 if barred && self.diag.first(Kind::EmojiList, Stage::Skipped, ws.as_str()) {
                     let again = self.failed.get(&ws).copied().flatten();
                     self.note(&ws, Stage::Skipped, "barred", &[("retry", &super::note::retry(again, now))]);
@@ -134,7 +150,8 @@ impl Customs {
                 continue;
             }
             self.failed.remove(&ws);
-            self.note(&ws, Stage::Asked, "ui", &[]);
+            self.note(&ws, Stage::Asked, if listed { "missing" } else { "ui" }, &[]);
+            self.read_at.insert(ws.clone(), now);
             let id = requests.ask(Some(ws.clone()), Command::Emoji);
             self.asked.insert(id, ws);
             asked = true;
@@ -231,6 +248,7 @@ impl Customs {
         self.truncated.remove(ws);
         self.failed.remove(ws);
         self.tries.remove(ws);
+        self.read_at.remove(ws);
         self.asked.retain(|_, w| w != ws);
     }
 

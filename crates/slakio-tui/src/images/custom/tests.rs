@@ -272,3 +272,58 @@ fn a_change_not_read_or_while_the_list_comes_forgets_the_list() {
     c.get(&ws("T1"), "party");
     assert!(c.ask(&mut r, now));
 }
+
+#[test]
+fn a_name_the_list_lacks_reads_it_again_at_most_once_every_fifteen_minutes_per_workspace() {
+    let (mut c, mut r, t0) = (Customs::default(), Requests::default(), Instant::now());
+    let blob = || vec![("party".to_string(), Custom::Picture("x".into()))];
+    listed(&mut c, &mut r, t0, "T1", blob());
+    listed(&mut c, &mut r, t0 + REREAD_AFTER / 2, "T2", blob());
+    let missing = |c: &Customs, w: &str| assert_eq!(c.get(&ws(w), "sand-cat"), None);
+    missing(&c, "T1");
+    assert!(!c.ask(&mut r, t0 + Duration::from_secs(1)), "the list is fresh: nothing");
+    // Known names never ask, however late.
+    c.get(&ws("T1"), "party");
+    c.get(&ws("T1"), "30");
+    assert!(!c.ask(&mut r, t0 + REREAD_AFTER), "a name it has asks nothing");
+    // Fifteen minutes on: one read again, for T1 only (T2's was asked later).
+    missing(&c, "T1");
+    missing(&c, "T1");
+    missing(&c, "T2");
+    assert!(c.ask(&mut r, t0 + REREAD_AFTER));
+    assert_eq!(asked(&mut r).iter().map(|(_, w)| w.clone()).collect::<Vec<_>>(), [Some(ws("T1"))], "exactly one");
+    missing(&c, "T1");
+    assert!(!c.ask(&mut r, t0 + REREAD_AFTER + Duration::from_secs(1)), "on its way: not again");
+    assert_eq!(c.get(&ws("T1"), "party"), Some(&Custom::Picture("x".into())), "the old list stays meanwhile");
+    missing(&c, "T2");
+    assert!(c.ask(&mut r, t0 + REREAD_AFTER / 2 + REREAD_AFTER), "T2's own fifteen minutes");
+    assert_eq!(asked(&mut r).iter().map(|(_, w)| w.clone()).collect::<Vec<_>>(), [Some(ws("T2"))]);
+}
+
+#[test]
+fn a_list_read_again_replaces_the_old_one_and_the_next_read_waits_its_fifteen_minutes() {
+    let (mut c, mut r, t0) = (Customs::default(), Requests::default(), Instant::now());
+    listed(&mut c, &mut r, t0, "T1", vec![("party".into(), Custom::Picture("x".into()))]);
+    c.get(&ws("T1"), "sand-cat");
+    let at = t0 + REREAD_AFTER;
+    assert!(c.ask(&mut r, at));
+    let id = asked(&mut r)[0].0;
+    assert!(c.answered(id, vec![("sand-cat".into(), Custom::Picture("y".into()))], false));
+    assert_eq!(c.get(&ws("T1"), "sand-cat"), Some(&Custom::Picture("y".into())));
+    assert_eq!(c.get(&ws("T1"), "party"), None, "replaced, not merged");
+    assert!(!c.ask(&mut r, at + REREAD_AFTER - Duration::from_secs(1)), "a second within fifteen minutes: none");
+    c.get(&ws("T1"), "other");
+    assert!(c.ask(&mut r, at + REREAD_AFTER), "after fifteen minutes, one more");
+    assert_eq!(asked(&mut r).len(), 1);
+}
+
+#[test]
+fn a_list_cut_at_its_cap_is_never_read_again_for_a_name_it_lacks() {
+    let (mut c, mut r, t0) = (Customs::default(), Requests::default(), Instant::now());
+    c.get(&ws("T1"), "party");
+    c.ask(&mut r, t0);
+    let id = asked(&mut r)[0].0;
+    c.answered(id, Vec::new(), true);
+    c.get(&ws("T1"), "sand-cat");
+    assert!(!c.ask(&mut r, t0 + REREAD_AFTER * 4));
+}
