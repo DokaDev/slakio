@@ -322,3 +322,71 @@ fn some_messages_share_files_the_same_every_run() {
     assert_eq!(files::content(id, 100, 10).len(), 10);
     assert_eq!(files::content(id, 100, 1000).len(), 100);
 }
+
+#[test]
+fn reactors_are_the_conversations_people_and_me_only_when_mine() {
+    let (w, again) = (world(), world());
+    let mut named = 0;
+    for c in &w.snapshot().conversations {
+        let plan = &w.plans[&c.id];
+        let me = w.me(&c.workspace).unwrap();
+        for i in 0..w.message_count(&c.id) {
+            let m = w.message(&c.id, i).unwrap();
+            assert_eq!(Some(&m), again.message(&c.id, i).as_ref(), "the same for a seed");
+            if c.id.as_str() == "DDEMOA0000" && i + 1 == w.message_count(&c.id) {
+                continue;
+            }
+            for r in &m.reactions {
+                assert!(r.users.len() <= r.count as usize, "{r:?}");
+                assert!(r.users.iter().all(|u| u == me || plan.posters.contains(u)), "{r:?}");
+                assert_eq!(r.users.contains(me), r.mine, "{r:?}");
+                let unique: HashSet<_> = r.users.iter().collect();
+                assert_eq!(unique.len(), r.users.len(), "{r:?}");
+                named += usize::from(r.users.iter().any(|u| u != me));
+            }
+        }
+    }
+    assert!(named > 50, "people are named: {named}");
+}
+
+#[test]
+fn the_own_dm_ends_with_custom_emoji_and_reactions_by_several() {
+    let w = world();
+    let own = w.snapshot().conversations.iter().find(|c| c.id.as_str() == "DDEMOA0000").unwrap();
+    let n = w.message_count(&own.id);
+    let m = w.message(&own.id, n - 1).unwrap();
+    assert_eq!(m.text.unsanitized(), ":party-blob: Celebrated the launch :ship-it:");
+    let me = w.me(&own.workspace).unwrap();
+    assert_eq!(&m.user, me);
+    let id = |s: &str| UserId::new(s);
+    let want = vec![
+        Reaction {
+            name: "tada".into(),
+            count: 5,
+            mine: true,
+            users: vec![me.clone(), id("UDEMOA001"), id("UDEMOA002"), id("UDEMOA003"), id("UDEMOA004")],
+        },
+        Reaction { name: "party-blob".into(), count: 1, mine: false, users: vec![id("UDEMOA001")] },
+    ];
+    assert_eq!(m.reactions, want);
+    let people: Vec<&str> = w.snapshot().users.iter().map(|u| u.id.as_str()).collect();
+    assert!(want.iter().flat_map(|r| &r.users).all(|u| people.contains(&u.as_str())), "all known people");
+    assert!(w.message(&own.id, n - 2).unwrap().text.unsanitized() != m.text.unsanitized(), "only the newest");
+}
+
+#[test]
+fn the_first_persons_status_ends_a_week_after_the_snapshot() {
+    let w = world();
+    let s = w.snapshot();
+    let taken = s.taken.0 / 1_000_000;
+    let end = (taken / 86_400 + 7) * 86_400 + 23 * 3_600 + 30 * 60;
+    for ws in &s.workspaces {
+        let status = |id: String| s.users.iter().find(|u| u.id.as_str() == id).and_then(|u| u.status.clone());
+        let tag = &ws.id.as_str()[5..];
+        let first = status(format!("UDEMO{tag}001")).unwrap();
+        assert_eq!((first.emoji.unsanitized(), first.expires), ("palm_tree", Some(end)));
+        assert!(first.holds(taken) && first.holds(end) && !first.holds(end + 1));
+        assert_eq!(status(format!("UDEMO{tag}002")).unwrap().expires, None, "the second has no end");
+        assert_eq!(status(format!("UDEMO{tag}000")).unwrap().expires, None, "nor the user's own");
+    }
+}

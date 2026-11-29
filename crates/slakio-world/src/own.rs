@@ -2,8 +2,14 @@
 //! (the user's notes, last of its direct messages) and the status of the user and of the first
 //! two people (a standard emoji and one of the workspace's own).
 
-use crate::World;
-use slakio_core::model::{ConversationId, ConversationKind, SectionKind, Status};
+use crate::{Plan, World};
+use slakio_core::model::{ConversationId, ConversationKind, Message, Reaction, SectionKind, Status, UserId};
+
+/// Workspace A's own DM, whose newest message is the user's [`NOTE`].
+const NOTE_DM: &str = "DDEMOA0000";
+/// The user's note: two of the workspace's own emoji, in words no other message of the demo has.
+const NOTE: &str = ":party-blob: Celebrated the launch :ship-it:";
+const DAY: u64 = 86_400;
 
 /// The status of person `i` of a workspace (the user's own: `None`).
 pub(crate) fn status_of(i: Option<usize>) -> Option<Status> {
@@ -31,4 +37,34 @@ pub(crate) fn add_dms(w: &mut World) {
             (own.unread, own.mentions) = (0, 0);
         }
     }
+}
+
+/// Person 0 of each workspace's status ends at 23:30 UTC a week after the day of the snapshot
+/// (so it holds while the demo runs, and a tip says until when).
+pub(crate) fn expire(w: &mut World) {
+    let day = w.snapshot.taken.0 / 1_000_000 / DAY;
+    let end = (day + 7) * DAY + 23 * 3_600 + 30 * 60;
+    let first: Vec<UserId> =
+        w.snapshot.workspaces.iter().map(|ws| UserId::new(format!("UDEMO{}001", &ws.id.as_str()[5..]))).collect();
+    for u in w.snapshot.users.iter_mut().filter(|u| first.contains(&u.id)) {
+        if let Some(s) = u.status.as_mut() {
+            s.expires = Some(end);
+        }
+    }
+}
+
+/// The newest message of workspace A's own DM becomes the user's [`NOTE`], with reactions of
+/// the user and four people, and one of a person alone (only its words and reactions change).
+pub(crate) fn note(plan: &Plan, conversation: &ConversationId, index: usize, m: &mut Message) {
+    if conversation.as_str() != NOTE_DM || index + 1 != plan.count {
+        return;
+    }
+    let person = |i: usize| UserId::new(format!("UDEMOA{i:03}"));
+    let mut all = vec![m.user.clone()];
+    all.extend((1..=4).map(person));
+    m.text = NOTE.into();
+    m.reactions = vec![
+        Reaction { name: "tada".into(), count: 5, mine: true, users: all },
+        Reaction { name: "party-blob".into(), count: 1, mine: false, users: vec![person(1)] },
+    ];
 }

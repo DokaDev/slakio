@@ -28,6 +28,7 @@ mod hostile;
 mod notices;
 mod own;
 pub mod pictures;
+mod reactors;
 mod rng;
 mod saved;
 mod search;
@@ -220,6 +221,7 @@ impl World {
         starred::add(&mut w);
         w.snapshot.saved = Some(saved::items(&w));
         w.snapshot.taken = saved::now(&w);
+        own::expire(&mut w);
         w
     }
 
@@ -291,25 +293,28 @@ impl World {
             last_reply: Ts(ts.0 + u64::from(replies) * REPLY_STEP_SECS * 1_000_000),
         });
         let mut reactions: Vec<Reaction> = Vec::new();
+        let me = self.me.get(&WorkspaceId::new(plan.team.as_str()));
         if r.chance(15) {
             for _ in 0..1 + r.below(3) {
                 let name = Remote::from(*r.pick(REACTIONS));
                 if !reactions.iter().any(|x| x.name == name) {
-                    reactions.push(Reaction {
-                        name,
-                        count: 1 + r.below(5) as u32,
-                        mine: r.chance(30),
-                        users: Vec::new(),
-                    });
+                    let mut x = Reaction { name, count: 1 + r.below(5) as u32, mine: r.chance(30), users: Vec::new() };
+                    x.users = reactors::of(self.seed, conversation.as_str(), index, &x, &plan.posters, me);
+                    reactions.push(x);
                 }
             }
         }
         if plan.history == History::Hostile && index == 0 {
-            reactions.push(Reaction { name: HOSTILE_REACTION.into(), count: 2, mine: false, users: Vec::new() });
+            let mut x = Reaction { name: HOSTILE_REACTION.into(), count: 2, mine: false, users: Vec::new() };
+            x.users = reactors::of(self.seed, conversation.as_str(), index, &x, &plan.posters[..1], me);
+            reactions.push(x);
         }
         let edited = r.chance(5);
         let files = files::of(self.seed, &plan.team, conversation.as_str(), &plan.name, index);
-        Some(Message { ts, user, text, thread, reactions, edited, files, emoji_pictures: Vec::new(), system: None })
+        let mut m =
+            Message { ts, user, text, thread, reactions, edited, files, emoji_pictures: Vec::new(), system: None };
+        own::note(plan, conversation, index, &mut m);
+        Some(m)
     }
 
     /// The index of the message of `conversation` written at `ts`, if there is one.
