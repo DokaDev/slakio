@@ -58,6 +58,7 @@ use std::time::Instant;
 pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     let area = f.area();
     f.buffer_mut().set_style(area, app.theme.base());
+    app.tips.list.borrow_mut().clear();
     let [body, status] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
     // Before the first sign-in, or over the app (`:login`).
     if let Some(state) = app.sign_in() {

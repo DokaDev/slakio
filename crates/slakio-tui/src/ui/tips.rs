@@ -1,6 +1,8 @@
 //! A tip over what the pointer rests on ([`crate::app::tips`]): a small box of text in the
 //! pane's messages, above the thing if it fits there, else below it, moved left to stay inside
-//! (never over the composer or its divider; nothing where the pane is too small for it).
+//! (never over the composer or its divider; nothing where the pane is too small for it). Over a
+//! DM row's status emoji, the person's status and until when it holds, in the list panel, below
+//! the row if it fits there, else above it.
 //!
 //! ```text
 //!  ╭─────────────────────────────────╮
@@ -15,7 +17,7 @@
 
 use crate::app::App;
 use crate::app::pane::{Tip, TipSpot};
-use crate::app::tips::words;
+use crate::app::tips::{StatusSpot, Under, words};
 use crate::text::{clip, width, wrap};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -33,10 +35,27 @@ const ROOM_MIN: u16 = 8;
 
 /// Draw the tip the pointer rests on, if one shows.
 pub(super) fn draw_hover(f: &mut Frame, app: &App) {
-    let Some((id, spot)) = app.tip_shown() else { return };
-    let Some(bounds) = app.frame().pane(id).map(|p| p.parts.messages) else { return };
-    let Some((head, body)) = message_words(app, id, &spot) else { return };
-    draw_box(f, app, bounds, &spot, &head, &body);
+    match app.tip_shown() {
+        Some(Under::Message(id, spot)) => {
+            let Some(bounds) = app.frame().pane(id).map(|p| p.parts.messages) else { return };
+            let Some((head, body)) = message_words(app, id, &spot) else { return };
+            draw_box(f, app, bounds, (spot.x0, spot.y, false), &head, &body);
+        }
+        Some(Under::Status(spot)) => {
+            let Some(bounds) = app.areas().list.map(crate::screen::inner) else { return };
+            let Some((head, body)) = status_words(app, &spot) else { return };
+            draw_box(f, app, bounds, (spot.x0, spot.y, true), &head, &body);
+        }
+        None => {}
+    }
+}
+
+/// What the tip over the status `spot` says: its emoji (bold), and its words and end.
+fn status_words(app: &App, spot: &StatusSpot) -> Option<(String, String)> {
+    let status = app.model.user(&spot.ws, &spot.user)?.status.as_ref()?;
+    let line = words::status_line(&app.i18n, &app.zone, status, app.now_ts().0 / 1_000_000)?;
+    let (head, body) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+    Some((head.to_string(), body.to_string()))
 }
 
 /// What the tip over `spot` of pane `id` says: its emoji (bold), and the words after it.
@@ -55,8 +74,9 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     }
 }
 
-/// A tip of `head` (bold) then `body` over `spot`, inside `bounds`.
-fn draw_box(f: &mut Frame, app: &App, bounds: Rect, spot: &TipSpot, head: &str, body: &str) {
+/// A tip of `head` (bold) then `body` by the thing at `(x, y)`, inside `bounds`: above it if it
+/// fits, else below it (`below`: the other way round).
+fn draw_box(f: &mut Frame, app: &App, bounds: Rect, (x0, y0, below): (u16, u16, bool), head: &str, body: &str) {
     if bounds.width < ROOM_MIN {
         return;
     }
@@ -69,14 +89,10 @@ fn draw_box(f: &mut Frame, app: &App, bounds: Rect, spot: &TipSpot, head: &str, 
     }
     let w = lines.iter().map(|l| width(l)).max().unwrap_or(0) as u16 + 4;
     let h = lines.len() as u16 + 2;
-    let y = if spot.y >= bounds.y + h {
-        spot.y - h
-    } else if spot.y + 1 + h <= bounds.bottom() {
-        spot.y + 1
-    } else {
-        return;
-    };
-    let x = spot.x0.saturating_sub(1).clamp(bounds.x, bounds.right() - w);
+    let above = (y0 >= bounds.y + h).then(|| y0 - h);
+    let under = (y0 + 1 + h <= bounds.bottom()).then_some(y0 + 1);
+    let Some(y) = (if below { under.or(above) } else { above.or(under) }) else { return };
+    let x = x0.saturating_sub(1).clamp(bounds.x, bounds.right() - w);
     let rect = Rect { x, y, width: w, height: h };
     let t = &app.theme;
     f.render_widget(Clear, rect);

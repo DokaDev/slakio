@@ -23,7 +23,7 @@ use slakio_core::model::{Org, Presence, Reaction, User, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use slakio_tui::app::PaneKind;
 use slakio_tui::app::pane::{Tip, TipSpot};
-use slakio_tui::app::tips::TIP_DELAY;
+use slakio_tui::app::tips::{StatusSpot, TIP_DELAY};
 use slakio_tui::images::graphics::is_placeholder;
 use std::time::Duration;
 
@@ -114,7 +114,12 @@ fn tip_box(before: &Buffer, after: &Buffer) -> Option<(Rect, String)> {
 
 /// Rest the pointer on `spot` until its tip shows: the tip's box and text.
 fn rest_on(s: &mut Scripted, spot: &TipSpot) -> (Rect, String) {
-    moved(s, spot.x0, spot.y);
+    rest_at(s, spot.x0, spot.y)
+}
+
+/// Rest the pointer at `(x, y)` until a tip shows: the tip's box and text.
+fn rest_at(s: &mut Scripted, x: u16, y: u16) -> (Rect, String) {
+    moved(s, x, y);
     let before = s.d.buffer();
     s.d.now += TIP_DELAY;
     assert!(s.d.app.on_tick(s.d.now), "the tip shows");
@@ -359,4 +364,95 @@ fn goes_on_leave_wheel_key_resize_focus_loss_and_under_a_popup() {
     s.d.now += TIP_DELAY;
     assert!(!s.d.app.on_tick(s.d.now));
     assert!(gone(&s), "only a new motion rests again");
+}
+
+/// The demo in the DMs view at 120×40, pictures `on` or off, in `lang`.
+fn dms(lang: Lang, on: bool) -> Scripted {
+    let mut s = booted(120, 40, on);
+    s.d.app.i18n = I18n::new(lang);
+    s.keys("space d");
+    s.d.screen();
+    s
+}
+
+/// The status spot of `user` of workspace A.
+fn status_of(s: &Scripted, user: &str) -> StatusSpot {
+    s.d.app.status_spots().into_iter().find(|t| t.user.as_str() == user).expect("its status")
+}
+
+/// The demo's Minsu Kim (a standard emoji, ending), Jiho Park (one of the workspace's own, no end).
+const MINSU: &str = "UDEMOA001";
+const JIHO: &str = "UDEMOA002";
+
+/// Rest on `spot` until its tip shows, in the list panel: the tip's text, checked below the row.
+fn rest_on_status(s: &mut Scripted, spot: &StatusSpot) -> String {
+    let (rect, text) = rest_at(s, spot.x0, spot.y);
+    let list = s.d.app.areas().list.expect("the list panel");
+    assert_eq!(rect.y, spot.y + 1, "below the row: {rect:?}");
+    assert!(rect.x > list.x && rect.right() < list.right(), "inside the list panel: {rect:?} {list:?}");
+    text
+}
+
+#[test]
+fn status_tip_en_with_end() {
+    let mut s = dms(Lang::En, false);
+    let spot = status_of(&s, MINSU);
+    assert_eq!(pictures::text_at(&s.d.buffer(), spot.y, spot.x0, spot.x1), "\u{1f334}");
+    assert_eq!(rest_on_status(&mut s, &spot), "\u{1f334} On holiday \u{b7} Until Tue 20 January, 23:30");
+}
+
+#[test]
+fn status_tip_ko_with_end() {
+    let mut s = dms(Lang::Ko, false);
+    let spot = status_of(&s, MINSU);
+    assert_eq!(
+        rest_on_status(&mut s, &spot),
+        "\u{1f334} On holiday \u{b7} 1\u{c6d4} 20\u{c77c} (\u{d654}) 23:30\u{ae4c}\u{c9c0}"
+    );
+}
+
+#[test]
+fn status_without_end_has_no_until() {
+    let mut s = dms(Lang::En, false);
+    let spot = status_of(&s, JIHO);
+    assert_eq!(rest_on_status(&mut s, &spot), ":party-blob: Celebrating");
+}
+
+/// Long after the demo's statuses that end have ended.
+fn much_later() -> slakio_core::model::Ts {
+    slakio_core::model::Ts(4_102_444_800_000_000)
+}
+
+#[test]
+fn an_expired_status_has_no_tip() {
+    let mut s = dms(Lang::En, false);
+    let spot = status_of(&s, MINSU);
+    s.d.app.clock = Some(much_later);
+    let screen = s.d.screen();
+    assert!(s.d.app.status_spots().iter().all(|t| t.user.as_str() != MINSU), "no spot");
+    assert!(!screen.contains('\u{1f334}'), "no emoji");
+    let base = s.d.app.deadline();
+    moved(&mut s, spot.x0, spot.y);
+    assert_eq!(s.d.app.deadline(), base, "no rest");
+    s.d.now += TIP_DELAY;
+    assert!(!s.d.app.on_tick(s.d.now));
+    assert!(!s.d.screen().contains("On holiday"), "no tip");
+}
+
+#[test]
+fn status_tip_keeps_the_custom_status_picture_cells() {
+    let mut s = dms(Lang::En, true);
+    drawn(&mut s);
+    s.d.screen();
+    let spot = status_of(&s, JIHO);
+    let before = s.d.buffer();
+    let row: Vec<u16> =
+        pictures::cells(&before).into_iter().find(|(y, _)| *y == spot.y).map(|(_, xs)| xs).expect("his picture");
+    assert_eq!(row, [spot.x0, spot.x0 + 1], "the spot is the picture's two cells");
+    assert_eq!(spot.x1, spot.x0 + 2);
+    assert_eq!(rest_on_status(&mut s, &spot), ":party-blob: Celebrating");
+    let after = s.d.buffer();
+    for x in row {
+        assert_eq!(after[(x, spot.y)], before[(x, spot.y)], "({x}, {}) keeps its picture", spot.y);
+    }
 }

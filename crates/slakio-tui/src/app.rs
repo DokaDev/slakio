@@ -184,7 +184,7 @@ pub struct App {
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
     /// What the pointer rests on, for its tip ([`tips`]).
-    tips: tips::Tips,
+    pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
     tab_drag: Option<usize>,
     /// The seam between panes being dragged ([`splits`]).

@@ -38,6 +38,7 @@ pub(super) mod photo;
 use super::{avatar_chip, count_pill, frame, highlight, presence_mark};
 use crate::app::model::Row;
 use crate::app::shell::{Region, View};
+use crate::app::tips::StatusSpot;
 use crate::app::{App, Focus};
 use crate::avatar;
 use crate::group_name;
@@ -367,6 +368,13 @@ fn draw_row(f: &mut Frame, app: &App, row: Row, area: Rect) -> Option<(u16, Pres
             }
             spans.extend(status);
             put(f, area, name_x, name_w + tag_w + status_w, spans);
+            // The status emoji, past the blank before it, has a tip.
+            if let (ConversationKind::Dm { user }, true) = (&c.kind, status_w > 1) {
+                let x0 = (area.x + name_x + name_w + tag_w + 1).min(area.right());
+                let x1 = (area.x + name_x + name_w + tag_w + status_w).min(area.right());
+                let (ws, user) = (c.workspace.clone(), user.clone());
+                app.tips.list.borrow_mut().push(StatusSpot { y: area.y, x0, x1, ws, user });
+            }
             if icons && external {
                 super::glyph_cell(f.buffer_mut(), area.x + name_x + name_w + 1, area.y, ICON_EXTERNAL, t.faint());
             }
