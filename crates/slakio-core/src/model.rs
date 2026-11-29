@@ -44,6 +44,14 @@ string_id!(
     /// own organization).
     UserId
 );
+impl UserId {
+    /// Whether `s` can be a person's id: 1 to 32 ASCII letters and digits (anything else a
+    /// remote party sent is dropped, never kept).
+    pub fn plausible(s: &str) -> bool {
+        (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+    }
+}
+
 string_id!(
     /// A channel, DM or group DM.
     ConversationId
@@ -305,7 +313,13 @@ pub struct Reaction {
     pub count: u32,
     /// The user is among those who reacted.
     pub mine: bool,
+    /// Who reacted, in Slack's order; may name fewer than `count` (unknown, not none); at most
+    /// [`REACTION_USERS_MAX`].
+    pub users: Vec<UserId>,
 }
+
+/// The most people a [`Reaction`] names.
+pub const REACTION_USERS_MAX: usize = 50;
 
 /// The replies of a thread, as its parent message shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

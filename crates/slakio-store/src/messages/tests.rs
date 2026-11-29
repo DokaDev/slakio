@@ -16,8 +16,8 @@ fn the_newest_messages_come_back_as_they_were_kept_oldest_first() {
     // Every field set somewhere: a thread, reactions (one with a separator in its name), an edit.
     p.messages[0].thread = Some(ThreadSummary { replies: 3, last_reply: Ts(p.messages[0].ts.0 + 5) });
     p.messages[1].reactions = vec![
-        Reaction { name: Remote::new("+1"), count: 2, mine: true },
-        Reaction { name: Remote::new("3:odd:name"), count: 1, mine: false },
+        Reaction { name: Remote::new("+1"), count: 2, mine: true, users: Vec::new() },
+        Reaction { name: Remote::new("3:odd:name"), count: 1, mine: false, users: Vec::new() },
     ];
     p.messages[2].edited = true;
     // Files: one with every field (a separator in its name), one with none it may leave out.

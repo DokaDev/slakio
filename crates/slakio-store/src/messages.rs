@@ -42,7 +42,7 @@ fn unreactions(text: &str) -> rusqlite::Result<Vec<Reaction>> {
                 "1" => true,
                 _ => return Err(damaged()),
             };
-            Ok(Reaction { name: Remote::new(c[0].clone()), count: n, mine })
+            Ok(Reaction { name: Remote::new(c[0].clone()), count: n, mine, users: Vec::new() })
         })
         .collect()
 }

@@ -190,7 +190,7 @@ fn a_system_row_keeps_its_chips_and_reply_link() {
         let s = shown(look, |a, _| {
             let mut m = message(60, a, "", Some(System::Joined));
             m.thread = Some(ThreadSummary { replies: 3, last_reply: Ts((AT + 300) * 1_000_000) });
-            m.reactions = vec![Reaction { name: Remote::new("wave"), count: 4, mine: false }];
+            m.reactions = vec![Reaction { name: Remote::new("wave"), count: 4, mine: false, users: Vec::new() }];
             vec![m]
         });
         let (ys, lines) = rows(&s, 0);

@@ -644,3 +644,34 @@ fn system_subtypes_become_system_messages() {
         assert!(p.messages.iter().all(|m| m.user.as_str() == "UDEMOA001"), "by the one who did it");
     });
 }
+
+#[test]
+fn a_reaction_keeps_who_reacted_fifty_at_most_and_mine_from_all() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let s = r.boot().await;
+        let me = s.workspaces[0].me.as_str().to_string();
+        let target = r.target("deploys");
+        let mut sixty: Vec<String> = (0..60).map(|i| format!("UPEOPLE{i:02}")).collect();
+        sixty[54] = me.clone();
+        let reactions = json!([
+            {"name": "eyes", "count": 12, "users": ["UONE", "UTWO", "UTHREE"]},
+            {"name": "tada", "count": 60, "users": sixty},
+            {"name": "x", "count": 9, "users": [
+                "U SPACE", "U\u{7}BELL", "U<script>", "U".repeat(60), "", "UKEEP", "UKEEP", "UDUP2", "UKEEP", "UDUP2"
+            ]},
+        ]);
+        let message = json!({"type": "message", "ts": "1700000900.000000", "user": "UDEMOA001", "text": "hi",
+            "reactions": reactions});
+        r.fake.fail_next("conversations.history", Fault::Answer(json!({"ok": true, "messages": [message]})));
+        let p = r.page(&target, Some(Ts(1_700_001_000_000_000))).await;
+        let rs = &p.messages[0].reactions;
+        let ids = |i: usize| rs[i].users.iter().map(|u| u.as_str().to_string()).collect::<Vec<_>>();
+        assert_eq!((rs[0].count, ids(0)), (12, vec!["UONE".to_string(), "UTWO".into(), "UTHREE".into()]));
+        assert!(!rs[0].mine);
+        assert_eq!(rs[1].count, 60);
+        assert_eq!(ids(1), sixty[..50].to_vec(), "fifty kept, in order");
+        assert!(rs[1].mine, "mine from the full list, though past the fifty kept");
+        assert_eq!((rs[2].count, ids(2)), (9, vec!["UKEEP".to_string(), "UDUP2".into()]));
+    });
+}

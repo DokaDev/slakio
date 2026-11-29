@@ -77,7 +77,10 @@ fn open_with(
             user: author.clone(),
             text: Remote::new(*text),
             thread: None,
-            reactions: reactions.iter().map(|r| Reaction { name: Remote::new(*r), count: 2, mine: false }).collect(),
+            reactions: reactions
+                .iter()
+                .map(|r| Reaction { name: Remote::new(*r), count: 2, mine: false, users: Vec::new() })
+                .collect(),
             edited: false,
             emoji_pictures: given.clone(),
             system: None,

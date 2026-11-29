@@ -295,12 +295,17 @@ impl World {
             for _ in 0..1 + r.below(3) {
                 let name = Remote::from(*r.pick(REACTIONS));
                 if !reactions.iter().any(|x| x.name == name) {
-                    reactions.push(Reaction { name, count: 1 + r.below(5) as u32, mine: r.chance(30) });
+                    reactions.push(Reaction {
+                        name,
+                        count: 1 + r.below(5) as u32,
+                        mine: r.chance(30),
+                        users: Vec::new(),
+                    });
                 }
             }
         }
         if plan.history == History::Hostile && index == 0 {
-            reactions.push(Reaction { name: HOSTILE_REACTION.into(), count: 2, mine: false });
+            reactions.push(Reaction { name: HOSTILE_REACTION.into(), count: 2, mine: false, users: Vec::new() });
         }
         let edited = r.chance(5);
         let files = files::of(self.seed, &plan.team, conversation.as_str(), &plan.name, index);
