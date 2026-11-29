@@ -944,9 +944,10 @@ fn an_emoji_added_live_is_drawn_without_a_list_renamed_it_moves_removed_it_is_te
 }
 
 /// An emoji change Slack's live updates could not read, or one added on another host: the list
-/// is read again when next shown, and the other host's picture never asked for.
+/// is kept and read again once its fifteen minutes allow, and the other host's picture never
+/// asked for.
 #[test]
-fn an_emoji_change_not_read_reads_the_list_again_and_another_host_is_never_asked() {
+fn an_emoji_change_not_read_reads_the_list_again_once_allowed_and_another_host_is_never_asked() {
     use slakio_core::images::emoji::Change;
     let (mut s, ws) = shown(&[("new :sand-cat: and :party-blob:", &[])], 120, 40, true);
     drawn(&mut s);
@@ -956,9 +957,11 @@ fn an_emoji_change_not_read_reads_the_list_again_and_another_host_is_never_asked
     assert!(asked.is_empty(), "nothing asked: {asked:?}");
     assert!(s.d.screen().contains(":sand-cat:"));
     emoji_changed(&mut s, &ws, Change::Unread);
-    assert!(s.d.screen().contains(":party-blob:"), "forgotten: text until the list comes again");
+    assert!(!s.d.screen().contains(":party-blob:"), "kept: still its picture");
+    assert!(lists(&frame(&mut s)).is_empty(), "within fifteen minutes of the first read: none");
+    s.d.now += slakio_tui::images::custom::REREAD_AFTER;
     let asked = frame(&mut s);
-    assert_eq!(lists(&asked).len(), 1, "read again");
+    assert_eq!(lists(&asked).len(), 1, "read again, once allowed");
 }
 
 /// A name the list lacks (an emoji added while the live updates were away) reads the list again
