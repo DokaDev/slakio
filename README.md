@@ -111,7 +111,8 @@ images, and settings. This README only lists what works; it will grow with each 
     with an app goes to Apps (when Slack lists that section) rather than Starred or Direct
     messages; a channel shared with another organization starts with `⌗` (the share glyph with
     icons on) and has no link mark at the row's end; your own DM says `you` after its name (the
-    Korean word in Korean), and a DM shows its person's status emoji after the name; a group DM
+    Korean word in Korean), and a DM shows its person's status emoji after the name (the mouse
+    resting on it shows the status and until when it holds); a group DM
     starts with how many people are in it and is named by two of them and the rest (`Ann, Bob and
     6 others`); `Enter` or a click opens the conversation in the work area and moves there, `l`
     opens it and stays in the list; Home ends with Saved, the messages kept without a reminder;
@@ -130,7 +131,14 @@ images, and settings. This README only lists what works; it will grow with each 
     row between blocks and after reactions, reactions as emoji chips (Slack's shortcodes such as
     `:+1:` drawn as emoji, skin tones too, and the common names Slack spells its own way such as
     `:thinking_face:`; a workspace's own emoji show as small pictures where pictures are drawn
-    ([Pictures](#pictures)), as the emoji an alias names, and otherwise stay `:name:`); `:density`
+    ([Pictures](#pictures)), as the emoji an alias names, and otherwise stay `:name:`); the mouse
+    resting half a second on a reaction chip shows who reacted (you first, then the people slakio knows by name, then
+    how many more; a reaction that names nobody it knows says how many people), and on a
+    workspace's own emoji drawn as a picture its `:name:`; the tip goes when the mouse leaves, a
+    key is pressed, the wheel turns or a popup opens; `K` (or `:reactions`, which also works with
+    a Korean input source) lists every reaction of the selected message and who reacted with it
+    in a popup, its author's status first while it holds (`j` / `k` scroll it, any other key or a
+    click outside closes it; a message with neither says so); `:density`
     switches to compact columns and saves it; date separators, the edited marker, "N replies"
     rows; older messages load a page at a time as you go up, paced so reading back never
     runs into Slack's limits (a page on its way, one that failed with `r` to retry, and the
