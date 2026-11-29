@@ -169,8 +169,7 @@ fn the_chip_under_the_pointer_stands_apart_from_its_row_selected_or_not_in_every
             }
             let row = buf[(spot.x0 - 1, spot.y)].bg;
             assert_eq!(row, if select { theme.selection } else { theme.hover }, "{n}: the row around the chip");
-            let around = if select { vec![row] } else { vec![row, theme.bg] };
-            for on in around {
+            for on in [row, theme.bg] {
                 let k = contrast(inside.bg, on);
                 assert!(k >= HOVERED_APART, "{n}: the chip {:?} on {on:?} {k:.2}", inside.bg);
             }
