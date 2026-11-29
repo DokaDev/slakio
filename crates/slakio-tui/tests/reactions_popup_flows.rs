@@ -194,26 +194,31 @@ fn many() -> Scripted {
 fn esc_or_any_key_closes_and_jk_scroll() {
     let mut s = many();
     s.keys("K");
-    let (rect, first) = popup(&s.d.buffer(), "Reactions 1/24").expect("scrolled from the top");
+    let (rect, first) = popup(&s.d.buffer(), "Reactions 1\u{2013}").expect("scrolled from the top");
     assert_eq!(first[0], "\u{1f44d} :+1: 2");
     assert!(first.len() < 24);
+    // Two rows a reaction: it and who reacted with it.
+    let shown = first.len() / 2;
+    assert!(popup(&s.d.buffer(), &format!("Reactions 1\u{2013}{shown}/12 ")).is_some());
     s.keys("j");
-    assert_eq!(rows(&s, "Reactions 2/24")[0], "2 people");
+    assert_eq!(rows(&s, &format!("Reactions 2\u{2013}{}/12 ", shown + 1))[0], "\u{1f440} :eyes: 2");
     s.keys("down");
-    assert_eq!(rows(&s, "Reactions 3/24")[0], "\u{1f440} :eyes: 2");
+    assert_eq!(rows(&s, &format!("Reactions 3\u{2013}{}/12 ", shown + 2))[0], "\u{1f389} :tada: 2");
     s.keys("k up");
-    assert!(popup(&s.d.buffer(), "Reactions 1/24").is_some());
+    assert!(popup(&s.d.buffer(), &format!("Reactions 1\u{2013}{shown}/12 ")).is_some());
     s.keys("k");
-    assert!(popup(&s.d.buffer(), "Reactions 1/24").is_some(), "no further than the top");
+    assert!(popup(&s.d.buffer(), &format!("Reactions 1\u{2013}{shown}/12 ")).is_some(), "no further than the top");
     for _ in 0..40 {
         s.keys("j");
     }
-    let shown = first.len();
-    let last = rows(&s, &format!("Reactions {}/24", 24 - shown + 1));
-    assert_eq!(last.last().map(String::as_str), Some("2 people"), "no further than the end");
+    let last = rows(&s, &format!("Reactions {}\u{2013}12/12 ", 12 - shown + 1));
+    // Whole reactions only: a row the last one does not need stays blank.
+    let drawn: Vec<&String> = last.iter().filter(|r| !r.is_empty()).collect();
+    assert_eq!(drawn.len(), shown * 2, "{last:?}");
+    assert_eq!(drawn.last().map(|r| r.as_str()), Some("2 people"), "no further than the end");
     // The wheel scrolls; a press inside keeps it, outside closes it.
     s.d.mouse(MouseEventKind::ScrollUp, rect.x + 2, rect.y + 2);
-    assert!(popup(&s.d.buffer(), &format!("Reactions {}/24", 24 - shown)).is_some());
+    assert!(popup(&s.d.buffer(), &format!("Reactions {}\u{2013}11/12 ", 12 - shown)).is_some());
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), rect.x + 2, rect.y + 2);
     assert!(popup(&s.d.buffer(), "Reactions").is_some());
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), rect.right() + 1, rect.y);
@@ -419,5 +424,82 @@ fn the_counts_read_on_the_popup_in_every_theme() {
         let n = &theme.name;
         assert!(contrast(cell.fg, cell.bg) >= 3.0, "{n}: the count {:.2}", contrast(cell.fg, cell.bg));
         assert_eq!(Some(cell.fg), theme.text().fg, "{n}: body text");
+    }
+}
+
+/// The text of row `y` of `buf` inside `rect`'s borders, as drawn (not trimmed).
+fn row_at(buf: &Buffer, rect: Rect, y: u16) -> String {
+    pictures::text_at(buf, y, rect.x + 1, rect.right() - 1)
+}
+
+/// At the smallest size the app draws, the reactions get the rows first: the author's status
+/// gives way, the counter and `j/k` show, and `j` scrolls to the next reaction. Where it shows,
+/// the status is one line, cut with `…`.
+#[test]
+fn at_the_smallest_size_the_reactions_show_and_scroll() {
+    let shipping = || Status { emoji: Remote::new("tada"), text: Remote::new("Shipping"), expires: None };
+    let (mut s, ws) = one(50, 10, Lang::En, three);
+    author_status(&mut s, &ws, shipping());
+    s.keys("K");
+    let buf = s.d.buffer();
+    let (rect, shown) = popup(&buf, "1/3").expect("the popup, its counter in its title");
+    assert_eq!(shown[0], "\u{1f389} :tada: 6", "{shown:?}");
+    assert!(shown.iter().all(|r| !r.contains("Shipping")), "the status gives way: {shown:?}");
+    assert!(row_at(&buf, rect, rect.bottom() - 1).contains("j/k"), "{}", row_at(&buf, rect, rect.bottom() - 1));
+    s.keys("j");
+    assert_eq!(rows(&s, "2/3")[0], "\u{1f440} :eyes: 3");
+    // Room for it: the status shows first, on one line.
+    let long = "Shipping the new release to every workspace this week, then a long holiday by the sea";
+    let (mut s, ws) = one(120, 40, Lang::En, three);
+    let author = author_status(&mut s, &ws, Status { text: Remote::new(long), ..shipping() });
+    s.keys("K");
+    let shown = rows(&s, "Reactions");
+    assert!(shown[0].starts_with(&format!("{author} \u{b7} \u{1f389} Shipping")), "{shown:?}");
+    assert!(shown[0].ends_with('\u{2026}'), "cut: {shown:?}");
+    assert_eq!(shown[1], "\u{1f389} :tada: 6", "one line: {shown:?}");
+}
+
+/// Scrolled to its end, the title's counter says the last reaction is in view: N/N.
+#[test]
+fn the_counter_reaches_the_last_reaction() {
+    let mut s = many();
+    s.keys("K");
+    for _ in 0..40 {
+        s.keys("j");
+    }
+    let buf = s.d.buffer();
+    let (rect, _) = popup(&buf, "Reactions").expect("the popup");
+    let title = row_at(&buf, rect, rect.y);
+    assert!(title.contains("12/12 "), "{title}");
+}
+
+/// Who reacted never shows without the reaction above it: at every size, scrolled anywhere,
+/// the popup's first row is a reaction or the author's status.
+#[test]
+fn who_reacted_never_shows_without_its_reaction() {
+    let names = ["tada", "eyes", "rocket", "heart", "fire", "clap"];
+    let make = |me: &UserId| {
+        (names.iter())
+            .map(|n| reaction(n, 9, true, vec![me.clone(), person(0), person(1), person(2)]))
+            .collect::<Vec<_>>()
+    };
+    for (w, h) in [(120, 40), (80, 24), (120, 12), (60, 20), (50, 10)] {
+        let (mut s, _) = one(w, h, Lang::En, make);
+        s.keys("K");
+        let messages = s.d.app.frame().panes[0].parts.messages;
+        for step in 0..10 {
+            let buf = s.d.buffer();
+            // The popup's box: the one corner inside the pane's messages.
+            let (x, y) = (messages.y..messages.bottom())
+                .flat_map(|y| (messages.x..messages.right()).map(move |x| (x, y)))
+                .find(|&(x, y)| buf[(x, y)].symbol() == "\u{256d}")
+                .expect("the popup");
+            let title = pictures::text_at(&buf, y, x + 1, messages.right());
+            let (rect, _) = popup(&buf, title.trim_start().split(' ').next().unwrap()).expect("its box");
+            assert_eq!((rect.x, rect.y), (x, y));
+            let first = row_at(&buf, rect, rect.y + 1);
+            assert!(!first.starts_with("   "), "{w}x{h}, {step} down: {first:?}");
+            s.keys("j");
+        }
     }
 }
