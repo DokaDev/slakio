@@ -173,6 +173,44 @@ fn a_tip_keeps_its_border_over_wide_characters_at_its_edges() {
     }
 }
 
+/// A wide character across either edge of the tip of a workspace's own emoji drawn with its
+/// picture large (read from the disk while it first showed): the tip keeps its border, its
+/// picture's rows and its words, and the screen is the same once it goes.
+#[test]
+fn a_tip_with_its_large_picture_keeps_its_border_over_wide_characters_at_its_edges() {
+    let mut cut = (false, false);
+    for lead in [0, 1] {
+        let mut s = booted(120, 40, true);
+        let row = format!("{}{}", "a".repeat(lead), WIDE.repeat(39));
+        let names = ["tada", "eyes", "rocket", "party-blob"];
+        let ws = open(&mut s, vec![(vec![row; 8].join("\n").as_str(), reactions(&names))]);
+        drawn(&mut s);
+        let dir = pictures::kept(&mut s, &ws, &["party-blob"], &format!("box-edge-large-{lead}"));
+        s.d.screen();
+        let spot = (s.d.pane(PaneKind::Conversation).expect("a pane").tip_spots().into_iter())
+            .find(|t| t.tip == Tip::Reaction(3))
+            .expect("the last chip");
+        let away = (0, 39);
+        let rest = |s: &mut Scripted| {
+            s.d.mouse(MouseEventKind::Moved, spot.x0, spot.y);
+            s.d.now += TIP_DELAY;
+            assert!(s.d.app.on_tick(s.d.now), "the tip shows");
+        };
+        rest(&mut s);
+        pictures::read_kept(&mut s);
+        s.d.mouse(MouseEventKind::Moved, away.0, away.1);
+        let (left, right, text) = open_and_close(&mut s, rest, |s| {
+            s.d.mouse(MouseEventKind::Moved, away.0, away.1);
+        });
+        assert_eq!(text.len(), 4, "{text:?}");
+        assert!(text[..3].iter().all(|r| r.chars().count() == 18), "three rows of the picture: {text:?}");
+        assert_eq!(text[3], "2 people reacted with :party-blob:", "lead {lead}");
+        cut = (cut.0 || left, cut.1 || right);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    assert_eq!(cut, (true, true), "a wide character crossed each edge");
+}
+
 /// A wide character across either edge of the reactions popup (the box every popup is drawn
 /// in): the popup keeps its border and its rows, and the screen is the same once it closes.
 #[test]

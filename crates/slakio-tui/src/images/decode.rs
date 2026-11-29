@@ -10,7 +10,8 @@
 //!   same bounds and to the memory they take.
 //! * A preview fits in [`PREVIEW_COLS`] × [`PREVIEW_ROWS`] cells, never made larger than it is
 //!   (but at least one cell); a photo fills the comfortable layout's picture slot, square, in its
-//!   middle; an emoji fits whole in two cells of a row, in their middle. The cells' size in pixels comes from the terminal (when it says it); the picture
+//!   middle; an emoji fits whole in two cells of a row, in their middle (in a tip, in
+//!   [`BIG_EMOJI_COLS`] × [`BIG_EMOJI_ROWS`] cells). The cells' size in pixels comes from the terminal (when it says it); the picture
 //!   sent is at most [`SENT_SIDE_MAX`] pixels a side.
 
 use super::frames::{self, Moving};
@@ -28,6 +29,12 @@ const SENT_SIDE_MAX: u32 = 1600;
 /// A cell's size in pixels when the terminal does not say (a common font's).
 pub const CELL_GUESS: (u16, u16) = (9, 18);
 
+/// The cells an emoji takes in a tip ([`Shape::BigEmoji`]): three times its two cells of a row
+/// each way, so the same square at a cell about twice as tall as wide ([`CELL_GUESS`]): 54
+/// pixels a side there, near the large emoji of Slack's desktop tip.
+pub const BIG_EMOJI_COLS: u16 = 6;
+pub const BIG_EMOJI_ROWS: u16 = 3;
+
 /// What a picture is shown as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
@@ -38,6 +45,9 @@ pub enum Shape {
     /// A workspace's own emoji: two cells of a row, the whole picture in their middle, its
     /// proportions kept (a GIF's frames, [`frames`]).
     Emoji,
+    /// A workspace's own emoji in a tip: [`BIG_EMOJI_COLS`] × [`BIG_EMOJI_ROWS`] cells, as
+    /// [`Shape::Emoji`] is two.
+    BigEmoji,
 }
 
 /// A picture ready for the terminal: a PNG that fills `cols` × `rows` cells; and what it was
@@ -147,9 +157,11 @@ fn layout(w: u32, h: u32, shape: Shape, cell: Option<(u16, u16)>) -> Layout {
             let side = (u32::from(cols) * cw).min(u32::from(rows) * ch);
             (u32::from(cols), u32::from(rows), (side, side))
         }
-        Shape::Emoji => {
-            let scale = f64::min(f64::from(2 * cw) / f64::from(w), f64::from(ch) / f64::from(h));
-            (2, 1, (((f64::from(w) * scale) as u32).max(1), ((f64::from(h) * scale) as u32).max(1)))
+        Shape::Emoji | Shape::BigEmoji => {
+            let (cols, rows) =
+                if shape == Shape::Emoji { (2, 1) } else { (u32::from(BIG_EMOJI_COLS), u32::from(BIG_EMOJI_ROWS)) };
+            let scale = f64::min(f64::from(cols * cw) / f64::from(w), f64::from(rows * ch) / f64::from(h));
+            (cols, rows, (((f64::from(w) * scale) as u32).max(1), ((f64::from(h) * scale) as u32).max(1)))
         }
     };
     // The canvas the cells cover, no larger than is sent; the picture keeps its proportions.
@@ -159,7 +171,7 @@ fn layout(w: u32, h: u32, shape: Shape, cell: Option<(u16, u16)>) -> Layout {
     let (canvas_w, canvas_h, fit_w, fit_h) = (px(canvas_w), px(canvas_h), px(fit.0), px(fit.1));
     let at = match shape {
         Shape::Preview => (0, 0),
-        Shape::Photo { .. } | Shape::Emoji => {
+        Shape::Photo { .. } | Shape::Emoji | Shape::BigEmoji => {
             ((canvas_w.saturating_sub(fit_w)) / 2, (canvas_h.saturating_sub(fit_h)) / 2)
         }
     };
@@ -198,7 +210,7 @@ pub fn decode(bytes: &[u8], shape: Shape, cell: Option<(u16, u16)>) -> Result<De
     let png = png_of(&render(&img.to_rgba8(), &l))?;
     let moving = match shape {
         Shape::Preview => Moving::still(1, "preview"),
-        Shape::Photo { .. } | Shape::Emoji => frames::read(bytes, &l),
+        Shape::Photo { .. } | Shape::Emoji | Shape::BigEmoji => frames::read(bytes, &l),
     };
     let cells = |v: u32| u16::try_from(v).unwrap_or(1);
     Ok(Decoded { png, cols: cells(l.cols), rows: cells(l.rows), from: (w, h, format), moving })

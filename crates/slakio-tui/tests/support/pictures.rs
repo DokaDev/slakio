@@ -118,3 +118,35 @@ pub fn text_at(buf: &Buffer, y: u16, x0: u16, x1: u16) -> String {
     }
     out
 }
+
+/// A cache on disk, in a folder of its own (`tag`), holding the pictures of the emoji `names` of
+/// `ws` as fetched, as the binary keeps them once fetched; the app's from now on. Its folder.
+pub fn kept(s: &mut Scripted, ws: &WorkspaceId, names: &[&str], tag: &str) -> std::path::PathBuf {
+    use slakio_core::picture_cache::PictureCache;
+    let dir = std::env::temp_dir().join(format!("slakio-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = PictureCache::new(dir.clone());
+    cache.open().expect("a folder");
+    for name in names {
+        let source = slakio_core::images::Source::Emoji(slakio_world::emoji::picture(ws.as_str(), name));
+        let png = slakio_world::pictures::png("e", 64, 64);
+        let _ = cache.store(&source, slakio_tui::images::cached::KEPT_AS, &png);
+    }
+    s.d.app.images.cache = Some(cache);
+    dir
+}
+
+/// A frame drawn and the pictures it wanted read from the cache on disk, as the binary's loop
+/// does; nothing is asked of the network. The next frame shows what was read.
+pub fn read_kept(s: &mut Scripted) {
+    let asked = frame(s);
+    assert!(asked.iter().all(|r| !matches!(r.command, Command::Image { .. })), "nothing fetched: {asked:?}");
+    let cache = s.d.app.images.cache.clone();
+    let diag = s.d.app.images.diag().clone();
+    let jobs =
+        s.d.app.take_effects().into_iter().filter_map(|e| if let Effect::Decode(job) = e { Some(job) } else { None });
+    for job in jobs.collect::<Vec<_>>() {
+        let result = slakio_tui::images::cached::run(&job, Some((9, 18)), cache.as_ref(), &diag);
+        s.d.app.images.decoded((job.source, job.request), result);
+    }
+}

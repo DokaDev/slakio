@@ -34,6 +34,7 @@ pub fn legacy_tag(shape: Shape, cell: Option<(u16, u16)>) -> String {
     let shape = match shape {
         Shape::Preview => "preview".to_string(),
         Shape::Emoji => "emoji".to_string(),
+        Shape::BigEmoji => "big-emoji".to_string(),
         Shape::Photo { cols, rows } => format!("photo-{cols}x{rows}"),
     };
     match cell {

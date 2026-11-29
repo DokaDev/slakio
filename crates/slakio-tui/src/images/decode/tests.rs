@@ -112,3 +112,20 @@ fn an_emoji_fits_whole_in_two_cells_of_a_row_in_their_middle() {
         assert_ne!(img.get_pixel(9, 9).0[3], 0, "{w}x{h}: in their middle");
     }
 }
+
+/// A tip's emoji is three times the two cells each way: six by three, a square 54 pixels a side
+/// at the guessed cell (a cell 9 by 18), its proportions kept, in their middle; and a few
+/// kilobytes as sent (a 128 pixel square one, here).
+#[test]
+fn a_tip_s_emoji_fits_whole_in_six_cells_by_three_in_their_middle() {
+    for (w, h) in [(64, 64), (128, 128), (128, 32), (20, 90)] {
+        let d = decode(&png("e", w, h), Shape::BigEmoji, Some((9, 18))).unwrap();
+        assert_eq!((d.cols, d.rows), (BIG_EMOJI_COLS, BIG_EMOJI_ROWS), "{w}x{h}");
+        assert_eq!(size_of(&d), (54, 54), "{w}x{h}: the cells' canvas, square");
+        let img = image::load_from_memory_with_format(&d.png, ImageFormat::Png).unwrap().to_rgba8();
+        let clear = img.pixels().filter(|p| p.0[3] == 0).count();
+        assert_eq!(clear == 0, w == h, "{w}x{h}: a square one fills them, another is not stretched");
+        assert_ne!(img.get_pixel(27, 27).0[3], 0, "{w}x{h}: in their middle");
+        assert!(d.png.len() < 16 * 1024, "{w}x{h}: {} bytes", d.png.len());
+    }
+}
