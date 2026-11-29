@@ -22,9 +22,13 @@ pub const CHANNEL_APART: u8 = 8;
 /// text.
 const COUNT_ON_MINE: f64 = 3.0;
 
-/// The percent of the accent mixed into a chip's colour under the pointer
+/// The least percent of the accent mixed into a chip's colour under the pointer
 /// ([`Theme::paint_chip_hover`]).
 pub const CHIP_HOVER_SHARE: u16 = 25;
+
+/// The least contrast of the chip under the pointer from the row around it and from the
+/// background ([`Theme::chip_hover`]).
+pub const CHIP_HOVER_APART: f64 = 1.5;
 
 /// How a reaction chip is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,20 +79,23 @@ impl Theme {
 
     /// Paint the reaction chip under the pointer, the cells `xs` of row `y` already drawn, so it
     /// reads as something to click: with 24-bit colour the chip's colour (its cells', its caps')
-    /// takes [`CHIP_HOVER_SHARE`] percent of the accent; any other cell of it (no chip colour:
-    /// the 16-color theme, no colour at all, a theme file's style) is reversed. A picture's cell
-    /// stays as it is.
+    /// becomes [`Theme::chip_hover`] on the row around it (the background of a cell next to it:
+    /// the selection, the row's hover); any other cell of it (no chip colour: the 16-color theme,
+    /// no colour at all, a theme file's style) is reversed. A picture's cell stays as it is.
     pub fn paint_chip_hover(&self, buf: &mut Buffer, y: u16, xs: Range<u16>) {
         let area = buf.area;
         if !(area.top()..area.bottom()).contains(&y) {
             return;
         }
-        let tint = |c: Color| {
-            (self.kind == Kind::Truecolor && self.reaction_bg(c))
-                .then(|| mix(self.accent, c, CHIP_HOVER_SHARE))
-                .flatten()
-        };
-        for x in xs.start.max(area.left())..xs.end.min(area.right()) {
+        let xs = xs.start.max(area.left())..xs.end.min(area.right());
+        // The row around the chip: the background of the cell next to it.
+        let beside =
+            [xs.start.checked_sub(1).filter(|x| *x >= area.left()), Some(xs.end).filter(|x| *x < area.right())];
+        let row =
+            (beside.into_iter().flatten().map(|x| buf[(x, y)].bg)).find(|c| !self.reaction_bg(*c)).unwrap_or(self.bg);
+        let tint =
+            |c: Color| (self.kind == Kind::Truecolor && self.reaction_bg(c)).then(|| self.chip_hover(c, row)).flatten();
+        for x in xs {
             let cell = &mut buf[(x, y)];
             if crate::images::graphics::is_placeholder(cell.symbol()) {
                 continue;
@@ -101,6 +108,19 @@ impl Theme {
                 }
             }
         }
+    }
+
+    /// The colour of a chip of colour `chip` under the pointer, on a row of background `row`: the
+    /// least share of the accent from [`CHIP_HOVER_SHARE`] percent, else of body text, that sets
+    /// it [`CHIP_HOVER_APART`] from the row and from the background (where none does, the accent's
+    /// least share). `None`: not RGB.
+    pub fn chip_hover(&self, chip: Color, row: Color) -> Option<Color> {
+        let apart =
+            |c: &Color| [row, self.bg].into_iter().all(|on| contrast(*c, on).is_none_or(|k| k >= CHIP_HOVER_APART));
+        let shares = || (CHIP_HOVER_SHARE..=100).step_by(5);
+        (shares().filter_map(|p| mix(self.accent, chip, p)).find(apart))
+            .or_else(|| shares().filter_map(|p| mix(self.fg, chip, p)).find(apart))
+            .or_else(|| mix(self.accent, chip, CHIP_HOVER_SHARE))
     }
 
     /// `c` is the background of a reaction chip (kept under a bar painted over its row), and of

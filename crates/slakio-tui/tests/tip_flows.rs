@@ -7,12 +7,15 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "support/looks.rs"]
+mod looks;
 #[path = "support/pictures.rs"]
 mod pictures;
 #[path = "support/scripted.rs"]
 #[expect(dead_code, reason = "the shared harness has more than these tests use")]
 mod scripted;
 
+use looks::{contrast, truecolor_themes};
 use pictures::{booted, drawn, open, reactions};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{Event, MouseButton, MouseEventKind};
@@ -495,36 +498,6 @@ fn status_tip_keeps_the_custom_status_picture_cells() {
     for x in row {
         assert_eq!(after[(x, spot.y)], before[(x, spot.y)], "({x}, {}) keeps its picture", spot.y);
     }
-}
-
-/// WCAG 2 relative luminance of an RGB colour.
-fn luminance(c: ratatui::style::Color) -> f64 {
-    let ratatui::style::Color::Rgb(r, g, b) = c else { panic!("{c:?} is not RGB") };
-    let lin = |v: u8| {
-        let v = f64::from(v) / 255.0;
-        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-    };
-    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-fn contrast(a: ratatui::style::Color, b: ratatui::style::Color) -> f64 {
-    let (x, y) = (luminance(a), luminance(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-/// Every built-in theme that draws with 24-bit colours, and a theme file of the user's own
-/// (`dark` with a background of its own).
-fn truecolor_themes() -> Vec<slakio_tui::theme::Theme> {
-    use slakio_tui::theme::{BUILTINS, Background, Kind, Look};
-    let mut themes: Vec<_> = BUILTINS.iter().filter(|t| t.kind == Kind::Truecolor).map(|t| (*t).clone()).collect();
-    let dir = std::env::temp_dir().join(format!("slakio-tip-look-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("own.toml"), "extends = \"dark\"\n\n[colors]\nbg = \"#3A3F4B\"\n").unwrap();
-    let look = Look { truecolor: true, background: Background::Dark, no_color: false };
-    let own = slakio_tui::theme::load("own", look, Some(&dir));
-    std::fs::remove_dir_all(&dir).unwrap();
-    themes.push(own.expect("the theme file"));
-    themes
 }
 
 /// The tip is a popup as the others are: their border (the accent, which every built-in theme

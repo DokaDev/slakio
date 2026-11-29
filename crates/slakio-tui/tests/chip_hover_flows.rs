@@ -1,16 +1,20 @@
 //! A reaction chip reads as something to click under the pointer: only its cells change (a wash
 //! of the accent), and back as they were once the pointer leaves it. Moving from one chip onto
-//! the next draws again, a selected message's chip changes all the same, and a picture's cells in
-//! a chip are never restyled.
+//! the next draws again, a selected message's chip changes all the same and stands apart from
+//! the selection as from the row's hover in every theme, and a picture's cells in a chip are never
+//! restyled.
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "support/looks.rs"]
+mod looks;
 #[path = "support/pictures.rs"]
 mod pictures;
 #[path = "support/scripted.rs"]
 #[expect(dead_code, reason = "the shared harness has more than these tests use")]
 mod scripted;
 
+use looks::{contrast, truecolor_themes};
 use pictures::{booted, drawn, open, reactions};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::MouseEventKind;
@@ -130,5 +134,46 @@ fn a_chip_s_picture_cells_are_never_restyled_under_the_pointer() {
         }
         let rest = cells_of(&spot).into_iter().filter(|c| !pictured.contains(c));
         assert!(rest.into_iter().all(|(x, y)| after[(x, y)] != before[(x, y)]), "the rest of the chip changes");
+    }
+}
+
+/// The least contrast of the chip under the pointer from the row around it.
+const HOVERED_APART: f64 = 1.5;
+
+/// In every theme of 24-bit colours (the built-ins and a theme file of the user's own) the chip
+/// under the pointer stands [`HOVERED_APART`] at least from the row around it: a selected
+/// message's (the selection) as an unselected one's (the row's hover, and the background under
+/// it). Without colours it is reversed.
+#[test]
+fn the_chip_under_the_pointer_stands_apart_from_its_row_selected_or_not_in_every_theme() {
+    let terminal = slakio_tui::theme::resolve("terminal", false, slakio_tui::theme::Background::Dark);
+    let themes = truecolor_themes();
+    assert!(themes.len() >= 12, "the built-ins and the user's own");
+    for theme in themes.into_iter().chain([terminal]) {
+        for select in [false, true] {
+            let n = format!("{} selected={select}", theme.name);
+            let mut s = booted(120, 40, false);
+            s.d.app.theme = theme.clone();
+            open(&mut s, vec![("hello", reactions(&["tada"]))]);
+            if select {
+                s.d.app.select_message(0);
+            }
+            s.d.screen();
+            let spot = chip(&s, 0);
+            moved(&mut s, spot.x0 + 1, spot.y);
+            let buf = s.d.buffer();
+            let inside = &buf[(spot.x0 + 1, spot.y)];
+            if theme.kind != slakio_tui::theme::Kind::Truecolor {
+                assert!(inside.modifier.contains(ratatui::style::Modifier::REVERSED), "{n}: reversed");
+                continue;
+            }
+            let row = buf[(spot.x0 - 1, spot.y)].bg;
+            assert_eq!(row, if select { theme.selection } else { theme.hover }, "{n}: the row around the chip");
+            let around = if select { vec![row] } else { vec![row, theme.bg] };
+            for on in around {
+                let k = contrast(inside.bg, on);
+                assert!(k >= HOVERED_APART, "{n}: the chip {:?} on {on:?} {k:.2}", inside.bg);
+            }
+        }
     }
 }
