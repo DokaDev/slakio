@@ -562,3 +562,64 @@ fn no_message_selected_says_so() {
         assert!(s.d.status_line().contains(want), "{lang:?}: {}", s.d.status_line());
     }
 }
+
+/// The author's status is the popup's first line, which never scrolls: on the first view and
+/// scrolled to the end, with the reactions scrolling under it.
+#[test]
+fn the_status_stays_the_first_line_while_the_reactions_scroll() {
+    let names = ["+1", "eyes", "tada", "rocket", "heart", "fire", "clap", "pray", "wave", "smile", "joy", "100"];
+    let (mut s, ws) =
+        one(120, 12, Lang::En, move |_| names.iter().map(|n| reaction(n, 2, false, Vec::new())).collect());
+    let shipping = Status { emoji: Remote::new("tada"), text: Remote::new("Shipping"), expires: None };
+    let author = author_status(&mut s, &ws, shipping);
+    let header = format!("{author} \u{b7} \u{1f389} Shipping");
+    s.keys("K");
+    let first = rows(&s, "Reactions 1\u{2013}");
+    assert_eq!(first[0], header, "{first:?}");
+    assert_eq!(first[1], "\u{1f44d} :+1: 2", "{first:?}");
+    for _ in 0..40 {
+        s.keys("j");
+    }
+    let last = rows(&s, "Reactions");
+    assert_eq!(last[0], header, "{last:?}");
+    assert_ne!(last[1], "\u{1f44d} :+1: 2", "scrolled: {last:?}");
+    assert_eq!(last.iter().rfind(|r| !r.is_empty()).map(|r| r.as_str()), Some("2 people"), "{last:?}");
+    let buf = s.d.buffer();
+    let (rect, _) = popup(&buf, "Reactions").expect("the popup");
+    assert!(row_at(&buf, rect, rect.y).contains("12/12 "), "{}", row_at(&buf, rect, rect.y));
+}
+
+/// A popup that does not scroll shows the status first and every reaction under it, as before.
+#[test]
+fn a_status_with_few_reactions_or_none_is_shown_whole() {
+    let holiday = || Status { emoji: Remote::new("palm_tree"), text: Remote::new("On holiday"), expires: None };
+    let (mut s, ws) = one(120, 40, Lang::En, three);
+    let author = author_status(&mut s, &ws, holiday());
+    s.keys("K");
+    let shown = rows(&s, "Reactions");
+    assert_eq!(shown[0], format!("{author} \u{b7} \u{1f334} On holiday"));
+    assert_eq!(
+        shown[1..],
+        [
+            "\u{1f389} :tada: 6",
+            "You, Ada Lee, Bo Kim, Cy Park and 2 others",
+            "\u{1f440} :eyes: 3",
+            "Ada Lee and 2 others",
+            ":party-blob: 2",
+            "2 people"
+        ]
+    );
+    let (mut s, ws) = one(50, 10, Lang::En, |_| Vec::new());
+    let author = author_status(&mut s, &ws, holiday());
+    s.keys("K");
+    let buf = s.d.buffer();
+    let messages = s.d.app.frame().panes[0].parts.messages;
+    let (x, y) = (messages.y..messages.bottom())
+        .flat_map(|y| (messages.x..messages.right()).map(move |x| (x, y)))
+        .find(|&(x, y)| buf[(x, y)].symbol() == "\u{256d}")
+        .expect("the popup");
+    let title = pictures::text_at(&buf, y, x + 1, messages.right());
+    let (_, shown) = popup(&buf, title.trim_start().split(' ').next().unwrap()).expect("its box");
+    assert_eq!(shown.len(), 1, "one line: {shown:?}");
+    assert!(shown[0].starts_with(&author) && shown[0].ends_with('\u{2026}'), "cut to one line: {shown:?}");
+}
