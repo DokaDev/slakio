@@ -61,6 +61,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     let tl = app.work.timeline(pane);
     let t = &app.theme;
     pane.hits.borrow_mut().clear();
+    pane.folds.borrow_mut().clear();
     pane.links.borrow_mut().clear();
     pane.tips.borrow_mut().clear();
     if area.height == 0 || area.width < 3 {
@@ -237,6 +238,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
         let mut seen = std::collections::HashSet::new();
         let mut urls = None;
         for (line, kind, spots) in rows {
+            if kind == Kind::More {
+                pane.folds.borrow_mut().push(tl.items[i].ts);
+            }
             // Where a link starts, counted on the rows cut off too.
             let firsts: Vec<bool> = spots.iter().map(|s| matches!(s.2, Tag::Link(l) if seen.insert(l))).collect();
             if skip > 0 {
@@ -251,18 +255,20 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
             }
             let row = Rect { y, height: 1, ..area };
             f.render_widget(Paragraph::new(line), text_area(row));
-            if matches!(kind, Kind::Content | Kind::Link) {
+            if matches!(kind, Kind::Content | Kind::Link | Kind::More) {
                 paint_rows.push((i, row));
             }
-            if selected && matches!(kind, Kind::Content | Kind::Link) {
+            if selected && matches!(kind, Kind::Content | Kind::Link | Kind::More) {
                 highlight(f, app, row, how(i));
             }
             // The message a link opened is marked in the gutter for a moment.
-            if pane.flash.is_some_and(|(ts, _)| ts == tl.items[i].ts) && matches!(kind, Kind::Content | Kind::Link) {
+            if pane.flash.is_some_and(|(ts, _)| ts == tl.items[i].ts)
+                && matches!(kind, Kind::Content | Kind::Link | Kind::More)
+            {
                 f.buffer_mut().set_string(row.x, y, "▌", t.hint());
             }
             if kind != Kind::Gap {
-                hits.push(Hit { y, message: i, link: kind == Kind::Link });
+                hits.push(Hit { y, message: i, link: kind == Kind::Link, more: kind == Kind::More });
             }
             let x = text_area(row).x;
             for ((a, b, tag), first) in spots.into_iter().zip(firsts) {

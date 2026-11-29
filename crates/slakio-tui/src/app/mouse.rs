@@ -158,7 +158,8 @@ impl App {
         }
     }
 
-    /// A click in the work area at `at` (`double`: the second of a double click); on a link of a
+    /// A click in the work area at `at` (`double`: the second of a double click); on a long
+    /// message's "Show more" (or "Show less"), it is shown whole (or folded again); on a link of a
     /// message, it is selected and the link opened once (not again by a double click, and not
     /// within [`LINK_SETTLE`] of the pane's links moving: then it only selects).
     fn click_work(&mut self, at: Position, double: bool, now: Instant) {
@@ -180,6 +181,12 @@ impl App {
             // The second press of a double click opened it already.
             Some(l) if settled && !double => self.open_clicked(layout.id, &l, now),
             Some(_) => {}
+            // A long message's "Show more" (or "Show less"): once, not again by a double click.
+            None if hit.more => {
+                if let Some(ts) = self.work.focused().and_then(|p| p.selected).filter(|_| !double) {
+                    self.work.with_pane(|p, _| p.fold(ts));
+                }
+            }
             None if hit.link || double => self.open_thread(),
             None => {}
         }

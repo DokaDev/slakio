@@ -23,7 +23,7 @@ expression: mask_hangul(&d.screen())
 │   # long-threads           ││       xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx │
 │                            ││       xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx │
 │ ▾ Channels                 ││       xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx │
-│   # announcements          ││       … the rest of this message is not shown                                          │
+│   # announcements          ││       Show more                                                                        │
 │   # design-review          ││                                                                                        │
 │   # feed-alert-134         ││  ES   Ethan Song  21:18                                                                │
 │   # feed-alert-8           ││       ok ���( � end                                                                    │

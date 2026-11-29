@@ -539,6 +539,11 @@ impl App {
                 Some(_) => self.open_thread(),
                 None => {}
             },
+            PaneAction::More => self.work.with_pane(|p, _| {
+                if let Some(ts) = p.selected.filter(|ts| p.folds.borrow().contains(ts)) {
+                    p.fold(ts);
+                }
+            }),
             PaneAction::Visual => self.work.with_pane(|p, tl| {
                 if p.visual.take().is_none() {
                     if p.selected.is_none() {

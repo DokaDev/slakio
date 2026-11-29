@@ -169,6 +169,8 @@ pub enum PaneAction {
     PageUp,
     /// `Enter`: the selected message's thread in the thread panel; with none selected, write.
     OpenThread,
+    /// Show the selected long message whole, or fold it again (its "Show more" row).
+    More,
     /// Start or end a VISUAL range of messages.
     Visual,
     /// Copy the selected messages (the VISUAL range, or the selected one).
@@ -453,6 +455,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::PageDown, "pane.page_down", Label::ActionPanePageDown, &[]),
     pane(PaneAction::PageUp, "pane.page_up", Label::ActionPanePageUp, &[]),
     pane(PaneAction::OpenThread, "pane.open_thread", Label::ActionPaneOpenThread, &[]),
+    pane(PaneAction::More, "pane.more", Label::ActionPaneMore, &[]),
     pane(PaneAction::Insert, "pane.insert", Label::ActionPaneInsert, &[]),
     pane(PaneAction::Visual, "pane.visual", Label::ActionPaneVisual, &[]),
     pane(PaneAction::Copy, "pane.copy", Label::ActionPaneCopy, &[]),
