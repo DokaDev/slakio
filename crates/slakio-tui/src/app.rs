@@ -385,6 +385,9 @@ impl App {
         if self.file_picker.is_some() {
             return self.file_key(key, now);
         }
+        if self.reactions_on_top() {
+            return self.detail_key(key);
+        }
         let ctx = self.key_context();
         // While a sequence waits, `Backspace` takes its last key back (the popup goes up a
         // level); a `?` that ends no sequence shows every key (below).
@@ -548,6 +551,7 @@ impl App {
             PaneAction::OpenLink => self.open_link(now),
             PaneAction::Files => self.open_files(now),
             PaneAction::FilesCancel => self.cancel_downloads(now),
+            PaneAction::Reactions => self.open_reactions(now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {
                 if !self.focus_toward(Toward::Left, now) && !self.shell.list_hidden {

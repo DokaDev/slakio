@@ -12,11 +12,24 @@
 //!  (ee 3) (ee 1)
 //! ```
 //!
+//! The reactions popup (`K`, [`crate::app::tips::detail`]) in the middle of the pane's messages,
+//! over the rest dimmed: the author's status first (muted), then each reaction (its emoji bold,
+//! how many faint) and who reacted with it, indented.
+//!
+//! ```text
+//!  ╭ Reactions ─────────────────────────────╮
+//!  │ Minsu Kim · ee On holiday · Until …    │
+//!  │ ee :tada: 3                            │
+//!  │   You, Ada Lee and 1 other             │
+//!  ╰───────────────────────────── Esc close ╯
+//! ```
+//!
 //! Text only: the box clears every cell it covers and writes its own, and leaves every other
 //! cell as it was (a picture's cells outside it keep theirs, none inside it is kept restyled).
 
 use crate::app::App;
 use crate::app::pane::{Tip, TipSpot};
+use crate::app::tips::detail::Row;
 use crate::app::tips::{StatusSpot, Under, words};
 use crate::text::{clip, width, wrap};
 use ratatui::Frame;
@@ -24,6 +37,7 @@ use ratatui::layout::Rect;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
+use slakio_core::i18n::Label;
 use slakio_core::layout::PaneId;
 
 /// The widest a tip's text is.
@@ -108,4 +122,33 @@ fn draw_box(f: &mut Frame, app: &App, bounds: Rect, (x0, y0, below): (u16, u16, 
         .collect();
     let inner = Rect { x: x + 2, y: y + 1, width: w - 4, height: h - 2 };
     f.render_widget(Paragraph::new(rows), inner);
+}
+
+/// Draw the reactions popup over `body` dimmed, while it shows.
+pub(super) fn draw_detail(f: &mut Frame, app: &App, body: Rect) {
+    let Some((rect, rows, top)) = app.reactions_popup() else { return };
+    let t = &app.theme;
+    t.dim_area(f.buffer_mut(), body);
+    let label = |l: Label| app.i18n.label(l).to_string();
+    let shown = usize::from(rect.height - 2);
+    let mut title = label(Label::ReactionsTitle);
+    let mut footer = format!("Esc {}", label(Label::HintClose));
+    if rows.len() > shown {
+        title = format!("{title} {}/{}", top + 1, rows.len());
+        footer = format!("j/k {} \u{b7} {footer}", label(Label::HintMove));
+    }
+    let inner = super::modal(f, app, rect, &title, &footer);
+    for (k, row) in rows.iter().skip(top).take(shown).enumerate() {
+        let line = match row {
+            Row::Status(text) => Line::from(vec![Span::raw(" "), Span::styled(text.clone(), t.muted())]),
+            Row::Reaction(emoji, count) => Line::from(vec![
+                Span::raw(" "),
+                Span::styled(emoji.clone(), t.bold()),
+                Span::raw(" "),
+                Span::styled(count.to_string(), t.faint()),
+            ]),
+            Row::Names(text) => Line::from(vec![Span::raw("   "), Span::styled(text.clone(), t.text())]),
+        };
+        f.render_widget(Paragraph::new(line), Rect { y: inner.y + k as u16, height: 1, ..inner });
+    }
 }

@@ -1,0 +1,307 @@
+//! The reactions popup (`K`, `:reactions`): every reaction of the selected message and who
+//! reacted with it in exact words (the user first, unknown people only counted, never "nobody"),
+//! the author's status first while it holds; a message with neither says so in the status line.
+//! `j`/`k`, the arrows and the wheel scroll it, `Esc`, any other key and a press outside close
+//! it; it stays in the pane's messages (never over the composer), keeps every picture cell
+//! outside it as it was and none inside it, and no hover tip shows while it is up. The help and
+//! the palette list it.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/pictures.rs"]
+mod pictures;
+#[path = "support/scripted.rs"]
+#[expect(dead_code, reason = "the shared harness has more than these tests use")]
+mod scripted;
+
+use pictures::{booted, drawn, open};
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use ratatui::layout::Rect;
+use scripted::Scripted;
+use slakio_core::i18n::{I18n, Lang};
+use slakio_core::model::{Org, Presence, Reaction, Status, User, UserId, WorkspaceId};
+use slakio_core::sanitize::Remote;
+use slakio_tui::action::{Action, PaneAction};
+use slakio_tui::app::PaneKind;
+use slakio_tui::app::help;
+use slakio_tui::app::tips::TIP_DELAY;
+use slakio_tui::images::graphics::is_placeholder;
+
+/// People the cache knows, by id and name.
+const PEOPLE: [(&str, &str); 3] = [("UADA00001", "Ada Lee"), ("UBOK00002", "Bo Kim"), ("UCYP00003", "Cy Park")];
+
+fn person(k: usize) -> UserId {
+    UserId::new(PEOPLE[k].0)
+}
+
+fn user(ws: &WorkspaceId, id: &str, name: &str, status: Option<Status>) -> User {
+    User {
+        id: UserId::new(id),
+        workspace: ws.clone(),
+        name: Remote::new(name.to_lowercase().replace(' ', ".")),
+        display_name: Remote::new(name),
+        org: Org::Own,
+        bot: false,
+        presence: Presence::Unknown,
+        avatar: None,
+        no_photo: false,
+        avatar_guessed: false,
+        status,
+        no_status: false,
+    }
+}
+
+/// The cache knows [`PEOPLE`] in `ws`; the user's id.
+fn know_people(s: &mut Scripted, ws: &WorkspaceId) -> UserId {
+    let users: Vec<User> = PEOPLE.iter().map(|(id, name)| user(ws, id, name, None)).collect();
+    s.d.app.model.add_users(ws, &users);
+    s.d.app.model.me(ws).cloned().expect("signed in")
+}
+
+fn reaction(name: &str, count: u32, mine: bool, users: Vec<UserId>) -> Reaction {
+    Reaction { name: Remote::new(name), count, mine, users }
+}
+
+/// One message "hello" with `make(me)` as its reactions, at `w`×`h` in `lang`, selected; the
+/// cache knows [`PEOPLE`]; its workspace.
+fn one(w: u16, h: u16, lang: Lang, make: impl Fn(&UserId) -> Vec<Reaction>) -> (Scripted, WorkspaceId) {
+    let mut first = booted(w, h, false);
+    let ws = open(&mut first, vec![("hello", Vec::new())]);
+    let me = know_people(&mut first, &ws);
+    let mut s = booted(w, h, false);
+    s.d.app.i18n = I18n::new(lang);
+    assert_eq!(open(&mut s, vec![("hello", make(&me))]), ws, "the same world");
+    know_people(&mut s, &ws);
+    s.keys("G");
+    s.d.screen();
+    (s, ws)
+}
+
+/// The popup drawn in `buf`, its title starting `title`: its box and its rows' text, trimmed.
+fn popup(buf: &Buffer, title: &str) -> Option<(Rect, Vec<String>)> {
+    let area = buf.area;
+    let (x0, y0) = (0..area.height).flat_map(|y| (0..area.width).map(move |x| (x, y))).find(|&(x, y)| {
+        buf[(x, y)].symbol() == "\u{256d}"
+            && pictures::text_at(buf, y, x + 1, area.width).starts_with(&format!(" {title}"))
+    })?;
+    let x1 = (x0 + 1..area.width).find(|&x| buf[(x, y0)].symbol() == "\u{256e}")?;
+    let y1 = (y0 + 1..area.height).find(|&y| buf[(x0, y)].symbol() == "\u{2570}")?;
+    let rows = (y0 + 1..y1).map(|y| pictures::text_at(buf, y, x0 + 1, x1).trim().to_string()).collect();
+    Some((Rect { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, rows))
+}
+
+fn rows(s: &Scripted, title: &str) -> Vec<String> {
+    popup(&s.d.buffer(), title).expect("the popup").1
+}
+
+fn three(me: &UserId) -> Vec<Reaction> {
+    vec![
+        reaction("tada", 6, true, vec![person(0), me.clone(), person(1), person(2)]),
+        reaction("eyes", 3, false, vec![person(0), UserId::new("UNOBODY99")]),
+        reaction("party-blob", 2, false, Vec::new()),
+    ]
+}
+
+#[test]
+fn k_lists_every_reaction_and_who_en() {
+    let (mut s, _) = one(120, 40, Lang::En, three);
+    assert!(popup(&s.d.buffer(), "Reactions").is_none());
+    s.keys("K");
+    assert_eq!(
+        rows(&s, "Reactions"),
+        [
+            "\u{1f389} :tada: 6",
+            "You, Ada Lee, Bo Kim, Cy Park and 2 others",
+            "\u{1f440} :eyes: 3",
+            "Ada Lee and 2 others",
+            ":party-blob: 2",
+            "2 people",
+        ]
+    );
+}
+
+#[test]
+fn k_lists_every_reaction_and_who_ko() {
+    let (mut s, _) = one(120, 40, Lang::Ko, three);
+    s.keys("K");
+    assert_eq!(
+        rows(&s, "\u{bc18}\u{c751}"),
+        [
+            "\u{1f389} :tada: 6",
+            "\u{b098}, Ada Lee, Bo Kim, Cy Park \u{c678} 2\u{ba85}",
+            "\u{1f440} :eyes: 3",
+            "Ada Lee \u{c678} 2\u{ba85}",
+            ":party-blob: 2",
+            "2\u{ba85}",
+        ]
+    );
+}
+
+/// The author of the one message gets status `status`: their name as drawn.
+fn author_status(s: &mut Scripted, ws: &WorkspaceId, status: Status) -> String {
+    let m = s.d.pane(PaneKind::Conversation).expect("a pane").messages()[0].clone();
+    let name = m.author.as_str().to_string();
+    s.d.app.model.add_users(ws, &[user(ws, m.user.as_str(), &name, Some(status))]);
+    name
+}
+
+#[test]
+fn k_shows_the_author_status_first() {
+    let holiday = || Status { emoji: Remote::new("palm_tree"), text: Remote::new("On holiday"), expires: None };
+    let (mut s, ws) = one(120, 40, Lang::En, |_| vec![reaction("eyes", 1, false, vec![person(2)])]);
+    let author = author_status(&mut s, &ws, holiday());
+    s.keys("K");
+    assert_eq!(
+        rows(&s, "Reactions"),
+        [format!("{author} \u{b7} \u{1f334} On holiday"), "\u{1f440} :eyes: 1".to_string(), "Cy Park".to_string()]
+    );
+    // No reactions, a status that holds: the popup opens with the status alone.
+    let (mut s, ws) = one(120, 40, Lang::En, |_| Vec::new());
+    let author = author_status(&mut s, &ws, holiday());
+    s.keys("K");
+    assert_eq!(rows(&s, "Reactions"), [format!("{author} \u{b7} \u{1f334} On holiday")]);
+    // A status that ended is not said: nothing to show.
+    let (mut s, ws) = one(120, 40, Lang::En, |_| Vec::new());
+    author_status(&mut s, &ws, Status { expires: Some(1), ..holiday() });
+    s.keys("K");
+    assert!(popup(&s.d.buffer(), "Reactions").is_none());
+    assert!(s.d.status_line().contains("No reactions on this message"), "{}", s.d.status_line());
+}
+
+#[test]
+fn no_reactions_says_so() {
+    let (mut s, _) = one(120, 40, Lang::En, |_| Vec::new());
+    s.keys("K");
+    assert!(popup(&s.d.buffer(), "Reactions").is_none(), "no empty popup");
+    assert!(s.d.status_line().contains("No reactions on this message"), "{}", s.d.status_line());
+    let (mut s, _) = one(120, 40, Lang::Ko, |_| Vec::new());
+    s.keys("K");
+    let want =
+        "\u{c774} \u{BA54}\u{C2DC}\u{C9C0}\u{C5D0}\u{B294} \u{bc18}\u{c751}\u{c774} \u{c5c6}\u{c2b5}\u{b2c8}\u{b2e4}";
+    assert!(s.d.status_line().contains(want), "{}", s.d.status_line());
+}
+
+/// Twelve reactions, at 80×24: more rows than the popup shows.
+fn many() -> Scripted {
+    let names = ["+1", "eyes", "tada", "rocket", "heart", "fire", "clap", "pray", "wave", "smile", "joy", "100"];
+    let (s, _) = one(80, 24, Lang::En, move |_| names.iter().map(|n| reaction(n, 2, false, Vec::new())).collect());
+    s
+}
+
+#[test]
+fn esc_or_any_key_closes_and_jk_scroll() {
+    let mut s = many();
+    s.keys("K");
+    let (rect, first) = popup(&s.d.buffer(), "Reactions 1/24").expect("scrolled from the top");
+    assert_eq!(first[0], "\u{1f44d} :+1: 2");
+    assert!(first.len() < 24);
+    s.keys("j");
+    assert_eq!(rows(&s, "Reactions 2/24")[0], "2 people");
+    s.keys("down");
+    assert_eq!(rows(&s, "Reactions 3/24")[0], "\u{1f440} :eyes: 2");
+    s.keys("k up");
+    assert!(popup(&s.d.buffer(), "Reactions 1/24").is_some());
+    s.keys("k");
+    assert!(popup(&s.d.buffer(), "Reactions 1/24").is_some(), "no further than the top");
+    for _ in 0..40 {
+        s.keys("j");
+    }
+    let shown = first.len();
+    let last = rows(&s, &format!("Reactions {}/24", 24 - shown + 1));
+    assert_eq!(last.last().map(String::as_str), Some("2 people"), "no further than the end");
+    // The wheel scrolls; a press inside keeps it, outside closes it.
+    s.d.mouse(MouseEventKind::ScrollUp, rect.x + 2, rect.y + 2);
+    assert!(popup(&s.d.buffer(), &format!("Reactions {}/24", 24 - shown)).is_some());
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), rect.x + 2, rect.y + 2);
+    assert!(popup(&s.d.buffer(), "Reactions").is_some());
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), rect.right() + 1, rect.y);
+    assert!(popup(&s.d.buffer(), "Reactions").is_none());
+    // Esc closes it.
+    s.keys("K");
+    assert!(popup(&s.d.buffer(), "Reactions").is_some());
+    s.keys("esc");
+    assert!(popup(&s.d.buffer(), "Reactions").is_none());
+    assert!(s.d.pane(PaneKind::Conversation).expect("a pane").selected().is_some(), "Esc only closed it");
+    // Any other key closes it and does nothing else.
+    s.keys("K i");
+    assert!(popup(&s.d.buffer(), "Reactions").is_none());
+    assert_eq!(s.d.app.mode(), slakio_tui::app::Mode::Normal, "not writing");
+}
+
+#[test]
+fn help_and_palette_list_it() {
+    let (mut s, _) = one(120, 40, Lang::En, three);
+    s.keys("?");
+    let listed = s.d.app.help_rows().into_iter().any(
+        |r| matches!(r, help::Row::Entry { action: Action::Pane(PaneAction::Reactions), ref keys, .. } if keys == "K"),
+    );
+    assert!(listed, "the help lists K");
+    s.keys("esc");
+    s.keys(":");
+    s.d.type_text("reactions");
+    let rows = s.d.app.palette_rows();
+    assert_eq!((rows[0].name.as_str(), rows[0].keys.as_str()), (":reactions", "K"), "{rows:?}");
+    assert_eq!(rows[0].label, "Show who reacted to a message");
+    s.keys("enter");
+    assert_eq!(popup(&s.d.buffer(), "Reactions").expect("opened").1[0], "\u{1f389} :tada: 6");
+}
+
+#[test]
+fn never_covers_the_input_line() {
+    for (w, h) in [(120, 40), (80, 24)] {
+        let mut s = many();
+        s.d.app.resize(w, h);
+        s.keys("K");
+        let parts = s.d.app.frame().panes[0].parts;
+        let (rect, _) = popup(&s.d.buffer(), "Reactions").expect("the popup");
+        assert!(rect.x >= parts.messages.x && rect.right() <= parts.messages.right(), "{rect:?} {parts:?}");
+        assert!(rect.y >= parts.messages.y && rect.bottom() <= parts.messages.bottom(), "{rect:?} {parts:?}");
+        assert!(!rect.intersects(parts.input), "{rect:?} {:?}", parts.input);
+        assert!(parts.divider.is_none_or(|d| d >= rect.bottom()), "{rect:?}");
+    }
+}
+
+#[test]
+fn no_hover_tip_while_it_is_up() {
+    let (mut s, _) = one(120, 40, Lang::En, three);
+    let spot = s.d.pane(PaneKind::Conversation).expect("a pane").tip_spots()[0].clone();
+    s.keys("K");
+    let base = s.d.app.deadline();
+    s.d.mouse(MouseEventKind::Moved, spot.x0, spot.y);
+    assert_eq!(s.d.app.deadline(), base, "no rest");
+    s.d.now += TIP_DELAY;
+    assert!(!s.d.app.on_tick(s.d.now));
+    assert!(!s.d.screen().contains("reacted with"), "no tip");
+    assert!(popup(&s.d.buffer(), "Reactions").is_some());
+}
+
+#[test]
+fn the_popup_keeps_every_picture_cell_outside_it_and_none_inside() {
+    let mut s = booted(120, 40, true);
+    let messages: Vec<_> =
+        (0..30).map(|_| ("the release went out fine :party-blob: yes", pictures::reactions(&["tada"]))).collect();
+    open(&mut s, messages);
+    drawn(&mut s);
+    s.keys("G");
+    drawn(&mut s);
+    let before = s.d.buffer();
+    let pictured: Vec<(u16, u16)> =
+        pictures::cells(&before).into_iter().flat_map(|(y, xs)| xs.into_iter().map(move |x| (x, y))).collect();
+    s.keys("K");
+    let after = s.d.buffer();
+    let (rect, rows) = popup(&after, "Reactions").expect("the popup");
+    assert_eq!(rows, ["\u{1f389} :tada: 2", "2 people"]);
+    let (mut inside, mut outside) = (0, 0);
+    for &(x, y) in &pictured {
+        if rect.contains((x, y).into()) {
+            inside += 1;
+            assert!(!is_placeholder(after[(x, y)].symbol()), "({x}, {y})");
+            assert_ne!(after[(x, y)].fg, before[(x, y)].fg, "({x}, {y}) keeps no picture's colour");
+        } else {
+            outside += 1;
+            assert_eq!(after[(x, y)], before[(x, y)], "({x}, {y}) outside the popup stays");
+        }
+    }
+    assert!(inside > 0 && outside > 0, "{rect:?} {pictured:?}");
+}

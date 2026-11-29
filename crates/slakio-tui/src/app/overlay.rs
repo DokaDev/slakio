@@ -5,7 +5,7 @@
 //! From the top: a question ([`super::dialog`]), the settings screen ([`super::settings`]; while
 //! it is open nothing under it opens), the list of links to pick ([`super::links`],
 //! which takes its keys before any context), the list of files to pick ([`super::files`], the
-//! same), the keyboard help, the command palette, the
+//! same), the reactions of a message ([`super::tips::detail`], the same), the keyboard help, the command palette, the
 //! search popup ([`super::search`]), the workspace switcher ([`super::nav`]), the which-key popup. The palette and the which-key popup are drawn only on top; the help stays
 //! visible under a question.
 
@@ -20,6 +20,7 @@ pub enum Layer {
     Settings,
     Links,
     Files,
+    Reactions,
     Help,
     Palette,
     Search,
@@ -36,6 +37,7 @@ impl App {
             (Layer::Settings, self.prefs.screen.is_some()),
             (Layer::Links, self.picker.as_ref().is_some_and(|p| p.list.is_some())),
             (Layer::Files, self.file_picker.is_some()),
+            (Layer::Reactions, self.tips.detail.is_some()),
             (Layer::Help, self.help.is_some()),
             (Layer::Palette, self.cmdline.is_open()),
             (Layer::Search, self.search.open),
@@ -54,7 +56,7 @@ impl App {
             Layer::Search => Some(Overlay::Search),
             Layer::Switcher => Some(Overlay::Switcher),
             Layer::Settings => Some(Overlay::Settings),
-            Layer::Links | Layer::Files | Layer::WhichKey => None,
+            Layer::Links | Layer::Files | Layer::Reactions | Layer::WhichKey => None,
         }
     }
 }

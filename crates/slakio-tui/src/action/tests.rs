@@ -88,6 +88,7 @@ fn every_action_is_registered() {
             OpenLink,
             Files,
             FilesCancel,
+            Reactions,
             SplitRight,
             SplitBelow,
             OpenBeside,

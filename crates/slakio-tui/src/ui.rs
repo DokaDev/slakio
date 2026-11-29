@@ -124,6 +124,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 app.theme.dim_area(f.buffer_mut(), body);
                 files::draw(f, app);
             }
+            Layer::Reactions => tips::draw_detail(f, app, body),
             Layer::WhichKey | Layer::Palette | Layer::Search | Layer::Switcher => {}
         }
     }

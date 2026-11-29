@@ -179,6 +179,8 @@ pub enum PaneAction {
     Files,
     /// Stop the downloads on their way (`:download cancel`).
     FilesCancel,
+    /// The selected message's reactions and who reacted, and its author's status, in a popup.
+    Reactions,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).
@@ -457,6 +459,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::OpenLink, "pane.open_link", Label::ActionPaneOpenLink, &["open"]),
     pane(PaneAction::Files, "pane.files", Label::ActionPaneFiles, &["download"]),
     pane(PaneAction::FilesCancel, "pane.files_cancel", Label::ActionPaneFilesCancel, &[]),
+    pane(PaneAction::Reactions, "pane.reactions", Label::ActionPaneReactions, &["reactions"]),
     pane(PaneAction::Escape, "pane.escape", Label::ActionPaneEscape, &[]),
     pane(PaneAction::Left, "pane.left", Label::ActionPaneLeft, &[]),
     pane(PaneAction::Right, "pane.right", Label::ActionPaneRight, &[]),

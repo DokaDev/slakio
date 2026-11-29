@@ -16,6 +16,7 @@ use slakio_core::model::{Ts, UserId, WorkspaceId};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+pub mod detail;
 pub mod words;
 
 /// How long the pointer rests on something before its tip shows (longer than a double click's
@@ -58,12 +59,14 @@ impl Under {
 }
 
 /// The rest: what the pointer rests on and when its tip shows, and whether it does yet; and the
-/// statuses of the list as last drawn (by drawing).
+/// statuses of the list as last drawn (by drawing); and the reactions popup ([`detail`]), while
+/// it is up.
 #[derive(Debug, Default)]
 pub(crate) struct Tips {
     rest: Option<(TipKey, Instant)>,
     shown: bool,
     pub(crate) list: RefCell<Vec<StatusSpot>>,
+    pub(crate) detail: Option<detail::Detail>,
 }
 
 impl Tips {

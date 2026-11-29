@@ -49,6 +49,9 @@ impl App {
             Some(Overlay::Switcher) => return self.switcher_mouse(m),
             _ => {}
         }
+        if let Some(redraw) = self.detail_mouse(m.kind, Position { x: m.column, y: m.row }) {
+            return redraw;
+        }
         if let Some(redraw) = self.file_mouse(m.kind, Position { x: m.column, y: m.row }, now) {
             return redraw;
         }
