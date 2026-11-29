@@ -11,10 +11,13 @@
 //! failure (a refused sign-in, a missing scope) leaves the shortcodes as text for the run.
 //! Nothing of it is ever said in the status line: until a list comes, `:name:` stays text.
 //! Once it came, what Slack's live updates say changed ([`Customs::changed`]) patches it in
-//! place, asking nothing; and a frame that shows a name it lacks (one added while Slack's live
+//! place, asking nothing (one that comes while the list is on its way is kept and patched over
+//! its answer too; one that could not be read marks the list stale, read again only as the
+//! budget below allows, never sooner); and a frame that shows a name it lacks (one added while Slack's live
 //! updates were away) reads it again, in the same background request, at most once every
 //! [`REREAD_AFTER`] since it was last asked for (never for a list cut at its cap, which lacks
-//! names by design).
+//! names by design, unless it is stale). Live updates never cancel a read, nor reset the budget
+//! or a failed list's wait: only a new sign-in does ([`Customs::forget`]).
 
 use crate::app::requests::Requests;
 use slakio_core::backend::{Command, FailKind, Generation};
@@ -38,6 +41,9 @@ pub const BACKOFF_MAX: Duration = Duration::from_secs(15 * 60);
 /// The least time between two reads of a workspace's list for a name it lacks.
 pub const REREAD_AFTER: Duration = Duration::from_secs(15 * 60);
 
+/// The most live changes kept for a list on its way: past it, the list is stale.
+pub const PENDING_MAX: usize = 64;
+
 /// The workspaces' own emoji.
 #[derive(Debug, Default)]
 pub struct Customs {
@@ -52,6 +58,12 @@ pub struct Customs {
     tries: HashMap<WorkspaceId, u32>,
     /// When each workspace's list was last asked for ([`REREAD_AFTER`]).
     read_at: HashMap<WorkspaceId, Instant>,
+    /// The live changes that came while each workspace's list was on its way, patched over its
+    /// answer (at most [`PENDING_MAX`], the last [`Change::Unread`] once more came).
+    pending: HashMap<WorkspaceId, Vec<Change>>,
+    /// The workspaces whose list a change that could not be read made stale: read again once
+    /// [`REREAD_AFTER`] allows, when a frame next shows any of its shortcodes.
+    stale: HashSet<WorkspaceId>,
     /// The workspaces a frame showed a shortcode of that no list says yet, or that the list
     /// lacks (`false`: only laid out, not shown).
     seen: RefCell<Vec<(WorkspaceId, bool)>>,
@@ -67,12 +79,13 @@ impl Customs {
         match self.sets.get(ws) {
             Some(set) => {
                 let got = set.get(name);
+                let stale = self.stale.contains(ws);
                 let lettered = || name.chars().any(char::is_alphabetic);
-                if got.is_none() && lettered() {
-                    if !self.truncated.contains(ws) {
+                if (got.is_none() || stale) && lettered() {
+                    if stale || !self.truncated.contains(ws) {
                         self.seen.borrow_mut().push((ws.clone(), true));
                     }
-                    if self.diag.first(Kind::EmojiList, Stage::Missing, ws.as_str()) {
+                    if got.is_none() && self.diag.first(Kind::EmojiList, Stage::Missing, ws.as_str()) {
                         self.note(ws, Stage::Missing, "ui", &[]);
                     }
                 }
@@ -168,18 +181,28 @@ impl Customs {
             self.note(&ws, Stage::Applied, "ok", &[("names", &emoji.len().to_string()), ("pictures", &pictures)]);
         }
         self.tries.remove(&ws);
+        self.stale.remove(&ws);
+        let mut emoji: HashMap<String, Custom> = emoji.into_iter().collect();
+        for change in self.pending.remove(&ws).unwrap_or_default() {
+            if !apply(&mut emoji, &change) {
+                self.stale.insert(ws.clone());
+            }
+        }
         if truncated {
             self.truncated.insert(ws.clone());
         } else {
             self.truncated.remove(&ws);
         }
-        self.sets.insert(ws, emoji.into_iter().collect());
+        self.sets.insert(ws, emoji);
         true
     }
 
     /// List request `id` failed (`kind`) at `now`: `true` when it was one of these.
     pub fn failed(&mut self, id: Generation, kind: &FailKind, now: Instant) -> bool {
         let Some(ws) = self.asked.remove(&id) else { return false };
+        // What came meanwhile is patched into the list kept (if any) already; an unread one
+        // marked it stale.
+        self.pending.remove(&ws);
         let tries = self.tries.entry(ws.clone()).or_insert(0);
         // A busy or offline backend never asked Slack: no try of the list.
         if !matches!(kind, FailKind::Busy | FailKind::Offline) {
@@ -220,22 +243,29 @@ impl Customs {
     }
 
     /// Slack said workspace `ws`'s own emoji changed: its list, when it came, is patched in
-    /// place through the same checks as a list's ([`apply`]), nothing asked. A change that could
-    /// not be read, or one that comes while the list is on its way (its answer may be older than
-    /// the change), forgets the list instead ([`Customs::forget`]): read again when next wanted.
+    /// place through the same checks as a list's ([`apply`]), nothing asked. One that comes while
+    /// the list is on its way (its answer may be older than the change) is kept too and patched
+    /// over that answer (a change applies the same twice); past [`PENDING_MAX`] of them the
+    /// answer is stale. A change that could not be read marks the list stale: kept and drawn,
+    /// and read again once [`REREAD_AFTER`] since it was last asked for allows (at once when
+    /// that passed). Neither cancels a read, nor lifts a failed list's wait, nor asks sooner.
     /// `true` when what is drawn may have changed.
     pub fn changed(&mut self, ws: &WorkspaceId, change: &Change) -> bool {
-        let waiting = self.asked.values().any(|w| w == ws);
-        if *change == Change::Unread || waiting {
-            let had = self.sets.contains_key(ws);
-            if had || waiting {
-                self.note(ws, Stage::Applied, "live-forget", &[]);
+        if self.asked.values().any(|w| w == ws) {
+            let kept = self.pending.entry(ws.clone()).or_default();
+            if kept.len() < PENDING_MAX {
+                kept.push(change.clone());
+            } else if let Some(last) = kept.last_mut() {
+                *last = Change::Unread;
             }
-            self.forget(ws);
-            return had;
+            self.note(ws, Stage::Applied, "live-pending", &[]);
         }
         let Some(set) = self.sets.get_mut(ws) else { return false };
-        apply(set, change);
+        if !apply(set, change) {
+            self.stale.insert(ws.clone());
+            self.note(ws, Stage::Applied, "live-stale", &[]);
+            return false;
+        }
         let names = set.len().to_string();
         self.note(ws, Stage::Applied, "live", &[("names", &names)]);
         true
@@ -249,6 +279,8 @@ impl Customs {
         self.failed.remove(ws);
         self.tries.remove(ws);
         self.read_at.remove(ws);
+        self.pending.remove(ws);
+        self.stale.remove(ws);
         self.asked.retain(|_, w| w != ws);
     }
 
