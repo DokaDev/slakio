@@ -2,9 +2,10 @@
 //! reacted with it, by the keyboard, and first its author's status while it holds (the words the
 //! tips say under the mouse). A message with neither is said in the status line instead.
 //!
-//! It sits in the middle of the pane's messages (never over the composer). `j`/`k` (and the
-//! arrows) scroll it, any other key closes it; the wheel scrolls it, a press outside it closes
-//! it. Text only, as the tips.
+//! It sits in the middle of the pane's messages (never over the composer). It scrolls by
+//! reaction, so who reacted always shows under its reaction, and the reactions get its rows
+//! before the status does. `j`/`k` (and the arrows) scroll it, any other key closes it; the wheel
+//! scrolls it, a press outside it closes it. Text only, as the tips.
 
 use super::super::App;
 use super::super::overlay::Layer;
@@ -24,7 +25,7 @@ const WIDTH_MAX: u16 = 56;
 /// The most lines one text of it takes (the last one cut with `…`).
 const LINES_MAX: usize = 3;
 
-/// The message whose reactions show, and the first row shown.
+/// The message whose reactions show, and the first reaction shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Detail {
     pub pane: PaneId,
@@ -35,7 +36,7 @@ pub struct Detail {
 /// A row of the popup, in words (sanitised).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// A line of the author's status: who, then the status and until when.
+    /// The author's status, on one line: who, then the status and until when.
     Status(String),
     /// A reaction: its emoji (a standard one's glyph and `:name:`, else `:name:`) and how many
     /// reacted with it.
@@ -44,14 +45,91 @@ pub enum Row {
     Names(String),
 }
 
+/// A reaction of the popup: its emoji, how many reacted, and the lines of who did.
+struct Group {
+    emoji: String,
+    count: u64,
+    names: Vec<String>,
+}
+
+impl Group {
+    fn height(&self) -> usize {
+        1 + self.names.len()
+    }
+}
+
+/// The popup as it shows: where it is, its rows in view, and which reactions they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub rect: Rect,
+    pub rows: Vec<Row>,
+    /// The first and the last reaction in view (from 1), and how many there are.
+    pub first: usize,
+    pub last: usize,
+    pub total: usize,
+    /// It scrolls: not every reaction shows at once.
+    pub scrolls: bool,
+    /// The first reaction in view (from 0), and the furthest it scrolls to.
+    top: usize,
+    max: usize,
+}
+
 /// `text` wrapped at `w`, [`LINES_MAX`] lines at most, the last one cut with `…`.
 fn lines(text: &str, w: usize) -> Vec<String> {
     let (mut out, more) = wrap(text, w, LINES_MAX);
     if more && let Some(last) = out.last_mut() {
-        let cut = format!("{last}…");
-        *last = if width(&cut) <= w { cut } else { clip(&cut, w) };
+        *last = ellipsis(last, w);
     }
     out
+}
+
+/// `line` cut with `…` to `w` cells.
+fn ellipsis(line: &str, w: usize) -> String {
+    let cut = format!("{line}\u{2026}");
+    if width(&cut) <= w { cut } else { clip(&cut, w) }
+}
+
+/// The rows `room` rows show from reaction `top` on, names `w` cells wide, and the reaction
+/// after the last one in view. Reactions get the rows first: each one whole, with who reacted
+/// under it (never who without the reaction), the first one in view cut to fit if it must be.
+/// The author's `status` comes first, at the top only, in a row left over.
+fn layout(status: Option<&String>, groups: &[Group], top: usize, room: usize, w: usize) -> (Vec<Row>, usize) {
+    let mut rows = Vec::new();
+    let mut end = top;
+    for g in groups.iter().skip(top) {
+        let left = room - rows.len();
+        if g.height() > left && end > top {
+            break;
+        }
+        rows.push(Row::Reaction(g.emoji.clone(), g.count));
+        let fit = g.names.len().min(left.saturating_sub(1));
+        rows.extend(g.names[..fit].iter().cloned().map(Row::Names));
+        if fit < g.names.len()
+            && let Some(Row::Names(last)) = rows.last_mut()
+        {
+            *last = ellipsis(last, w);
+        }
+        end += 1;
+    }
+    if top == 0
+        && rows.len() < room
+        && let Some(s) = status
+    {
+        rows.insert(0, Row::Status(s.clone()));
+    }
+    (rows, end)
+}
+
+/// The furthest reaction `groups` scroll to in `room` rows: the first from which every one
+/// left shows whole (the last one, when even that one alone does not).
+fn furthest(groups: &[Group], room: usize) -> usize {
+    let mut used = 0;
+    let mut top = groups.len();
+    while top > 0 && used + groups[top - 1].height() <= room {
+        top -= 1;
+        used += groups[top].height();
+    }
+    top.min(groups.len().saturating_sub(1))
 }
 
 impl App {
@@ -64,8 +142,8 @@ impl App {
             let (a, _) = p.range(tl)?;
             Some((id, tl.items[a].ts))
         });
-        let rows = selected.and_then(|(pane, ts)| self.reaction_rows(pane, ts, usize::from(WIDTH_MAX)));
-        match selected.filter(|_| rows.is_some_and(|r| !r.is_empty())) {
+        let parts = selected.and_then(|(pane, ts)| self.reaction_parts(pane, ts, usize::from(WIDTH_MAX)));
+        match selected.filter(|_| parts.is_some_and(|(status, groups)| status.is_some() || !groups.is_empty())) {
             Some((pane, ts)) => {
                 self.tips.detail = Some(Detail { pane, ts, top: 0 });
                 self.tips.hush();
@@ -74,47 +152,53 @@ impl App {
         }
     }
 
-    /// The rows of the popup over message `ts` of `pane`, its text `w` cells wide.
-    fn reaction_rows(&self, pane: PaneId, ts: Ts, w: usize) -> Option<Vec<Row>> {
+    /// What the popup over message `ts` of `pane` says, its text `w` cells wide: the author's
+    /// status on one line (cut with `…`), and each reaction with who reacted.
+    fn reaction_parts(&self, pane: PaneId, ts: Ts, w: usize) -> Option<(Option<String>, Vec<Group>)> {
         let p = self.work.pane(pane)?;
         let ws = p.target.workspace();
         let m = self.work.timeline(p).items.iter().find(|m| m.ts == ts)?;
-        let mut rows = Vec::new();
         let status = self.model.user(ws, &m.user).and_then(|u| u.status.as_ref());
         let now = self.now_ts().0 / 1_000_000;
-        if let Some(line) = status.and_then(|s| words::status_line(&self.i18n, &self.zone, s, now)) {
+        let status = status.and_then(|s| words::status_line(&self.i18n, &self.zone, s, now)).map(|line| {
             let you = self.i18n.label(Label::TipYouName);
             let author: &str = if m.own { you.as_ref() } else { m.author.as_str() };
-            rows.extend(lines(&format!("{author} \u{b7} {line}"), w).into_iter().map(Row::Status));
-        }
-        for r in &m.reactions {
-            let name = r.name.as_str();
-            let emoji = match crate::emoji::get(name) {
-                Some(glyph) => format!("{glyph} :{name}:"),
-                None => format!(":{name}:"),
-            };
-            let who = words::reactors(&self.model, ws, r, usize::MAX);
-            rows.push(Row::Reaction(emoji, who.total));
-            let names = words::names_line(&self.i18n, &who);
-            rows.extend(lines(&names, w.saturating_sub(2)).into_iter().map(Row::Names));
-        }
-        Some(rows)
+            clip(&format!("{author} \u{b7} {line}"), w)
+        });
+        let groups = (m.reactions.iter())
+            .map(|r| {
+                let name = r.name.as_str();
+                let emoji = match crate::emoji::get(name) {
+                    Some(glyph) => format!("{glyph} :{name}:"),
+                    None => format!(":{name}:"),
+                };
+                let who = words::reactors(&self.model, ws, r, usize::MAX);
+                let names = lines(&words::names_line(&self.i18n, &who), w.saturating_sub(2));
+                Group { emoji, count: who.total, names }
+            })
+            .collect();
+        Some((status, groups))
     }
 
-    /// The popup while it shows: where it is, its rows, and the first row shown.
-    pub(crate) fn reactions_popup(&self) -> Option<(Rect, Vec<Row>, usize)> {
+    /// The popup while it shows.
+    pub(crate) fn reactions_popup(&self) -> Option<View> {
         let d = self.tips.detail.filter(|_| !crate::screen::too_small(self.size))?;
         let bounds = self.frame().pane(d.pane)?.parts.messages;
         let w = bounds.width.min(WIDTH_MAX);
         if w < 10 || bounds.height < 3 {
             return None;
         }
-        let rows = self.reaction_rows(d.pane, d.ts, usize::from(w - 4))?;
-        let h = (rows.len() as u16).saturating_add(2).min(bounds.height);
+        let (status, groups) = self.reaction_parts(d.pane, d.ts, usize::from(w - 4))?;
+        let need = usize::from(status.is_some()) + groups.iter().map(Group::height).sum::<usize>();
+        let h = u16::try_from(need).unwrap_or(u16::MAX).saturating_add(2).min(bounds.height);
         let rect =
             Rect { x: bounds.x + (bounds.width - w) / 2, y: bounds.y + (bounds.height - h) / 2, width: w, height: h };
-        let top = d.top.min(rows.len().saturating_sub(usize::from(h - 2)));
-        Some((rect, rows, top))
+        let room = usize::from(h - 2);
+        let max = furthest(&groups, room);
+        let top = d.top.min(max);
+        let (rows, end) = layout(status.as_ref(), &groups, top, room, usize::from(w - 6));
+        let scrolls = max > 0;
+        Some(View { rect, rows, first: top + 1, last: end, total: groups.len(), scrolls, top, max })
     }
 
     /// The popup goes once it can no longer be drawn (its message left the timeline, its pane
@@ -131,12 +215,11 @@ impl App {
         self.layers(None).first() == Some(&Layer::Reactions)
     }
 
-    /// Scroll the popup `by` rows (down when positive), as far as its rows go.
+    /// Scroll the popup `by` reactions (down when positive), as far as they go.
     fn scroll_reactions(&mut self, by: isize) {
-        let top = self.reactions_popup().map(|(_, _, top)| top);
-        let max = self.reactions_popup().map(|(r, rows, _)| rows.len().saturating_sub(usize::from(r.height - 2)));
-        if let (Some(d), Some(top), Some(max)) = (self.tips.detail.as_mut(), top, max) {
-            d.top = top.saturating_add_signed(by).min(max);
+        let view = self.reactions_popup();
+        if let (Some(d), Some(v)) = (self.tips.detail.as_mut(), view) {
+            d.top = v.top.saturating_add_signed(by).min(v.max);
         }
     }
 
@@ -157,7 +240,7 @@ impl App {
         if !self.reactions_on_top() {
             return None;
         }
-        let rect = self.reactions_popup().map(|(r, _, _)| r);
+        let rect = self.reactions_popup().map(|v| v.rect);
         match kind {
             MouseEventKind::ScrollDown => self.scroll_reactions(1),
             MouseEventKind::ScrollUp => self.scroll_reactions(-1),

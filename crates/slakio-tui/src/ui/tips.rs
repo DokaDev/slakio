@@ -128,19 +128,25 @@ fn draw_box(f: &mut Frame, app: &App, bounds: Rect, (x0, y0, below): (u16, u16, 
 
 /// Draw the reactions popup over `body` dimmed, while it shows.
 pub(super) fn draw_detail(f: &mut Frame, app: &App, body: Rect) {
-    let Some((rect, rows, top)) = app.reactions_popup() else { return };
+    let Some(view) = app.reactions_popup() else { return };
+    let (rect, rows) = (view.rect, view.rows);
     let t = &app.theme;
     t.dim_area(f.buffer_mut(), body);
     let label = |l: Label| app.i18n.label(l).to_string();
-    let shown = usize::from(rect.height - 2);
     let mut title = label(Label::ReactionsTitle);
     let mut footer = format!("Esc {}", label(Label::HintClose));
-    if rows.len() > shown {
-        title = format!("{title} {}/{}", top + 1, rows.len());
+    if view.scrolls {
+        // Which reactions show, and of how many: the counter alone where the title does not fit.
+        let (first, last, total) = (view.first, view.last, view.total);
+        let at = if first == last { format!("{first}/{total}") } else { format!("{first}\u{2013}{last}/{total}") };
+        title = format!("{title} {at}");
+        if width(&title) + 2 > usize::from(rect.width).saturating_sub(4) {
+            title = at;
+        }
         footer = format!("j/k {} \u{b7} {footer}", label(Label::HintMove));
     }
     let inner = super::modal(f, app, rect, &title, &footer);
-    for (k, row) in rows.iter().skip(top).take(shown).enumerate() {
+    for (k, row) in rows.iter().enumerate() {
         let line = match row {
             Row::Status(text) => Line::from(vec![Span::raw(" "), Span::styled(text.clone(), t.muted())]),
             // A long name is cut with `…`, so how many reacted always shows.
