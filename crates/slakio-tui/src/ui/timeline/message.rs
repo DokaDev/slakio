@@ -52,8 +52,10 @@ pub const APP_MARK: &str = "\u{229E}";
 pub const EXT_MARK: &str = "\u{21C4}";
 /// The time column (`10:02` and a space before it, compact).
 const TIME_WIDTH: usize = 6;
-/// Rows of text a message shows at most; the rest is marked, not drawn.
-pub const MAX_TEXT_ROWS: usize = 40;
+/// Rows of text a message shows at most (wrapped rows: a narrow pane folds sooner); the rest
+/// waits behind a "Show more" row, as in GUI Slack. A message shown whole, or a thread's own
+/// message in its pane, goes up to what the sanitiser keeps of a text.
+pub const MAX_TEXT_ROWS: usize = 200;
 /// A pane whose inside is narrower than this stacks each message (compact) and shrinks the
 /// picture to the chip (comfortable).
 pub const STACKED_BELOW: usize = 56;
@@ -63,12 +65,14 @@ pub const NO_PICTURE_BELOW: usize = 30;
 /// minutes): the picture and the name show once.
 pub const GROUP_SECS: u64 = 5 * 60;
 
-/// What a row is: drawn and selected with its message, a link, a date or divider rule, or the
-/// blank between blocks (never selected, never clicked).
+/// What a row is: drawn and selected with its message, a link, the "Show more" (or "Show less")
+/// row of a long message, a date or divider rule, or the blank between blocks (never selected,
+/// never clicked).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Content,
     Link,
+    More,
     Rule,
     Gap,
 }
@@ -195,10 +199,11 @@ fn slot_for(app: &App, w: usize) -> Option<Slot> {
 /// The text of `m` wrapped at `text_w`, emoji drawn, the edited marker on its last line when it
 /// fits (else on a row of its own), with where its links are on each row; whether text was left
 /// out.
-fn text_lines(app: &App, pane: &Pane, m: &Shown, text_w: usize) -> (body::Rows, bool) {
+fn text_lines(app: &App, pane: &Pane, tl: &Timeline, i: usize, text_w: usize) -> (body::Rows, bool) {
     let t = &app.theme;
+    let m = &tl.items[i];
     let hints = app.link_hints(pane, m);
-    let ((mut out, mut spots), more) = body::rows(app, pane.target.workspace(), m, text_w, MAX_TEXT_ROWS, &hints);
+    let ((mut out, mut spots), more) = body::rows(app, pane.target.workspace(), m, text_w, cap(pane, tl, i), &hints);
     if m.edited {
         let edited = app.i18n.label(Label::MessageEdited).to_string();
         let last_w: usize = out.last().map_or(0, |l| l.iter().map(Span::width).sum());
@@ -212,6 +217,14 @@ fn text_lines(app: &App, pane: &Pane, m: &Shown, text_w: usize) -> (body::Rows, 
         }
     }
     ((out, spots), more)
+}
+
+/// The rows of text message `i` of `pane` shows at most: all of a message shown whole and of a
+/// thread's own message in its pane (one row a character: the sanitiser's bound), else
+/// [`MAX_TEXT_ROWS`].
+fn cap(pane: &Pane, tl: &Timeline, i: usize) -> usize {
+    let whole = pane.root(tl) == Some(i) || pane.expanded.contains(&tl.items[i].ts);
+    if whole { slakio_core::sanitize::BLOCK_MAX_CHARS + 1 } else { MAX_TEXT_ROWS }
 }
 
 /// `spots` moved `by` cells right (the text starts there on its row).
@@ -228,7 +241,7 @@ fn comfortable(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize, select
     let indent = slot.map_or(0, |s| s.cols + 2);
     let text_w = w.saturating_sub(indent).max(4);
     let group = grouped(pane, tl, i, &app.zone);
-    let ((lines, spots), _) = text_lines(app, pane, m, text_w);
+    let ((lines, spots), _) = text_lines(app, pane, tl, i, text_w);
     let mut out: Vec<Laid> = Vec::new();
     if group {
         for (k, (mut spans, on)) in lines.into_iter().zip(spots).enumerate() {
@@ -334,7 +347,7 @@ fn compact(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Lai
         ]);
         out.push((Line::from(spans), Kind::Content, Vec::new()));
     }
-    let ((lines, spots), _) = text_lines(app, pane, m, text_w);
+    let ((lines, spots), _) = text_lines(app, pane, tl, i, text_w);
     for (k, (line, on)) in lines.into_iter().zip(spots).enumerate() {
         let mut spans: Vec<Span<'static>> = Vec::new();
         if k == 0 && !stacked && !group {
@@ -430,7 +443,8 @@ pub(super) fn indent(app: &App, w: usize) -> usize {
     }
 }
 
-/// The rows under a message's text: the cut marker, the "N replies" link, the reactions as
+/// The rows under a message's text: "Show more" under a long one cut (or "Show less" under it
+/// shown whole; neither under a thread's own message in its pane), the "N replies" link, the reactions as
 /// chips, and below a thread's own message the divider (or that no reply came yet).
 fn footer(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid> {
     let t = &app.theme;
@@ -439,13 +453,11 @@ fn footer(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid
     let indent = " ".repeat(indent_w);
     let mut out = Vec::new();
     let text_w = w.saturating_sub(indent_w).max(4);
-    if body::rows(app, pane.target.workspace(), m, text_w, MAX_TEXT_ROWS, &app.link_hints(pane, m)).1 {
-        let label = app.i18n.label(Label::MessageMore).to_string();
-        out.push((
-            Line::from(vec![Span::raw(indent.clone()), Span::styled(label, t.muted())]),
-            Kind::Content,
-            Vec::new(),
-        ));
+    let long = || body::rows(app, pane.target.workspace(), m, text_w, MAX_TEXT_ROWS, &app.link_hints(pane, m)).1;
+    if pane.root(tl) != Some(i) && long() {
+        let label = if pane.expanded.contains(&m.ts) { Label::MessageLess } else { Label::MessageMore };
+        let label = app.i18n.label(label).to_string();
+        out.push((Line::from(vec![Span::raw(indent.clone()), Span::styled(label, t.link())]), Kind::More, Vec::new()));
     }
     out.extend(super::files::cards(app, pane.target.workspace(), m, indent_w, w));
     if let Some(th) = m.thread.filter(|_| !pane.is_thread()) {

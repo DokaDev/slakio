@@ -190,7 +190,8 @@
 
 # A message in a pane.
 "message.edited" = "(edited)"
-"message.more" = "… the rest of this message is not shown"
+"message.more" = "Show more"
+"message.less" = "Show less"
 "message.replies" = { one = "{count} reply · last {time}", other = "{count} replies · last {time}" }
 
 # A notice of Slack's about a conversation, as one line in its place among the messages
@@ -277,6 +278,7 @@
 "action.pane.first" = "Oldest message loaded; each press loads one more page"
 "action.pane.last" = "Newest message"
 "action.pane.open_thread" = "Open the thread (with none selected: write)"
+"action.pane.more" = "Show all of a long message, or fold it again"
 "action.pane.visual" = "Select a range of messages (VISUAL)"
 "action.pane.copy" = "Copy the selected messages"
 "action.pane.open_link" = "Open a message's link (or :open <url>)"

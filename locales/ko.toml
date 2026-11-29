@@ -161,7 +161,8 @@
 "presence.dnd" = "방해 금지"
 
 "message.edited" = "(수정됨)"
-"message.more" = "… 이 메시지의 나머지는 표시하지 않습니다"
+"message.more" = "더 보기"
+"message.less" = "간략히 보기"
 "message.replies" = "답글 {count}개 · 마지막 {time}"
 
 # A notice of Slack's about a conversation.
@@ -243,6 +244,7 @@
 "action.pane.first" = "불러온 가장 오래된 메시지 (누를 때마다 한 페이지 더)"
 "action.pane.last" = "가장 최근 메시지"
 "action.pane.open_thread" = "스레드 열기 (선택이 없으면 쓰기)"
+"action.pane.more" = "긴 메시지 전부 보기, 다시 누르면 접기"
 "action.pane.visual" = "메시지 범위 고르기 (VISUAL)"
 "action.pane.copy" = "고른 메시지 복사"
 "action.pane.open_link" = "메시지의 링크 열기 (또는 :open <주소>)"
