@@ -951,3 +951,28 @@ fn an_emoji_change_not_read_reads_the_list_again_and_another_host_is_never_asked
     let asked = frame(&mut s);
     assert_eq!(lists(&asked).len(), 1, "read again");
 }
+
+/// A name the list lacks (an emoji added while the live updates were away) reads the list again
+/// once fifteen minutes passed since it was asked, through the same checks (another host's
+/// picture still draws nothing), and not again for fifteen minutes more.
+#[test]
+fn a_name_the_list_lacks_reads_it_again_once_a_quarter_hour_through_the_same_checks() {
+    use slakio_tui::images::custom::REREAD_AFTER;
+    let (mut s, ws) = shown(&[("new :sand-cat: :party-blob: :far-away:", &[])], 120, 40, true);
+    drawn(&mut s);
+    assert!(s.d.screen().contains(":sand-cat:"));
+    s.d.now += REREAD_AFTER - std::time::Duration::from_secs(1);
+    assert!(lists(&frame(&mut s)).is_empty(), "within fifteen minutes of the first: none");
+    s.d.now += std::time::Duration::from_secs(1);
+    let asked = frame(&mut s);
+    assert_eq!(lists(&asked).len(), 1, "read again, once");
+    assert_eq!(lists(&asked)[0].workspace.as_ref(), Some(&ws));
+    assert!(lists(&frame(&mut s)).is_empty(), "on its way: not again");
+    give_list(&mut s, lists(&asked)[0]);
+    let screen = s.d.screen();
+    assert!(screen.contains(":far-away:") && !screen.contains(":party-blob:"), "the same checks:\n{screen}");
+    s.d.now += REREAD_AFTER / 2;
+    assert!(lists(&frame(&mut s)).is_empty(), "a second within fifteen minutes: none");
+    s.d.now += REREAD_AFTER / 2;
+    assert_eq!(lists(&frame(&mut s)).len(), 1, "fifteen minutes on: one more");
+}
