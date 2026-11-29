@@ -12,7 +12,7 @@ use super::super::overlay::Layer;
 use super::words;
 use crate::action::{Action, LinksAction};
 use crate::keymap::{Ctx, KeyChord};
-use crate::text::{clip, width, wrap};
+use crate::text::{clip, width, wrap_kept};
 use ratatui::crossterm::event::MouseEventKind;
 use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
@@ -74,9 +74,10 @@ pub struct View {
     max: usize,
 }
 
-/// `text` wrapped at `w`, [`LINES_MAX`] lines at most, the last one cut with `…`.
-fn lines(text: &str, w: usize) -> Vec<String> {
-    let (mut out, more) = wrap(text, w, LINES_MAX);
+/// `text` wrapped at `w` (never inside one of `keep`), [`LINES_MAX`] lines at most, the last one
+/// cut with `…`.
+fn lines(text: &str, keep: &[String], w: usize) -> Vec<String> {
+    let (mut out, more) = wrap_kept(text, keep, w, LINES_MAX);
     if more && let Some(last) = out.last_mut() {
         *last = ellipsis(last, w);
     }
@@ -173,7 +174,8 @@ impl App {
                     None => format!(":{name}:"),
                 };
                 let who = words::reactors(&self.model, ws, r, usize::MAX);
-                let names = lines(&words::names_line(&self.i18n, &who), w.saturating_sub(2));
+                let keep = words::kept(&self.i18n, &who);
+                let names = lines(&words::names_line(&self.i18n, &who), &keep, w.saturating_sub(2));
                 Group { emoji, count: who.total, names }
             })
             .collect();

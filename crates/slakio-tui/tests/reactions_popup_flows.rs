@@ -503,3 +503,41 @@ fn who_reacted_never_shows_without_its_reaction() {
         }
     }
 }
+
+/// Who reacted breaks between the names and "and 2 others", never inside one, at any width
+/// (a line may still be cut with `…`).
+#[test]
+fn who_reacted_never_breaks_inside_a_name_or_how_many_more() {
+    let six = |me: &UserId| vec![reaction("tada", 6, true, vec![person(0), me.clone(), person(1), person(2)])];
+    let en = ["Ada Lee", "Bo Kim", "Cy Park", "and 2 others"];
+    let ko = ["Ada Lee", "Bo Kim", "Cy Park", "\u{c678} 2\u{ba85}"];
+    for (lang, kept) in [(Lang::En, en), (Lang::Ko, ko)] {
+        let (mut s, _) = one(120, 40, lang, six);
+        let mut broke = 0;
+        for w in 50..=120 {
+            s.d.app.resize(w, 40);
+            s.keys("K");
+            let buf = s.d.buffer();
+            let messages = s.d.app.frame().panes[0].parts.messages;
+            let (x, y) = (messages.y..messages.bottom())
+                .flat_map(|y| (messages.x..messages.right()).map(move |x| (x, y)))
+                .find(|&(x, y)| buf[(x, y)].symbol() == "\u{256d}")
+                .expect("the popup");
+            let title = pictures::text_at(&buf, y, x + 1, messages.right());
+            let (_, rows) = popup(&buf, title.trim_start().split(' ').next().unwrap()).expect("its box");
+            let names: Vec<&String> = rows.iter().skip(1).filter(|r| !r.is_empty()).collect();
+            broke += usize::from(names.len() > 1);
+            if w == 120 {
+                let all = names.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(" ");
+                assert!(kept.iter().all(|k| all.contains(k)), "{lang:?}: every phrase is said: {rows:?}");
+            }
+            for (k, pair) in kept.iter().flat_map(|k| names.windows(2).map(move |p| (k, p))) {
+                let across = format!("{} {}", pair[0].trim_end(), pair[1]);
+                let split = across.contains(k) && !pair[0].contains(k) && !pair[1].contains(k);
+                assert!(!split, "{lang:?} at {w}: {k:?} broken in {rows:?}");
+            }
+            s.keys("esc");
+        }
+        assert!(broke > 0, "{lang:?}: some width wraps who reacted");
+    }
+}
