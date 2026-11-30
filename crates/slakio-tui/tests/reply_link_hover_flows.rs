@@ -1,29 +1,52 @@
-//! A message's "N replies" link reads as one under the pointer: its words underlined, as the
-//! "Show more" row is, whether its message is selected or not. Moving from the message's text
-//! onto its link draws the screen again (it is drawn apart), and off it again.
+//! A message's "N replies" row reads as one to click under the pointer: the whole row takes the
+//! colour a reaction chip takes under it (never an underline), a faint "View thread ›" at its
+//! end where it fits, whether its message is selected or not. Moving from the message's text
+//! onto the row draws the screen again (it is drawn apart), and off it again; a click anywhere
+//! on the row opens the thread.
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "support/looks.rs"]
+mod looks;
 
 use demo::Demo;
-use ratatui::crossterm::event::MouseEventKind;
+use looks::{contrast, truecolor_themes};
+use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use ratatui::layout::Rect;
 use ratatui::style::Modifier;
+use slakio_core::i18n::Lang;
 use slakio_tui::app::PaneKind;
+use slakio_tui::theme::{Kind, Theme};
 
-/// The demo at 120 × 40 with `long-threads` open at its oldest messages (its threads).
-fn open() -> Demo {
-    let mut d = Demo::new(120, 40);
+/// The least contrast of the row under the pointer from the plain and the selection background.
+const APART: f64 = 1.5;
+
+/// The demo at `w` × 40 in `lang` with `long-threads` open at its oldest messages (its
+/// threads), drawn in `theme` (the demo's own where `None`).
+fn open_in(w: u16, lang: Lang, theme: Option<Theme>) -> Demo {
+    let mut d = Demo::with(w, 40, lang, slakio_tui::app::Settings::default());
+    if let Some(theme) = theme {
+        d.app.theme = theme;
+    }
     d.open("long-threads");
     d.keys("g g");
     d.screen();
     d
 }
 
-/// The first "N replies" link on screen: where its text starts, the column past its end, and
-/// the message it is of.
+fn open() -> Demo {
+    open_in(120, Lang::En, None)
+}
+
+/// The first "N replies" row on screen: where its text starts, the column past its end, the
+/// row and the message it is of.
 fn link(d: &Demo) -> (u16, u16, u16, usize) {
     let screen = d.screen();
-    let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(" replies · last ")).expect(&screen);
+    let mut lines = screen.lines().enumerate();
+    let english = lines.clone().find(|(_, l)| l.contains(" replies · last "));
+    // Another language: the first row with the link's mark.
+    let (y, line) = english.or_else(|| lines.find(|(_, l)| l.contains('⤷'))).expect(&screen);
     let chars: Vec<char> = line.chars().collect();
     let first = chars.iter().position(|&c| c == '⤷').expect("its mark");
     // The link's words end where the blanks to the pane's border start.
@@ -43,35 +66,161 @@ fn body(d: &Demo, m: usize, y: u16) -> u16 {
 
 fn underlined(d: &Demo, (a, b, y): (u16, u16, u16)) -> bool {
     let buf = d.buffer();
-    (a..b).all(|x| buf[(x, y)].modifier.contains(Modifier::UNDERLINED))
+    (a..b).any(|x| buf[(x, y)].modifier.contains(Modifier::UNDERLINED))
+}
+
+/// The messages area of the conversation panel: within its borders.
+fn inner(d: &Demo) -> Rect {
+    let a = d.pane_area(PaneKind::Conversation).unwrap();
+    Rect { x: a.x + 1, width: a.width - 2, ..a }
+}
+
+/// The text of row `y` of the conversation panel, within its borders.
+fn row_text(d: &Demo, y: u16) -> String {
+    let screen = d.screen();
+    let line = screen.lines().nth(usize::from(y)).expect("the row");
+    line.trim_end().trim_end_matches('│').trim_end().to_string()
+}
+
+/// Every cell of row `y` of `area`, from its gutter to its last, has `bg`.
+fn all_bg(buf: &Buffer, area: Rect, y: u16, bg: ratatui::style::Color) -> bool {
+    (area.left()..area.right()).all(|x| buf[(x, y)].bg == bg)
 }
 
 #[test]
-fn moving_from_the_text_onto_the_reply_link_draws_it_underlined() {
-    let mut d = open();
+fn moving_from_the_text_onto_the_reply_row_tints_it_never_underlined() {
+    let theme = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
+    let mut d = open_in(120, Lang::En, Some(theme.clone()));
     let (a, b, y, m) = link(&d);
     let text = body(&d, m, y);
+    let area = inner(&d);
     assert!(d.mouse(MouseEventKind::Moved, a + 2, text), "onto the message draws");
     assert!(!underlined(&d, (a, b, y)), "not under the pointer: plain");
-    // Within the same message, onto its link: drawn again, the link underlined.
+    assert!(!row_text(&d, y).contains("View thread"), "not under the pointer: no hint");
+    let hovered = d.buffer()[(a, y)].bg;
+    // Within the same message, onto its link: drawn again, the whole row tinted.
     assert!(d.mouse(MouseEventKind::Moved, a + 2, y), "onto the link draws");
-    assert!(underlined(&d, (a, b, y)), "under the pointer");
     let buf = d.buffer();
-    assert!(!buf[(a - 1, y)].modifier.contains(Modifier::UNDERLINED), "the blank before it is not");
-    assert!(!buf[(b, y)].modifier.contains(Modifier::UNDERLINED), "the blank after it is not");
+    assert!(!underlined(&d, (a, b, y)), "under the pointer: never underlined");
+    let tint = buf[(a, y)].bg;
+    assert_ne!(tint, hovered, "apart from the message's hover");
+    assert_eq!(Some(tint), theme.chip_hover(theme.reaction, hovered), "the chip's hover colour");
+    assert!(all_bg(&buf, area, y, tint), "the whole row");
+    assert!(row_text(&d, y).ends_with("View thread ›"), "{}", row_text(&d, y));
+    // It ends one cell in from the border.
+    let x = area.right() - 1 - 13;
+    assert_eq!(buf[(x, y)].symbol(), "V");
+    assert_eq!(buf[(area.right() - 1, y)].symbol(), " ", "the padding stays blank");
+    assert!((x..area.right() - 1).all(|c| buf[(c, y)].fg == theme.fg_dim), "the hint is faint");
     assert!(d.mouse(MouseEventKind::Moved, a + 2, text), "off the link draws");
-    assert!(!underlined(&d, (a, b, y)), "off it: plain again");
+    assert!(!row_text(&d, y).contains("View thread"), "off it: no hint");
+    assert_ne!(d.buffer()[(a, y)].bg, tint, "off it: the tint is gone");
 }
 
 #[test]
-fn the_reply_link_of_the_selected_message_is_underlined_under_the_pointer() {
-    let mut d = open();
+fn the_reply_row_of_the_selected_message_is_tinted_under_the_pointer() {
+    let theme = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
+    let mut d = open_in(120, Lang::En, Some(theme.clone()));
     let (_, _, _, m) = link(&d);
     d.app.select_message(m);
     d.screen();
     let (a, b, y, _) = link(&d);
     assert_eq!(d.pane(PaneKind::Conversation).unwrap().selected(), Some(m));
     assert!(!underlined(&d, (a, b, y)), "selected, not hovered: plain");
+    assert_eq!(d.buffer()[(a, y)].bg, theme.selection, "selected, not hovered: the bar");
     assert!(d.mouse(MouseEventKind::Moved, a + 2, y), "onto the link draws");
-    assert!(underlined(&d, (a, b, y)), "selected and under the pointer: underlined");
+    assert!(!underlined(&d, (a, b, y)), "selected and under the pointer: never underlined");
+    let tint = d.buffer()[(a, y)].bg;
+    assert_eq!(Some(tint), theme.chip_hover(theme.reaction, theme.selection), "the chip's hover colour on the bar");
+    assert!(row_text(&d, y).ends_with("View thread ›"));
+}
+
+/// In every theme of 24-bit colours the row under the pointer stands [`APART`] from the plain
+/// background and from the selection, selected or not; without colours it is reversed.
+#[test]
+fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
+    let terminal = slakio_tui::theme::resolve("terminal", false, slakio_tui::theme::Background::Dark);
+    for theme in truecolor_themes().into_iter().chain([terminal]) {
+        for select in [false, true] {
+            let n = format!("{} selected={select}", theme.name);
+            let mut d = open_in(120, Lang::En, Some(theme.clone()));
+            let (_, _, _, m) = link(&d);
+            if select {
+                d.app.select_message(m);
+            }
+            d.screen();
+            let (a, _, y, _) = link(&d);
+            d.mouse(MouseEventKind::Moved, a + 2, y);
+            let cell = d.buffer()[(a, y)].clone();
+            if theme.kind != Kind::Truecolor {
+                assert!(cell.modifier.contains(Modifier::REVERSED), "{n}: reversed");
+                continue;
+            }
+            let ons = if select { vec![theme.selection, theme.bg] } else { vec![theme.bg, theme.hover] };
+            for on in ons {
+                let k = contrast(cell.bg, on);
+                assert!(k >= APART, "{n}: the row {:?} on {on:?} {k:.2}", cell.bg);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_narrow_reply_row_drops_the_hint_and_keeps_the_tint() {
+    let theme = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
+    // Wide enough for the row's words, not for the hint after them too.
+    let mut d = open_in(76, Lang::En, Some(theme));
+    let (a, b, y, _) = link(&d);
+    let area = inner(&d);
+    assert!(area.right() - 1 - b < 15, "too narrow for the hint: {area:?} ends at {b}");
+    let before = row_text(&d, y);
+    d.mouse(MouseEventKind::Moved, a + 2, y);
+    assert_eq!(row_text(&d, y), before, "the words as they were, no hint");
+    let buf = d.buffer();
+    assert!(all_bg(&buf, area, y, buf[(a, y)].bg), "still tinted");
+}
+
+#[test]
+fn the_hint_is_in_the_language_of_the_app() {
+    let theme = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
+    let mut d = open_in(120, Lang::Ko, Some(theme));
+    let (a, _, y, _) = link(&d);
+    d.mouse(MouseEventKind::Moved, a + 2, y);
+    let hint = d.app.i18n.label(slakio_core::i18n::Label::MessageViewThread).to_string();
+    assert_ne!(hint, "View thread ›", "not the English one");
+    assert!(row_text(&d, y).replace(' ', "").ends_with(&hint.replace(' ', "")), "{}", row_text(&d, y));
+}
+
+#[test]
+fn a_click_anywhere_on_the_reply_row_opens_the_thread() {
+    for at in [0u16, 1] {
+        let mut d = open();
+        let (a, _, y, _) = link(&d);
+        let area = inner(&d);
+        // On its words, or on the hint at its end.
+        let x = if at == 0 { a + 2 } else { area.right() - 3 };
+        d.mouse(MouseEventKind::Moved, x, y);
+        assert!(d.pane_area(PaneKind::Thread).is_none(), "no thread yet");
+        d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+        d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+        d.screen();
+        assert!(d.pane_area(PaneKind::Thread).is_some(), "the thread opens from column {x}");
+    }
+}
+
+/// A picture's cell on the row is never repainted, in colour or without.
+#[test]
+fn the_reply_row_tint_never_repaints_a_picture_cell() {
+    let place = "\u{10EEEE}";
+    assert!(slakio_tui::images::graphics::is_placeholder(place));
+    let dark = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
+    let terminal = slakio_tui::theme::resolve("terminal", false, slakio_tui::theme::Background::Dark);
+    for theme in [dark, terminal] {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
+        buf[(4, 0)].set_symbol(place).set_fg(ratatui::style::Color::Rgb(0, 0, 7));
+        let before = buf[(4, 0)].clone();
+        theme.paint_replies_hover(&mut buf, Rect::new(0, 0, 10, 1));
+        assert_eq!(buf[(4, 0)], before, "{}: the picture's cell as it was", theme.name);
+        assert_ne!(buf[(3, 0)], Buffer::empty(Rect::new(0, 0, 10, 1))[(3, 0)], "{}: the rest painted", theme.name);
+    }
 }

@@ -110,6 +110,33 @@ impl Theme {
         }
     }
 
+    /// Paint a thread's "N replies" row under the pointer, `row` already drawn (selected, hovered
+    /// or plain): with 24-bit colour its cells take the colour a reaction chip takes under the
+    /// pointer on that row ([`Theme::chip_hover`] of the chip's colour, the row's background
+    /// read from its gutter); without one they are reversed. A picture's cell stays as it is.
+    pub fn paint_replies_hover(&self, buf: &mut Buffer, row: ratatui::layout::Rect) {
+        let row = row.intersection(buf.area);
+        if row.is_empty() {
+            return;
+        }
+        let on = buf[(row.x, row.y)].bg;
+        let on = if on == Color::Reset { self.bg } else { on };
+        let chip = self.reaction_chip(false).body.bg.unwrap_or(self.reaction);
+        let tint = (self.kind == Kind::Truecolor).then(|| self.chip_hover(chip, on)).flatten();
+        for x in row.left()..row.right() {
+            let cell = &mut buf[(x, row.y)];
+            if crate::images::graphics::is_placeholder(cell.symbol()) {
+                continue;
+            }
+            match tint {
+                Some(bg) => cell.bg = bg,
+                None => {
+                    cell.modifier.insert(Modifier::REVERSED);
+                }
+            }
+        }
+    }
+
     /// The colour of a chip of colour `chip` under the pointer, on a row of background `row`: the
     /// least share of the accent from [`CHIP_HOVER_SHARE`] percent, else of body text, that sets
     /// it [`CHIP_HOVER_APART`] from the row and from the background (where none does, the accent's
