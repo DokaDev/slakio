@@ -11,7 +11,6 @@ mod demo;
 #[path = "support/pictures.rs"]
 mod pictures;
 #[path = "support/scripted.rs"]
-#[expect(dead_code, reason = "the shared harness has more than these tests use")]
 mod scripted;
 
 use pictures::{booted, open, reactions};
@@ -465,4 +464,31 @@ fn a_press_held_over_frames_that_change_no_chip_still_writes() {
     mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
     s.pump();
     assert_eq!(writes(&s), [("tada".to_string(), true)]);
+}
+
+#[test]
+fn a_chip_tip_stops_saying_checking_once_the_read_failed() {
+    // The screen but its status line (which says what happened in its own words).
+    let tip = |s: &mut Scripted, spot: &TipSpot| {
+        let screen = tip_on(s, spot);
+        let lines: Vec<&str> = screen.lines().collect();
+        lines[..lines.len() - 1].join("\n")
+    };
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    click(&mut s, &tada);
+    answer_write(&mut s, WriteOutcome::Unknown { kind: FailKind::Network, detail: "timed out".to_string() });
+    assert!(tip(&mut s, &tada).contains("Not sure it was sent: checking"));
+    // The read that was to settle it fails: nothing checks any more.
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::Reread { .. })).expect("a read held");
+    s.b.log.push(s.b.held[i].clone());
+    s.b.fail(i, FailKind::Network);
+    s.pump();
+    s.d.screen();
+    let screen = tip(&mut s, &tada);
+    assert!(screen.contains("Not sure it was sent"), "{screen}");
+    assert!(!screen.contains("checking") && !screen.contains("Click to"), "{screen}");
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    let screen = tip(&mut s, &tada);
+    assert!(screen.contains(&ko(Label::ReactTipUnknown)) && !screen.contains(&ko(Label::ReactTipUnsure)), "{screen}");
 }

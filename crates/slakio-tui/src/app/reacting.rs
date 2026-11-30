@@ -10,7 +10,8 @@
 //! * [`Mark::Unknown`]: the answer could not say whether Slack applied it. Drawn as done (the
 //!   user's last word), until something definite says how the message is: the one read of it
 //!   asked then ([`Command::Reread`]), Slack's live word of the user's own reaction on it, or any
-//!   read of it asked after. When that read fails, it stays so; nothing is asked again by itself.
+//!   read of it asked after. When that read fails, it stays so (no longer said to be checking);
+//!   nothing is asked again by itself.
 //!
 //! A gesture on a key with a mark sends nothing (it says why). Different emoji of one message may
 //! be on their way at once. Nothing here is ever sent again without a new gesture: a write's
@@ -44,8 +45,9 @@ pub(crate) enum Mark {
     /// Sent as request `request`, its answer not come: drawn as added (`add`) or removed.
     Pending { add: bool, request: Generation },
     /// Its answer could not say: drawn as `add` says, until a read asked after `since` (the
-    /// newest request then) or Slack's live word settles it.
-    Unknown { add: bool, since: Generation },
+    /// newest request then) or Slack's live word settles it; `checking` while the read asked to
+    /// settle it has not failed.
+    Unknown { add: bool, since: Generation, checking: bool },
 }
 
 impl Mark {
@@ -156,11 +158,15 @@ impl App {
     }
 
     /// The user's reaction `name` on the message at `ts` of `target` was sent, and Slack's answer
-    /// could not say whether it was applied (not settled yet).
-    pub fn reaction_unsure(&self, target: &Target, ts: Ts, name: &str) -> bool {
-        let Some(name) = EmojiName::parse(name) else { return false };
+    /// could not say whether it was applied (not settled yet): `Some(checking)`, `checking` while
+    /// the read asked to settle it has not failed.
+    pub fn reaction_unsure(&self, target: &Target, ts: Ts, name: &str) -> Option<bool> {
+        let name = EmojiName::parse(name)?;
         let key = (target.workspace().clone(), target.conversation().clone(), ts, name);
-        matches!(self.reacting.marks.get(&key), Some(Mark::Unknown { .. }))
+        match self.reacting.marks.get(&key)? {
+            Mark::Unknown { checking, .. } => Some(*checking),
+            Mark::Pending { .. } => None,
+        }
     }
 
     /// Why nothing is sent for `key` now, when its last reaction is on its way or not settled.

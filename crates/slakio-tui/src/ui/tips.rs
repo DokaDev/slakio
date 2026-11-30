@@ -129,8 +129,8 @@ fn click_hint(app: &App, id: PaneId, spot: &TipSpot) -> Option<String> {
     let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
     let drawn = app.drawn_reactions(&pane.target, m);
     let r = drawn.get(i)?;
-    let label = if app.reaction_unsure(&pane.target, m.ts, r.name.as_str()) {
-        Label::ReactTipUnsure
+    let label = if let Some(checking) = app.reaction_unsure(&pane.target, m.ts, r.name.as_str()) {
+        if checking { Label::ReactTipUnsure } else { Label::ReactTipUnknown }
     } else if r.mine {
         Label::ReactTipRemove
     } else {

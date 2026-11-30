@@ -44,7 +44,7 @@ impl App {
                 self.applied(key, r.add, (sent.pane, sent.target), now);
             }
             WriteOutcome::Applied => {
-                self.reacting.marks.insert(key.clone(), Mark::Unknown { add: r.add, since });
+                self.reacting.marks.insert(key.clone(), Mark::Unknown { add: r.add, since, checking: true });
                 self.reread(&key, &sent.target);
                 self.applied(key, r.add, (sent.pane, sent.target), now);
             }
@@ -58,7 +58,7 @@ impl App {
                 }
             }
             WriteOutcome::Unknown { .. } => {
-                self.reacting.marks.insert(key.clone(), Mark::Unknown { add: r.add, since });
+                self.reacting.marks.insert(key.clone(), Mark::Unknown { add: r.add, since, checking: true });
                 self.reread(&key, &sent.target);
                 self.warn(Msg::Label(Label::ReactUnsure), now);
             }
@@ -113,10 +113,18 @@ impl App {
         Some(self.settle(&ws, &conversation, ts, id) | changed)
     }
 
-    /// A read asked to settle a reaction failed: what it was to settle stays as it is, and it
-    /// is not asked again by itself. `false` when `id` is no such read.
+    /// A read asked to settle a reaction failed: what it was to settle stays as it is (no longer
+    /// checking), and it is not asked again by itself. `false` when `id` is no such read.
     pub(in crate::app) fn reread_failed(&mut self, id: Generation) -> bool {
-        self.reacting.rereads.remove(&id).is_some()
+        let Some((ws, conversation, ts)) = self.reacting.rereads.remove(&id) else { return false };
+        for ((w, c, t, _), mark) in &mut self.reacting.marks {
+            if let Mark::Unknown { checking, .. } = mark
+                && (w, c, *t) == (&ws, &conversation, ts)
+            {
+                *checking = false;
+            }
+        }
+        true
     }
 
     /// Page `id` arrived and a timeline took it (`took`): an unknown reaction on a message it
