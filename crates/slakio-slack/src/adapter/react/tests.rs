@@ -120,7 +120,7 @@ fn a_write_failure_arrives_as_reacted_never_failed_and_is_sent_once() {
             (Fault::Malformed, false),
             (Fault::Api("is_archived".into()), true),
             (Fault::Status { status: 429, retry_after: Some("2".into()) }, true),
-            (Fault::Api("internal_error".into()), true),
+            (Fault::Api("internal_error".into()), false),
         ];
         for (n, (fault, definite)) in faults.into_iter().enumerate() {
             r.fake.fail_next("reactions.add", fault.clone());

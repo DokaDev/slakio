@@ -16,11 +16,13 @@ pub enum WriteOutcome {
     Applied,
     /// Definite: nothing was applied. Refused before anything was sent (signed out, the
     /// network or writes off, a budget or pause, not signed in to a team, the allowlist), or
-    /// answered `ok: false` or HTTP 429.
+    /// answered `ok: false` (but for the codes that say nothing definite) or HTTP 429.
     Refused(SlackError),
     /// The bytes may have left and no answer says what became of them: the network switched off
     /// while sending, a timeout, a connection reset, an answer cut off, a status other than 2xx
-    /// and 429, an answer that is not Slack's JSON.
+    /// and 429, an answer that is not Slack's JSON, or an `ok: false` whose code says the server
+    /// failed or gave up (`internal_error`, `fatal_error`, `request_timeout`,
+    /// `service_unavailable`).
     Unknown(SlackError),
 }
 
@@ -81,6 +83,11 @@ impl Client {
     }
 }
 
+/// The `ok: false` codes that do not say nothing was applied: Slack documents `internal_error`
+/// and `fatal_error` as possibly done in part, and a timeout or an unavailable service says
+/// nothing definite.
+const UNKNOWN_CODES: [&str; 4] = ["internal_error", "fatal_error", "request_timeout", "service_unavailable"];
+
 /// What answer `raw` says of a write: only its status, its `Retry-After` and its JSON's `ok`
 /// and `error` are read.
 fn outcome(raw: &Raw) -> WriteOutcome {
@@ -101,6 +108,7 @@ fn outcome(raw: &Raw) -> WriteOutcome {
                 SlackError::RateLimited { .. } => {
                     WriteOutcome::Refused(SlackError::RateLimited { retry_after: after() })
                 }
+                e if UNKNOWN_CODES.contains(&code) => WriteOutcome::Unknown(e),
                 e => WriteOutcome::Refused(e),
             }
         }

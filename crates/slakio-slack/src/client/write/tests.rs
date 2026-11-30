@@ -241,6 +241,22 @@ fn one_write_is_one_request_after_timeout_429_5xx_and_malformed() {
 }
 
 #[test]
+fn a_server_failure_code_is_unknown_and_a_definite_code_is_refused() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        for code in ["internal_error", "fatal_error", "request_timeout", "service_unavailable"] {
+            r.fake.fail_next("reactions.add", Fault::Api(code.into()));
+            let outcome = r.client.write(&r.react("rocket")).await;
+            assert_eq!(outcome, WriteOutcome::Unknown(SlackError::Api { code: code.into() }), "{code}");
+        }
+        r.fake.fail_next("reactions.add", Fault::Api("is_archived".into()));
+        let outcome = r.client.write(&r.react("rocket")).await;
+        assert_eq!(outcome, WriteOutcome::Refused(SlackError::Api { code: "is_archived".into() }));
+        assert_eq!(r.writes(), 5);
+    });
+}
+
+#[test]
 fn write_auth_failure_signs_the_client_out() {
     rt().block_on(async {
         let r = Run::new().await;
