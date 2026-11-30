@@ -142,6 +142,8 @@ impl App {
                 if catch_up {
                     self.work.catch_up(&ws, false);
                     self.activity_back(&ws, now);
+                    // The user groups are read again when next shown.
+                    self.model.groups.again(&ws);
                 }
                 (if ever { Label::LiveBack } else { Label::LiveOn }, Level::Info)
             }

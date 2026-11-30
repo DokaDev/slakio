@@ -59,8 +59,8 @@ pub enum Piece {
     Channel { id: String, label: Option<String>, marks: Marks },
     /// `@here`, `@channel`, `@everyone`: the word.
     Broadcast(String),
-    /// A user group (`<!subteam^S1|@team>`): its label, if any.
-    Group(Option<String>),
+    /// A user group, by id; the label Slack wrote with it, if any (`<!subteam^S1|@team>`).
+    Group { id: String, label: Option<String> },
     /// A link: its address and the text shown for it, if any (`<https://x|text>`).
     Link { url: String, label: Option<String>, marks: Marks },
 }
@@ -151,7 +151,7 @@ fn inline(s: &str, marks: Marks, out: &mut Vec<Piece>) {
                             let label = label.map(|l| unjoined(emoji::replace(&l), out)).filter(|l| !l.is_empty());
                             Piece::Link { url, label, marks }
                         }
-                        Piece::Group(label) => Piece::Group(label.map(|l| unjoined(l, out))),
+                        Piece::Group { id, label } => Piece::Group { id, label: label.map(|l| unjoined(l, out)) },
                         Piece::Text(t, m) => Piece::Text(unjoined(t, out), m),
                         other => other,
                     };
@@ -250,7 +250,7 @@ fn entity(inner: &str, marks: Marks) -> Option<Piece> {
             let name = &what[1..];
             match name {
                 "here" | "channel" | "everyone" => Piece::Broadcast(name.to_string()),
-                _ if name.starts_with("subteam^") => Piece::Group(label),
+                _ if name.starts_with("subteam^") => Piece::Group { id: name["subteam^".len()..].to_string(), label },
                 // A date and anything else Slack may add: the text it gives for it.
                 _ => Piece::Text(label.unwrap_or_default(), marks),
             }
@@ -267,9 +267,10 @@ pub fn decode(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
-/// What a piece says as plain text, its people and channels named by `name`. A person not
-/// known there shows the id (a label is the sender's word, and could name anyone); a channel
-/// not known, the label Slack wrote, else the id. A link shows its label, and where it goes
+/// What a piece says as plain text, its people, channels and user groups named by `name`. A
+/// person not known there shows the id (a label is the sender's word, and could name anyone); a
+/// channel not known, the label Slack wrote, else the id; a user group, the label Slack wrote,
+/// else its handle `name` knows (without its `@`), else the id. A link shows its label, and where it goes
 /// too when the label reads as an address that is not provably the link's own ([`real_target`]).
 pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
     match piece {
@@ -279,7 +280,10 @@ pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
             format!("#{}", name(piece).or_else(|| label.clone()).unwrap_or_else(|| id.clone()))
         }
         Piece::Broadcast(w) => format!("@{w}"),
-        Piece::Group(label) => label.clone().unwrap_or_else(|| "@group".to_string()),
+        Piece::Group { id, label } => match label.clone().or_else(|| name(piece).map(|h| format!("@{h}"))) {
+            Some(shown) => shown,
+            None => format!("@{id}"),
+        },
         Piece::Link { url, label: Some(label), .. } => match real_target(url, label) {
             Some(real) => format!("{label} → {real}"),
             None => label.clone(),

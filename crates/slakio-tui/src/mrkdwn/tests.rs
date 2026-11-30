@@ -81,7 +81,8 @@ fn people_channels_broadcasts_groups_and_links() {
         ]
     );
     assert_eq!(one("<!here>"), [Piece::Broadcast("here".into())]);
-    assert_eq!(one("<!subteam^S1|@ops>"), [Piece::Group(Some("@ops".into()))]);
+    assert_eq!(one("<!subteam^S1|@ops>"), [Piece::Group { id: "S1".into(), label: Some("@ops".into()) }]);
+    assert_eq!(one("<!subteam^S0FAKE1>"), [Piece::Group { id: "S0FAKE1".into(), label: None }]);
     assert_eq!(one("<!date^1392734382^{date}|Feb 18>"), [t("Feb 18", N)]);
     assert_eq!(
         one("<https://x.example/a?b=1&amp;c=2|the docs>"),
@@ -251,4 +252,20 @@ fn a_label_naming_another_address_still_shows_where_it_goes() {
         let shown = flat(&parse(link));
         assert!(shown.contains("bank.example") && shown.ends_with(" \u{2192} evil.example"), "{link}: {shown}");
     }
+}
+
+/// A user group named by its id alone (as Slack writes it now, and as a rich-text `usergroup`
+/// element is read into text) shows its handle when known, else its id; never a word that names no group.
+/// The label Slack wrote comes first.
+#[test]
+fn a_user_group_shows_its_label_else_its_handle_else_its_id() {
+    let known = |p: &Piece| match p {
+        Piece::Group { id, .. } if id == "S0FAKE1" => Some("fake-handle".to_string()),
+        _ => None,
+    };
+    let shown = |text: &str| -> String { one(text).iter().map(|p| plain(p, &known)).collect() };
+    assert_eq!(shown("hi <!subteam^S0FAKE1>"), "hi @fake-handle");
+    assert_eq!(shown("hi <!subteam^S0FAKE9>"), "hi @S0FAKE9");
+    assert_eq!(shown("hi <!subteam^S0FAKE1|@ops>"), "hi @ops");
+    assert_eq!(flat(&parse("<!subteam^S0FAKE1>")), "@S0FAKE1", "nothing known: the id");
 }

@@ -90,3 +90,10 @@ fn ids_cannot_close_their_entity() {
     let blocks = rich(json!([{"type": "rich_text_section", "elements": [{"type": "user", "user_id": "U1>|<!here"}]}]));
     assert_eq!(text("", Some(&blocks), None), "<@U1here>");
 }
+
+#[test]
+fn a_rich_text_user_group_is_written_by_its_id() {
+    let blocks = rich(json!([{"type": "rich_text_section", "elements": [
+        {"type": "text", "text": "ping "}, {"type": "usergroup", "usergroup_id": "S0FAKE1"}]}]));
+    assert_eq!(text("", Some(&blocks), None), "ping <!subteam^S0FAKE1>");
+}

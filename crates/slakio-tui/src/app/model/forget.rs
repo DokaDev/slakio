@@ -25,6 +25,7 @@ impl Model {
         self.bot_names.retain(|(w, _), _| w != ws);
         self.live.remove(ws);
         self.notices.forget(ws);
+        self.groups.forget(ws);
         self.index_users();
     }
 }

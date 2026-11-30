@@ -165,7 +165,12 @@ are kept out of the drawing code by a test. Message texts are sanitised once, wh
 arrives, and then read as Slack's markup (`mrkdwn.rs`: marks, code, quotes, people, channels,
 links, emoji; only `&amp;`, `&lt;` and `&gt;` are decoded, so nothing the sanitiser removed
 comes back); people and channels are named from the read model when drawn
-(`ui/timeline/body.rs`). The composer sanitises what is typed or pasted into it.
+(`ui/timeline/body.rs`), and a user group named by its id alone (`<!subteam^S…>`, a rich-text
+`usergroup`) by its handle: the label Slack wrote with it, else its workspace's list
+(`usergroups.list` without members, one background request after the first frame that shows
+such a group, `Command::Groups`; `groups.rs`, `app/model/mentions.rs`), else its id. The list
+is read again only once the workspace's live updates come back after a loss or it is signed in
+again; Slack refusing it is remembered by the backend for its session, so it is not sent again. The composer sanitises what is typed or pasted into it.
 
 ## Robustness
 

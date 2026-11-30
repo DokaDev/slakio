@@ -125,6 +125,8 @@ pub(crate) struct Session {
     pub(crate) opened: std::sync::Mutex<std::collections::HashSet<ConversationId>>,
     /// What places the conversations of the last boot in the sidebar's sections.
     pub(crate) placing: std::sync::Mutex<crate::sidebar::Placing>,
+    /// Slack's code when it refused the user groups ([`crate::groups`]): never asked again.
+    pub(crate) groups_refused: std::sync::Mutex<Option<String>>,
 }
 
 pub use crate::people::LOOKUP_BATCH;
@@ -247,6 +249,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                     return;
                 }
             }
+            // The user groups ([`crate::groups`]), on a task of their own.
+            Command::Groups => _ = spawn_once(&mut tasks, tx, id, crate::groups::groups(client, ctx)),
             Command::React { conversation, ts, name, add } => {
                 react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add));
             }

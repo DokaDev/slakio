@@ -108,6 +108,9 @@ pub enum Command {
     /// The request's workspace's own emoji (Slack's `emoji.list`), read in the background:
     /// answered with [`Event::Emoji`].
     Emoji,
+    /// The request's workspace's user groups (Slack's `usergroups.list`, without their members),
+    /// read in the background: answered with [`Event::Groups`].
+    Groups,
     /// Add (`add`) or remove the user's own reaction `name` on the message at `ts` of
     /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
     /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
@@ -134,6 +137,7 @@ impl Command {
             | Command::Cancel { .. }
             | Command::Image { .. }
             | Command::Emoji
+            | Command::Groups
             | Command::Reread { .. } => false,
             Command::Save { .. } | Command::React { .. } => true,
         }
@@ -336,6 +340,10 @@ pub enum Event {
     Emoji {
         emoji: Vec<(String, crate::images::emoji::Custom)>,
         truncated: bool,
+    },
+    /// Each user group's id and handle (without its `@`) a [`Command::Groups`] asked for.
+    Groups {
+        groups: Vec<(String, crate::sanitize::Remote)>,
     },
     /// How a [`Command::React`] ended ([`Reacted`]). A write's only answer: it is never
     /// [`Event::Failed`], so nothing that asks again after a failure ever sees it.
