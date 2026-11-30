@@ -42,7 +42,7 @@ use slakio_core::model::{ConversationId, Message, Target, Ts, UserId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 
 /// How many requests, and how many events, wait in the handle's channels at most.
@@ -72,6 +72,7 @@ pub const PREVIEWS_MAX: usize = 4;
 /// What the backend can do: read, never change, and never react.
 pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
 
+mod files;
 mod react;
 
 /// Run the backend of `client` on a task of its own (inside a Tokio runtime), without live
@@ -182,7 +183,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
     // The page of Activity on its way: a newer one supersedes it.
     let mut noticing: Option<InFlight> = None;
     // The downloads and the pictures on their way.
-    let (mut downloading, mut pictures): (Vec<Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
+    let (mut downloading, mut pictures): (Vec<files::Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
     while let Some(request) = end.rx.recv().await {
         while tasks.try_join_next().is_some() {}
         if !caps.allows(&request.command) {
@@ -242,7 +243,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                 *slot = Some(spawn_once(&mut tasks, tx, id, listed(client, ctx, command)));
             }
             command @ (Command::Download { .. } | Command::Cancel { .. } | Command::Image { .. } | Command::Emoji) => {
-                if !downloads(&mut tasks, (&mut downloading, &mut pictures), (client, tx), id, command).await {
+                if !files::downloads(&mut tasks, (&mut downloading, &mut pictures), (client, tx), id, command).await {
                     return;
                 }
             }
@@ -260,114 +261,6 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
         searching = searching.filter(|f| !f.task.is_finished());
         noticing = noticing.filter(|f| !f.task.is_finished());
     }
-}
-
-/// Read the picture at `source` (at most `max` bytes, and never more than
-/// [`slakio_core::images::BYTES_MAX`]) on a task of its own, unless [`PICTURES_MAX`] are on
-/// their way already (answered `Busy` then). `false` when the UI is gone.
-async fn picture(
-    tasks: &mut JoinSet<()>,
-    pictures: &mut Vec<(InFlight, bool)>,
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    (source, max, list): (slakio_core::images::Source, u64, bool),
-) -> bool {
-    pictures.retain(|(p, _)| !p.task.is_finished());
-    let preview = matches!(source, slakio_core::images::Source::Thumb(_));
-    let previews = pictures.iter().filter(|(_, p)| *p).count();
-    // Photos and emoji (which may wait for the picture hosts' places) never take a preview's.
-    let full =
-        if preview { previews >= PREVIEWS_MAX } else { pictures.len() - previews >= PICTURES_MAX - PREVIEWS_MAX };
-    if pictures.len() >= PICTURES_MAX || full {
-        let (diag, kind) = (client.diag(), slakio_core::diag::Kind::of(&source));
-        crate::shape::failed(diag, kind, &SlackError::Busy, &[("id", &diag.id(source.address()))]);
-        let e = SlackError::Busy;
-        return tx.send(Envelope::failed(id, e.kind(), e.detail())).await.is_ok();
-    }
-    let max = max.min(slakio_core::images::BYTES_MAX);
-    let work =
-        async move { crate::picture::picture(&client, &source, max, list).await.map(|bytes| Event::Image { bytes }) };
-    pictures.push((spawn_once(tasks, tx, id, work), preview));
-    true
-}
-
-/// A download on its way: its request, its task, and what tells it to stop.
-struct Downloading {
-    id: Generation,
-    task: AbortHandle,
-    stop: watch::Sender<bool>,
-}
-
-/// A download asked for, one told to stop, a picture, or the workspace's own emoji. `false` when
-/// the UI is gone.
-async fn downloads(
-    tasks: &mut JoinSet<()>,
-    (downloading, pictures): (&mut Vec<Downloading>, &mut Vec<(InFlight, bool)>),
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    command: Command,
-) -> bool {
-    match command {
-        Command::Download { file, dir, max } => download(tasks, downloading, (client, tx), id, (file, dir, max)).await,
-        Command::Cancel { request } => cancel(downloading, &tx, id, request).await,
-        Command::Image { source, max, list } => picture(tasks, pictures, (client, tx), id, (source, max, list)).await,
-        // The workspace's own emoji ([`crate::emoji`]), on a task of its own.
-        Command::Emoji => {
-            spawn_once(tasks, tx, id, async move { crate::emoji::emoji(&client).await });
-            true
-        }
-        // The other commands have arms of their own in `run`: none comes here.
-        _ => true,
-    }
-}
-
-/// Download `file` into `dir` (at most `max` bytes) on a task of its own, unless
-/// [`DOWNLOADS_MAX`] are on their way already (answered `Busy` then). `false` when the UI is
-/// gone.
-async fn download(
-    tasks: &mut JoinSet<()>,
-    downloading: &mut Vec<Downloading>,
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    (file, dir, max): (slakio_core::model::File, std::path::PathBuf, u64),
-) -> bool {
-    downloading.retain(|d| !d.task.is_finished());
-    if downloading.len() >= DOWNLOADS_MAX {
-        let e = SlackError::Busy;
-        return tx.send(Envelope::failed(id, e.kind(), e.detail())).await.is_ok();
-    }
-    let (stop, cancel) = watch::channel(false);
-    let task = tasks.spawn(async move {
-        let told = tx.clone();
-        let progress = |got, total| {
-            // Progress ends nothing: when the UI is slow to read, some is not told.
-            let event = Event::Progress { file: file.id.clone(), got, total };
-            let _ = told.try_send(Envelope { generation: id, event });
-        };
-        let saved = crate::download::download(&client, &file, &dir, max, cancel, progress).await;
-        let done = saved.map(|(done, bytes)| Event::Downloaded {
-            file: file.id.clone(),
-            path: done.path,
-            bytes,
-            unmarked: done.unmarked,
-        });
-        answer(&tx, id, done).await;
-    });
-    downloading.push(Downloading { id, task, stop });
-    true
-}
-
-/// Cancel `request` (`id`): the download it names is told to stop when it is still on its way.
-/// `false` when the UI is gone.
-async fn cancel(
-    downloading: &mut Vec<Downloading>,
-    tx: &mpsc::Sender<Envelope>,
-    id: Generation,
-    request: Generation,
-) -> bool {
-    downloading.retain(|d| !d.task.is_finished());
-    let stopping = downloading.iter().find(|d| d.id == request).is_some_and(|d| d.stop.send(true).is_ok());
-    tx.send(Envelope { generation: id, event: Event::Cancelled { request, stopping } }).await.is_ok()
 }
 
 /// A page of a list the user reads: what a search found, or Activity.
