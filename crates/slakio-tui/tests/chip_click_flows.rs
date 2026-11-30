@@ -383,6 +383,22 @@ fn chip_tip_says_click_to_add_or_remove_or_not_sure() {
 }
 
 #[test]
+fn chip_tip_says_still_sending_while_its_reaction_is_on_its_way() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "one on its way");
+    let screen = tip_on(&mut s, &tada);
+    assert!(screen.contains("Still sending"), "{screen}");
+    assert!(!screen.contains("Click to"), "{screen}");
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    let screen = tip_on(&mut s, &tada);
+    assert!(screen.contains(&ko(Label::ReactTipSending)), "{screen}");
+    assert!(!screen.contains(&ko(Label::ReactTipRemove)), "{screen}");
+}
+
+#[test]
 fn with_reactions_off_a_chip_click_sends_nothing() {
     // The backend read-only, the setting off, the run's switch off, the network off.
     let offs: [fn(&mut Scripted); 4] = [

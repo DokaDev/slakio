@@ -877,3 +877,4 @@
 "react.tip_remove" = "Click to remove yours"
 "react.tip_unsure" = "Not sure it was sent: checking"
 "react.tip_unknown" = "Not sure it was sent"
+"react.tip_sending" = "Still sending"

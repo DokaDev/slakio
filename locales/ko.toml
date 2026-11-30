@@ -825,3 +825,4 @@
 "react.tip_remove" = "클릭해 내 반응 취소"
 "react.tip_unsure" = "전송됐는지 확실하지 않습니다: 확인 중"
 "react.tip_unknown" = "전송됐는지 확실하지 않습니다"
+"react.tip_sending" = "아직 보내는 중"
