@@ -1069,6 +1069,7 @@ fn an_emoji_refused_for_a_while_keeps_its_box_and_only_a_final_failure_is_text()
         (FailKind::Busy, Look::Pending),
         (FailKind::Offline, Look::Pending),
         (FailKind::Network, Look::Pending),
+        (FailKind::Stalled, Look::Pending),
         (FailKind::RateLimited { retry_after: None }, Look::Pending),
         (FailKind::RunLimit, Look::Failed(Why::NotLoaded)),
         (FailKind::TooLarge, Look::Failed(Why::TooLarge)),
