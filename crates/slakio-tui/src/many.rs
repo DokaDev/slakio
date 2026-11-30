@@ -27,7 +27,8 @@ use tokio::task::AbortHandle;
 pub const BOUND: usize = 64;
 
 /// The most requests of one backend remembered as not answered yet (a backend may drop a
-/// superseded request unanswered; the oldest are forgotten).
+/// superseded request unanswered; the oldest reads are forgotten, never a write, whose answer
+/// is the only word of how it ended).
 const ASKED_MAX: usize = 1024;
 
 /// The workspace `request` is about, if it names one.
@@ -211,7 +212,12 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
                         let write = matches!(request.command, Command::React { .. }).then(|| request.command.clone());
                         asked.ids.insert(id, write);
                         while asked.ids.len() > ASKED_MAX {
-                            asked.ids.pop_first();
+                            let read = asked.ids.iter().find(|(_, w)| w.is_none()).map(|(g, _)| *g);
+                            if let Some(g) = read {
+                                asked.ids.remove(&g);
+                            } else {
+                                asked.ids.pop_first();
+                            }
                         }
                         let refused = s.backend.send(request).err();
                         if refused.is_some() {

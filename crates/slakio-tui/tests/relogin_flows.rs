@@ -543,3 +543,37 @@ fn a_workspace_refused_at_the_start_while_shown_from_the_cache_says_run_slakio_l
         assert!(!status.contains(&t.label(Label::StatusSignedOut)), "{status}");
     });
 }
+
+#[test]
+fn a_write_is_never_forgotten_by_the_asked_cap() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: false, reactions: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, _replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let Target::Conversation { conversation, .. } = target_a("general") else { unreachable!() };
+        let name = EmojiName::parse("eyes").unwrap();
+        let react = Command::React { conversation: conversation.clone(), ts: Ts(1), name: name.clone(), add: true };
+        handle.send(Request { id: Generation(1), workspace: Some(ia.clone()), command: react }).unwrap();
+        let wait = Duration::from_secs(2);
+        tokio::time::timeout(wait, old_end.rx.recv()).await.unwrap().unwrap();
+        // More reads than are remembered, none answered (a backend may drop them).
+        for id in 2..1200 {
+            handle.send(Request { id: Generation(id), workspace: Some(ia.clone()), command: Command::Boot }).unwrap();
+            tokio::time::timeout(wait, old_end.rx.recv()).await.unwrap().unwrap();
+        }
+        let applied = slakio_core::backend::Reacted {
+            request: Generation(1),
+            conversation,
+            ts: Ts(1),
+            name,
+            add: true,
+            outcome: WriteOutcome::Applied,
+        };
+        let answer = Envelope { generation: Generation(1), event: Answer::Reacted(Box::new(applied)) };
+        old_end.tx.send(answer.clone()).await.unwrap();
+        let got = tokio::time::timeout(wait, handle.rx.recv()).await.expect("the write's answer handed up").unwrap();
+        assert_eq!(got, answer);
+    });
+}
