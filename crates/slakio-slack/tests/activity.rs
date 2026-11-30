@@ -10,12 +10,12 @@ use slakio_core::backend::{
 };
 use slakio_core::secret::Credentials;
 use slakio_fake::{FakeSlack, Fault};
-use slakio_slack::Client;
 use slakio_slack::activity::{CHANNELS_PER_CALL, TEXT_CALLS_MAX, TYPES};
-use slakio_slack::governor::{FakeClock, Governor, Limits};
+use slakio_slack::governor::{FakeClock, Governor, Limits, spacing};
 use slakio_slack::request::Endpoints;
+use slakio_slack::{Client, Method};
 use slakio_world::{World, names};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const TOKEN: &str = concat!("xo", "xc-TEST");
 
@@ -28,6 +28,8 @@ struct Run {
     handle: BackendHandle,
     world: World,
     id: u64,
+    /// The clock the governor counts by: it moves only when a test moves it.
+    clock: FakeClock,
 }
 
 impl Run {
@@ -38,10 +40,11 @@ impl Run {
     /// Signed in to the world's `team`-th workspace and booted.
     async fn team(team: usize) -> Self {
         let fake = FakeSlack::start_team(World::demo(), team).await.unwrap();
-        let governor = Governor::new(Limits::default(), Box::new(FakeClock::default()), true);
+        let clock = FakeClock::default();
+        let governor = Governor::new(Limits::default(), Box::new(clock.clone()), true);
         let client =
             Client::new(Credentials::new(TOKEN, "cookie-TEST"), Endpoints::local(fake.addr()).unwrap(), governor);
-        let mut r = Self { fake, handle: slakio_slack::serve(client), world: World::demo(), id: 0 };
+        let mut r = Self { fake, handle: slakio_slack::serve(client), world: World::demo(), id: 0, clock };
         assert!(matches!(r.ask(Command::Boot).await, Event::Booted(_)));
         r
     }
@@ -172,7 +175,13 @@ fn pages_follow_their_cursor_to_the_end_each_notice_once() {
         let mut cursor = None;
         let mut keys = Vec::new();
         let mut pages = 0;
+        // Each page asked a spacing after the one before, as Slack's pace for the feed allows:
+        // the governor's clock is moved by it, so no page waits for its turn (with the clock
+        // left still, the n-th page would wait n spacings).
+        let gap = spacing(Method::ActivityFeed).unwrap();
+        let t0 = Instant::now();
         loop {
+            r.clock.advance(gap);
             let feed = r.page(cursor.as_deref()).await;
             assert_eq!(feed.after, cursor);
             keys.extend(feed.notices.iter().map(|n| n.key.clone()));
@@ -185,6 +194,8 @@ fn pages_follow_their_cursor_to_the_end_each_notice_once() {
         }
         assert_eq!(keys.len(), total);
         assert_eq!(pages, total.div_ceil(ACTIVITY_PAGE as usize));
+        let took = t0.elapsed();
+        assert!(took < gap * u32::try_from(pages).unwrap(), "{pages} pages in {took:?}: none waited for its turn");
         let sent = r.sent("activity.feed");
         assert_eq!(field(&sent[1], "cursor"), Some("c20"));
         // A cursor not of Slack's shape asks nothing.
