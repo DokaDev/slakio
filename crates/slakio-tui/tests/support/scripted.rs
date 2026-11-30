@@ -5,7 +5,7 @@
 //! demo harness for keys and frames.
 
 use crate::demo::Demo;
-use slakio_core::backend::{Backend, Capabilities, Envelope, FailKind, Request, Snapshot, refuse_change};
+use slakio_core::backend::{Backend, Capabilities, Envelope, FailKind, Request, Snapshot, refused};
 use slakio_core::i18n::Lang;
 use slakio_tui::app::App;
 use slakio_tui::demo::DemoBackend;
@@ -81,9 +81,11 @@ impl Backend for ScriptedBackend {
     }
 
     fn send(&mut self, request: Request) {
-        match refuse_change(&request).filter(|_| self.caps.read_only) {
-            Some(refused) => self.ready.push_back(refused),
-            None => self.held.push(request),
+        // A command it may not carry out is refused on the spot, as a backend's handle does.
+        if self.caps.allows(&request.command) {
+            self.held.push(request);
+        } else {
+            self.ready.push_back(refused(&request, FailKind::ReadOnly, ""));
         }
     }
 
