@@ -336,6 +336,9 @@ pub struct Reaction {
 /// The most people a [`Reaction`] names.
 pub const REACTION_USERS_MAX: usize = 50;
 
+mod reacted;
+pub use reacted::{Tally, react};
+
 /// The replies of a thread, as its parent message shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreadSummary {

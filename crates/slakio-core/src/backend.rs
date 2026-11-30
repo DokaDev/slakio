@@ -8,7 +8,7 @@
 
 use crate::model::{
     Conversation, ConversationId, File, FileId, Message, SavedId, SavedItem, Section, SectionId, Target, Ts, User,
-    Workspace, WorkspaceId,
+    UserId, Workspace, WorkspaceId,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -328,6 +328,17 @@ pub enum Live {
     },
     /// The message at `ts` was deleted (a reply under `thread`, when Slack said).
     Deleted { workspace: WorkspaceId, conversation: ConversationId, thread: Option<Ts>, ts: Ts },
+    /// `user` added (`added`) or removed reaction `name` on the message at `ts` (a reply too:
+    /// the frame does not say which thread), applied where the message is loaded
+    /// ([`crate::model::react`]). `workspace` is the socket's, never one the frame names.
+    Reaction {
+        workspace: WorkspaceId,
+        conversation: ConversationId,
+        ts: Ts,
+        name: crate::emoji_name::EmojiName,
+        user: UserId,
+        added: bool,
+    },
     /// The conversation was read elsewhere (another client): its counts now.
     Marked { workspace: WorkspaceId, conversation: ConversationId, unread: u32, mentions: u32 },
     /// The live updates of `workspace` started, or stopped.

@@ -13,9 +13,11 @@
 //! A timeline lives while a pane shows its target: the work area drops the others, and opening
 //! the target again loads it afresh.
 
-use super::pane::Shown;
+use super::pane::{Shown, ShownReaction};
 use slakio_core::backend::{FailKind, Generation, Page};
-use slakio_core::model::{Target, ThreadSummary, Ts};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::{Target, ThreadSummary, Ts, UserId};
+use slakio_core::sanitize::Remote;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -156,6 +158,14 @@ impl Timeline {
             }
             Err(_) => false,
         }
+    }
+
+    /// `who` (a person, and whether it is the user) added or removed reaction `name` on the
+    /// message at `ts` ([`slakio_core::model::react`]). `true` when it was loaded and changed.
+    pub fn react(&mut self, ts: Ts, name: &EmojiName, who: (&UserId, bool), added: bool) -> bool {
+        let Some(i) = self.position(ts) else { return false };
+        let new = |count, mine, users| ShownReaction { name: Remote::new(name.as_str()).line(), count, mine, users };
+        slakio_core::model::react(&mut self.items[i].reactions, name, who, added, new)
     }
 
     /// The message at `ts` was deleted. `true` when it was loaded.

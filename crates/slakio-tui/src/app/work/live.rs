@@ -1,6 +1,7 @@
 //! Live updates in the panes: a message posted, changed or deleted goes into every timeline that
 //! shows where it belongs — the conversation, the thread it is a reply of — and the count of
-//! replies under a thread's own message follows. Panes name their selection and anchor by
+//! replies under a thread's own message follows; a reaction added or removed changes the
+//! message wherever it is loaded. Panes name their selection and anchor by
 //! timestamp, and one where the user chose a message keeps its view, so nothing moves under the
 //! user; a pane following the newest message keeps following it. After live updates were lost a
 //! while, the open conversations and threads are read again, one newest page each
@@ -10,7 +11,8 @@ use super::{Work, shown};
 use crate::app::model::Model;
 use crate::app::pane::Pane;
 use slakio_core::backend::{Command, Generation, Page};
-use slakio_core::model::{ConversationId, Message, Target, Ts, WorkspaceId};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::{ConversationId, Message, Target, Ts, UserId, WorkspaceId};
 
 /// The most conversations of a workspace read again after live updates were lost.
 pub const CATCHUP_MAX: usize = 8;
@@ -131,6 +133,25 @@ impl Work {
         drawn
     }
 
+    /// `who` (a person, and whether it is the user) added or removed reaction `name` on the
+    /// message at `ts` in `at`'s conversation: applied wherever it is loaded (the conversation,
+    /// any thread of it); one not loaded is left to the next read. `true` when a pane's messages
+    /// changed.
+    pub fn on_live_reaction(
+        &mut self,
+        at: Place<'_>,
+        ts: Ts,
+        name: &EmojiName,
+        who: (&UserId, bool),
+        added: bool,
+    ) -> bool {
+        let mut drawn = false;
+        for (_, tl) in self.timelines.iter_mut().filter(|(t, _)| at.holds(t)) {
+            drawn |= tl.react(ts, name, who, added);
+        }
+        drawn
+    }
+
     /// The newest page of a catch-up arrived as the answer `generation`: `false` when it is not
     /// one. Panes where the user chose a message keep their view.
     pub(super) fn on_caught_up(&mut self, generation: Generation, page: &Page, model: &Model) -> bool {
@@ -186,3 +207,6 @@ impl Work {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

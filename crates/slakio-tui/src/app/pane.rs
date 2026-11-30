@@ -79,6 +79,16 @@ pub struct ShownReaction {
     pub users: Vec<UserId>,
 }
 
+impl slakio_core::model::Tally for ShownReaction {
+    fn name(&self) -> &str {
+        self.name.as_str()
+    }
+
+    fn tally(&mut self) -> (&mut u32, &mut bool, &mut Vec<UserId>) {
+        (&mut self.count, &mut self.mine, &mut self.users)
+    }
+}
+
 /// A message as drawn: every remote text already sanitised.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
