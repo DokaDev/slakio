@@ -155,6 +155,42 @@ fn write_lock_refuses_before_counting_and_again_before_sending() {
 }
 
 #[test]
+fn reactions_switched_off_refuse_before_counting_and_again_before_sending_until_on() {
+    rt().block_on(async {
+        let (g, _) = governor(quick());
+        let lane = g.lane();
+        assert!(g.reactions_on(), "on unless switched off");
+        g.set_reactions(false);
+        assert!(!g.reactions_on());
+        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_OFF);
+        assert_eq!(g.admit_write(&lane, REMOVE).await.unwrap_err(), WRITES_OFF);
+        assert_eq!((g.writes_sent(), g.sent()), (0, 0), "nothing counted");
+        assert!(!g.writes_locked(), "switched off, not locked");
+        // On again: let through, then switched off before it is sent, the second look refuses it.
+        g.set_reactions(true);
+        let admitted = g.admit_write(&lane, ADD).await.unwrap();
+        assert_eq!(g.writes_open(), Ok(()));
+        g.set_reactions(false);
+        assert_eq!(g.writes_open(), Err(WRITES_OFF));
+        drop(admitted);
+        g.set_reactions(true);
+        assert_eq!(g.writes_open(), Ok(()));
+        assert!(g.admit_write(&lane, ADD).await.is_ok());
+        assert_eq!(g.writes_sent(), 2);
+        // The lock wins: switched on again, writes stay locked.
+        g.lock_writes();
+        g.set_reactions(false);
+        g.set_reactions(true);
+        assert!(g.reactions_on());
+        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(g.writes_open(), Err(WRITES_LOCKED));
+        // Told apart from the lock and from the network switched off.
+        assert_ne!(WRITES_OFF.detail(), WRITES_LOCKED.detail());
+        assert_eq!(WRITES_OFF.kind(), slakio_core::backend::FailKind::Offline);
+    });
+}
+
+#[test]
 fn with_the_network_off_no_write_is_let_through() {
     rt().block_on(async {
         let g = Governor::new(quick(), Box::new(FakeClock::default()), false);

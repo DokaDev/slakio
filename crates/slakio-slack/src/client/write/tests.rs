@@ -2,7 +2,7 @@
 //! one request per write whatever happens, and nothing secret printed or logged.
 
 use super::*;
-use crate::governor::{FakeClock, Governor, Limits, WRITES_LOCKED};
+use crate::governor::{FakeClock, Governor, Limits, WRITES_LOCKED, WRITES_OFF};
 use crate::request::Endpoints;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ConversationId, Ts};
@@ -304,6 +304,47 @@ fn writes_locked_while_a_write_waits_for_its_turn_send_nothing() {
         let outcome = tokio::time::timeout(Duration::from_secs(10), second).await.unwrap();
         assert_eq!(outcome, WriteOutcome::Refused(WRITES_LOCKED));
         assert_eq!(r.writes(), 1, "the second was never sent");
+    });
+}
+
+#[test]
+fn reactions_switched_off_leave_the_write_on_the_wire_and_send_no_other() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        // The first is answered late: it is sending when reactions are switched off.
+        r.fake.fail_next("reactions.add", Fault::Late(Duration::from_millis(300)));
+        let (one, two) = (r.react("rocket"), r.react("eyes"));
+        let mut first = Box::pin(r.client.write(&one));
+        let on_the_wire = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            while r.writes() == 0 && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::select! {
+            o = &mut first => panic!("a late write ended early: {o:?}"),
+            () = on_the_wire => {}
+        }
+        // The second is let through and waits for the lane's one write slot.
+        let mut second = Box::pin(r.client.write(&two));
+        assert!(!poll_once(second.as_mut()).await, "waits for the first");
+        r.governor.set_reactions(false);
+        let first = tokio::time::timeout(Duration::from_secs(10), first).await.unwrap();
+        assert_eq!(first, WriteOutcome::Applied, "the one sending finishes");
+        let second = tokio::time::timeout(Duration::from_secs(10), second).await.unwrap();
+        assert_eq!(second, WriteOutcome::Refused(WRITES_OFF), "the one waiting is never sent");
+        // Off: a new one is refused before anything is sent.
+        assert_eq!(r.client.write(&r.react("tada")).await, WriteOutcome::Refused(WRITES_OFF));
+        assert_eq!(r.writes(), 1, "only the first was sent");
+        // On again: writes go.
+        r.governor.set_reactions(true);
+        assert_eq!(r.client.write(&r.react("eyes")).await, WriteOutcome::Applied);
+        assert_eq!(r.writes(), 2);
+        // The lock wins over the switch.
+        r.governor.lock_writes();
+        r.governor.set_reactions(true);
+        assert_eq!(r.client.write(&r.react("tada")).await, WriteOutcome::Refused(WRITES_LOCKED));
+        assert_eq!(r.writes(), 2);
     });
 }
 
