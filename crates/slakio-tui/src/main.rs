@@ -83,13 +83,10 @@ fn main() -> ExitCode {
     let paths = Paths::from_env();
     let config_path = cli_config.or_else(|| paths.config_file());
     let (cfg, cfg_err) = config::load(config_path.as_deref());
-    // Whether anything may be sent at all: a value of the switch that is not understood stops
-    // the program here, as the store's does.
-    let network = match slakio_slack::governor::network_on(
-        std::env::var(slakio_slack::governor::NETWORK_ENV).ok().as_deref(),
-        &cfg.network,
-    ) {
-        Ok(on) => on && !offline,
+    // Whether anything may be sent at all, and whether writes may: a value of either switch that
+    // is not understood stops the program here, as the store's does.
+    let (network, writes) = match slakio_slack::governor::switches(|k| std::env::var(k).ok(), &cfg.network) {
+        Ok((on, writes)) => (on && !offline, writes),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(2);
@@ -102,6 +99,9 @@ fn main() -> ExitCode {
     }
     // One governor for the whole process: the sign-in check counts toward its cap too.
     let governor = Governor::new(Limits::default(), Box::new(SystemClock::default()), network);
+    if !writes {
+        governor.lock_writes();
+    }
     signin::test_credentials(&*store, store_kind);
     let local = store::Local::new(&paths, &cfg);
     let mut wiring = Wiring {

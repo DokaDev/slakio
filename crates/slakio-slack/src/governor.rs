@@ -30,16 +30,22 @@
 //!   method is not sent again until its `Retry-After` has passed ([`DEFAULT_PAUSE`] without
 //!   one); the others go on;
 //! * a **least time between two requests** of a method Slack allows only a few of a minute
-//!   ([`spacing`]: `search.messages`): one asked sooner waits for its turn.
+//!   ([`spacing`]: `search.messages`): one asked sooner waits for its turn;
+//! * **writes' own rails** ([`write`]): a small budget of their own for the whole process, a run
+//!   ceiling, one pause for every write, and a lock no setting lifts ([`WRITES_ENV`]).
 //!
 //! The defaults are far above what the client needs (its start is three requests, opening a
 //! conversation one): they are ceilings that stop a bug from flooding Slack, not a pace.
 
 mod cdn;
 mod clock;
+mod env;
+mod write;
 
 pub use cdn::{CDN_RUN_REACHED, CdnLimits, CdnSlot, HOST_PAUSE, HOST_PAUSE_MAX};
 pub use clock::{Clock, FakeClock, SystemClock};
+pub use env::{NETWORK_ENV, WRITES_ENV, network_on, switches, writes_on};
+pub use write::{WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED};
 
 use crate::error::SlackError;
 use crate::method::Method;
@@ -49,21 +55,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
-
-/// The environment variable that switches the network off for the whole process: `off`, or
-/// `on` (the default; the config file's `network` decides).
-pub const NETWORK_ENV: &str = "SLAKIO_NETWORK";
-
-/// Whether the network may be used, from [`NETWORK_ENV`] (`env`) and the config's `network`
-/// (`config`, already checked). Either one `off` wins; a value of the variable that is not
-/// understood is an error (the binary exits): a typo must not leave the network on.
-pub fn network_on(env: Option<&str>, config: &str) -> Result<bool, String> {
-    match env.map(str::to_ascii_lowercase).as_deref() {
-        None | Some("" | "on") => Ok(config != "off"),
-        Some("off") => Ok(false),
-        Some(other) => Err(format!("{NETWORK_ENV}={other} is not understood (on or off)")),
-    }
-}
 
 /// The window of the per-minute cap.
 pub const WINDOW: Duration = Duration::from_secs(60);
@@ -118,6 +109,17 @@ pub struct Limits {
     pub lane_in_flight: usize,
     /// Of the waiting places, the most one workspace's lane takes.
     pub lane_waiting: usize,
+    /// Writes in any [`WINDOW`], every workspace together.
+    pub write_per_minute: u32,
+    /// Writes in any [`HOUR`], every workspace together.
+    pub write_per_hour: u32,
+    /// Writes for the life of the process: reaching it locks writes until the program starts
+    /// again (reads go on).
+    pub write_per_process: u32,
+    /// Writes of one workspace's lane in flight at once.
+    pub lane_write_in_flight: usize,
+    /// The least time between two writes of a lane.
+    pub write_spacing: Duration,
 }
 
 impl Default for Limits {
@@ -138,6 +140,11 @@ impl Default for Limits {
             waiting: 64,
             lane_in_flight: 6,
             lane_waiting: 48,
+            write_per_minute: 12,
+            write_per_hour: 120,
+            write_per_process: 500,
+            lane_write_in_flight: 1,
+            write_spacing: Duration::from_millis(250),
         }
     }
 }
@@ -166,6 +173,8 @@ struct Counts {
     tripped: bool,
     /// What the picture hosts were asked ([`cdn`]).
     cdn: cdn::CdnCounts,
+    /// The writes let through ([`write`]).
+    writes: write::WriteCounts,
 }
 
 /// The process's rails. One is shared by every workspace's transport.
@@ -185,6 +194,8 @@ pub struct Governor {
     /// The picture hosts' budget and their asks' places ([`cdn`]).
     cdn_limits: CdnLimits,
     cdn_slots: Arc<Semaphore>,
+    /// Writes are locked for the run ([`Governor::lock_writes`]): nothing turns them on again.
+    writes_locked: std::sync::atomic::AtomicBool,
 }
 
 /// When each background request of a lane in the last hour was let through, oldest first, and
@@ -220,6 +231,10 @@ pub struct Lane {
     kept: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
     /// When each of its background requests of the last hour was let through, oldest first.
     background: Background,
+    /// Its writes in flight ([`Limits::lane_write_in_flight`]).
+    write_slots: Arc<Semaphore>,
+    /// When its next write may go ([`Limits::write_spacing`]).
+    write_next: Mutex<Duration>,
 }
 
 /// A lane's kept slot in use: it goes back to the lane when dropped.
@@ -350,6 +365,8 @@ impl Governor {
             limit: self.limits.lane_waiting,
             kept: Arc::new(Mutex::new(Arc::clone(&self.slots).try_acquire_owned().ok())),
             background,
+            write_slots: Arc::new(Semaphore::new(self.limits.lane_write_in_flight.max(1))),
+            write_next: Mutex::default(),
         }
     }
 
@@ -435,8 +452,19 @@ impl Governor {
     /// Count a request (of `lane`, when it came through one; a `picture`, when it is one) against
     /// the caps, or refuse it.
     fn count(&self, priority: Priority, lane: Option<&Lane>, picture: Pic) -> Result<(), SlackError> {
-        let now = self.clock.now();
         let mut c = self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.count_in(&mut c, priority, lane, picture)
+    }
+
+    /// [`Governor::count`], with the counts held.
+    fn count_in(
+        &self,
+        c: &mut Counts,
+        priority: Priority,
+        lane: Option<&Lane>,
+        picture: Pic,
+    ) -> Result<(), SlackError> {
+        let now = self.clock.now();
         if c.tripped {
             return Err(SlackError::CapReached { why: "the request cap of this run is reached" });
         }
@@ -474,7 +502,6 @@ impl Governor {
         }
         if c.total >= self.limits.per_process {
             c.tripped = true;
-            drop(c);
             self.stop();
             return Err(SlackError::CapReached { why: "the request cap of this run is reached" });
         }
