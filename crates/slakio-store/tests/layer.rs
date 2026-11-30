@@ -855,3 +855,71 @@ async fn a_live_reaction_is_kept_in_the_cached_row() {
     assert_eq!(kept(&p), None, "the last one removed: the reaction is gone");
     r.no_faults();
 }
+
+/// A live reaction that came while a page of its conversation was on its way stays in the kept
+/// rows when that page lands without it (Slack read the page before the reaction), and the user's
+/// own counts once though the page has it already; a page asked after the reaction is the truth.
+#[tokio::test]
+async fn a_live_reaction_survives_a_page_issued_before_it() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction-race"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let (ws, me) = (s.workspaces[0].id.clone(), s.workspaces[0].me.clone());
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let name = EmojiName::parse("eyes").unwrap();
+    let live = |user: &UserId, added: bool| Live::Reaction {
+        workspace: ws.clone(),
+        conversation: conv.conversation().clone(),
+        ts: newest.ts,
+        name: name.clone(),
+        user: user.clone(),
+        added,
+    };
+    let other = UserId::new("UOTHER0001");
+    // The page is asked for, then the reactions come, then the page lands without the other's.
+    r.ask(2, history(&conv, None));
+    let req = r.backend_next().await;
+    assert!(matches!(r.ui_next().await.event, Event::CachedHistory(_)));
+    for l in [live(&other, true), live(&me, true)] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l))).await;
+        r.ui_next().await;
+    }
+    let mut answer = page(&w, &conv, None);
+    let mine = slakio_core::model::Reaction {
+        name: slakio_core::sanitize::Remote::new("eyes"),
+        count: 1,
+        mine: true,
+        users: vec![me.clone()],
+    };
+    answer.messages.last_mut().unwrap().reactions.push(mine);
+    r.answer(req.id, Event::History(Box::new(answer.clone()))).await;
+    assert_eq!(r.ui_next().await.event, Event::History(Box::new(answer.clone())), "handed on as it came");
+    r.settled().await;
+    let eyes = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "eyes").map(|x| (x.count, x.mine, x.users.clone()))
+    };
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    let (count, mine, users) = eyes(&kept).expect("the live reaction kept over the page");
+    assert_eq!((count, mine), (2, true), "the other and the user, once");
+    assert!(users.contains(&other) && users.contains(&me), "{users:?}");
+    // A page asked after them is the truth: the other's was taken back meanwhile.
+    r.ask(3, history(&conv, None));
+    let req = r.backend_next().await;
+    r.ui_next().await;
+    r.answer(req.id, Event::History(Box::new(answer.clone()))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), Some((1, true, vec![me.clone()])), "the page asked after the reaction");
+    r.no_faults();
+}
