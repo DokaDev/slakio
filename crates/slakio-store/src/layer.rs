@@ -19,8 +19,10 @@
 //!   answer of the backend's (a cached one is extra and ends nothing).
 //!
 //! Every conversation asked for during the run, by any workspace's front, is kept from pruning
-//! (a pane may show it); one cache is shared by every workspace's front. The cache is pruned after the first boot the backend answers, and after every
-//! [`PRUNE_EVERY`] pages.
+//! (a pane may show it); one cache is shared by every workspace's front. The cache is pruned after
+//! the first page the backend answers once it booted (not at the boot: the first conversation
+//! opened is read from the cache first, never behind a prune), and after every [`PRUNE_EVERY`]
+//! pages.
 
 mod kept;
 
@@ -95,7 +97,8 @@ struct Front {
 async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
     let cache = &front.cache;
     let mut asked: HashMap<Generation, Asked> = HashMap::new();
-    let (mut pages, mut booted) = (0u32, false);
+    // The first prune is due once the backend booted; it runs after the next page kept.
+    let (mut pages, mut booted, mut due) = (0u32, false, false);
     // The newest request handed on, and the live reactions a page on its way may be missing.
     let (mut latest, mut reactions) = (Generation::default(), kept::Kept::default());
     // The workspace's last boot answer as kept: Slack's sections that follow it are kept in it.
@@ -127,10 +130,8 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                         let mine = s.only(&front.workspace);
                         cache.put_snapshot(mine.clone());
                         last = Some(mine);
-                        if !booted {
-                            booted = true;
-                            cache.prune();
-                        }
+                        due |= !booted;
+                        booted = true;
                     }
                     // A thread read only in part says nothing of what is newer: not kept.
                     (Some(Asked::Page { before, .. }), Event::History(p)) if !p.cut => {
@@ -138,7 +139,7 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                         reactions.apply(envelope.generation, &mut page);
                         cache.put_page(page, before);
                         pages += 1;
-                        if pages % PRUNE_EVERY == 0 {
+                        if std::mem::take(&mut due) || pages % PRUNE_EVERY == 0 {
                             cache.prune();
                         }
                     }

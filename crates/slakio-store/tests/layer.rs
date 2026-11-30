@@ -923,3 +923,39 @@ async fn a_live_reaction_survives_a_page_issued_before_it() {
     assert_eq!(eyes(&kept), Some((1, true, vec![me.clone()])), "the page asked after the reaction");
     r.no_faults();
 }
+
+/// The first prune of a run waits for the first page the backend answers: the newest page read
+/// for the first conversation opened after the boot is answered at once, even while a prune
+/// would hold the cache's thread (here its clock does not answer until the test lets go).
+#[tokio::test]
+async fn a_newest_page_read_is_not_held_behind_the_first_prune() {
+    let (dir, w) = (scratch("first-prune"), world());
+    first_run(&dir, &w).await;
+    let ws = snapshot(&w).workspaces[0].id.clone();
+    let store = open(&dir, false).await;
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let clock = Box::new(move || {
+        let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(20));
+        0
+    });
+    let cache = Cache::start(store, Caps::default(), clock, Box::new(|_| {})).unwrap();
+    let (inner, mut backend) = BackendHandle::pair(CAPS, 64);
+    let waits = layer::Waits { boot: Duration::MAX, page: Duration::from_secs(5) };
+    let mut ui = layer::serve(inner, cache.clone(), ws.clone(), waits, Box::new(|_| {}));
+    ui.send(Request { id: Generation(1), workspace: None, command: Command::Boot }).unwrap();
+    let req = tokio::time::timeout(Duration::from_secs(5), backend.rx.recv()).await.unwrap().unwrap();
+    backend.tx.send(Envelope { generation: req.id, event: Event::Booted(Box::new(snapshot(&w))) }).await.unwrap();
+    async fn next(ui: &mut BackendHandle) -> Event {
+        tokio::time::timeout(Duration::from_secs(10), ui.rx.recv()).await.expect("an answer").unwrap().event
+    }
+    while !matches!(next(&mut ui).await, Event::Booted(_)) {}
+    let t = target(&w, "general");
+    ui.send(Request { id: Generation(2), workspace: None, command: history(&t, None) }).unwrap();
+    let started = std::time::Instant::now();
+    let first = next(&mut ui).await;
+    assert!(matches!(first, Event::CachedHistory(_)), "the cached page, not behind a prune: {first:?}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    let _ = release.send(());
+    drop(release);
+}
