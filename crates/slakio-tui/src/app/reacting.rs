@@ -154,6 +154,14 @@ impl App {
         true
     }
 
+    /// The user's reaction `name` on the message at `ts` of `target` was sent, and Slack's answer
+    /// could not say whether it was applied (not settled yet).
+    pub fn reaction_unsure(&self, target: &Target, ts: Ts, name: &str) -> bool {
+        let Some(name) = EmojiName::parse(name) else { return false };
+        let key = (target.workspace().clone(), target.conversation().clone(), ts, name);
+        matches!(self.reacting.marks.get(&key), Some(Mark::Unknown { .. }))
+    }
+
     /// Why nothing is sent for `key` now, when its last reaction is on its way or not settled.
     fn busy(&self, key: &Key) -> Option<Label> {
         match self.reacting.marks.get(key)? {

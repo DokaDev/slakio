@@ -819,3 +819,6 @@
 "react.already" = "이미 {emoji} 이모지로 반응했습니다"
 "react.not_yours" = "{emoji} 이모지로 반응하지 않았습니다"
 "react.usage" = "이모지 이름을 쓰세요: :react tada, :unreact tada"
+"react.tip_add" = "클릭해 반응 추가"
+"react.tip_remove" = "클릭해 내 반응 취소"
+"react.tip_unsure" = "전송됐는지 확실하지 않습니다: 확인 중"

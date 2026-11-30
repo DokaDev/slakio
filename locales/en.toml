@@ -871,3 +871,6 @@
 "react.already" = "You reacted with {emoji} already"
 "react.not_yours" = "You have not reacted with {emoji}"
 "react.usage" = "Name an emoji: :react tada, :unreact tada"
+"react.tip_add" = "Click to add yours"
+"react.tip_remove" = "Click to remove yours"
+"react.tip_unsure" = "Not sure it was sent: checking"
