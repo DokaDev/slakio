@@ -20,7 +20,7 @@
 
 mod jump;
 mod net;
-mod react;
+pub(super) mod react;
 mod settings;
 mod theme_cmd;
 
@@ -210,7 +210,7 @@ impl App {
         if open_arg(line).is_some_and(|a| !a.is_empty()) {
             return Some(Item::Open);
         }
-        if let Some(add) = react::of_line(line).filter(|_| self.backend.is_some()) {
+        if let Some(add) = react::of_line(line).filter(|_| self.backend.is_some() && self.writes_allowed()) {
             return Some(Item::React(add));
         }
         // `:download cancel`: stop the downloads on their way.
@@ -431,6 +431,12 @@ impl App {
             // A theme file named whole wins over a built-in theme its name matches in part.
             _ if theme_arg(&text).is_some_and(|n| self.theme_file_there(n)) => self.theme_typed(&text, now),
             _ if self.exact_set(&text) => self.run_set(text, now),
+            // `:react` or `:unreact` typed whole while no reaction may be sent: not offered, but
+            // run, it says why nothing is sent.
+            _ if react::of_line(&text).is_some() && self.backend.is_some() && !self.writes_allowed() => {
+                self.cmdline.close();
+                self.warn(self.writes_off_why(), now);
+            }
             Some(Item::Command(i) | Item::Action(i)) if REGISTRY[i].action == react::UNDO => {
                 self.cmdline.close();
                 self.undo_reaction(true, now);

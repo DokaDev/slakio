@@ -172,7 +172,7 @@ impl App {
     }
 
     /// Why no reaction may be sent now, in words.
-    fn writes_off_why(&self) -> Msg {
+    pub(in crate::app) fn writes_off_why(&self) -> Msg {
         Msg::Label(if !self.backend.is_some_and(|c| c.reactions) {
             Label::FailReadOnly
         } else if self.prefs.writes_env.is_some() {

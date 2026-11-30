@@ -57,7 +57,7 @@ impl App {
     }
 
     /// The pane `u` was made in still shows its conversation (the same target) and its message.
-    fn undo_held(&self, u: &Undo) -> bool {
+    pub(super) fn undo_held(&self, u: &Undo) -> bool {
         let Some(p) = self.work.pane(u.pane).filter(|p| p.target == u.target) else { return false };
         self.work.timeline(p).items.iter().any(|m| m.ts == u.key.2)
     }

@@ -67,12 +67,20 @@ impl App {
     }
 
     /// Slack applied reaction `key` (added when `add`), asked from `pane` (showing `target`):
-    /// said, and kept to undo while the words show.
+    /// said, and kept to undo while the words show. The words offer `u` only where it can undo:
+    /// while reactions may be sent and the pane still holds the message.
     fn applied(&mut self, key: Key, add: bool, (pane, target): (slakio_core::layout::PaneId, Target), now: Instant) {
         let emoji = words::emoji(&key.3);
-        let msg = if add { Msg::ReactSent { emoji } } else { Msg::ReactRemoved { emoji } };
-        self.status.show_for(msg.clone(), Level::Info, super::undo::UNDO_SHOWN, now);
-        self.reacting.undo = Some(super::undo::Undo { key, add, pane, target, msg, at: now });
+        let mut undo =
+            super::undo::Undo { key, add, pane, target, msg: Msg::Label(Label::ReactNothingToUndo), at: now };
+        undo.msg = match (add, self.writes_allowed() && self.undo_held(&undo)) {
+            (true, true) => Msg::ReactSent { emoji },
+            (false, true) => Msg::ReactRemoved { emoji },
+            (true, false) => Msg::ReactSentOnly { emoji },
+            (false, false) => Msg::ReactRemovedOnly { emoji },
+        };
+        self.status.show_for(undo.msg.clone(), Level::Info, super::undo::UNDO_SHOWN, now);
+        self.reacting.undo = Some(undo);
     }
 
     /// Read the message of `key` again (from `target`), once, to settle it: a reply with its

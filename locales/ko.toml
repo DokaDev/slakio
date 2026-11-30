@@ -800,6 +800,8 @@
 "palette.emoji_arg" = "<이모지>"
 "react.sent" = "{emoji} 이모지로 반응했습니다 · u 되돌리기"
 "react.removed" = "내 {emoji} 반응을 취소했습니다 · u 되돌리기"
+"react.sent_only" = "{emoji} 이모지로 반응했습니다"
+"react.removed_only" = "내 {emoji} 반응을 취소했습니다"
 "react.too_many" = "이 메시지에는 반응을 더 달 수 없습니다"
 "react.invalid_name" = "Slack에 {emoji} 이모지가 없습니다"
 "react.not_allowed" = "여기에는 반응할 수 없습니다"

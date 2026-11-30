@@ -1,6 +1,6 @@
 //! `u` undoes the last reaction applied only in the pane it was made in, and only while that pane
 //! still shows the conversation and the message it was on: from another pane, or after the pane
-//! moved to another conversation, it sends nothing.
+//! moved to another conversation, it sends nothing. The notice offers `u` only where it can.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -95,4 +95,27 @@ fn u_after_the_pane_moved_to_another_conversation_sends_nothing() {
     s.d.now += Duration::from_secs(1);
     command(&mut s, "undo");
     assert_eq!(writes(&s), 2, "the palette undoes from anywhere");
+}
+
+#[test]
+fn the_notice_offers_u_only_while_u_can_undo() {
+    // Answered in place: `u` is offered.
+    let s = reacted();
+    assert!(s.d.status_line().contains("Reacted with :rocket: · u undo"), "{}", s.d.status_line());
+    // Reactions switched off before the answer came.
+    let mut s = opened("deploys");
+    command(&mut s, "react rocket");
+    s.d.app.prefs.config.reactions = "off".to_string();
+    answer_all(&mut s);
+    let line = s.d.status_line();
+    assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
+    // The pane moved to another conversation before the answer came.
+    let mut s = opened("deploys");
+    command(&mut s, "react rocket");
+    s.keys("h");
+    s.d.list_cursor_on("general");
+    s.keys("enter");
+    answer_all(&mut s);
+    let line = s.d.status_line();
+    assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
 }

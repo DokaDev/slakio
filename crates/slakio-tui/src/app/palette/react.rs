@@ -25,7 +25,7 @@ pub(super) fn name_of(line: &str) -> &str {
 }
 
 /// `action` sends a reaction: offered only while one may be sent.
-pub(super) fn writes(action: Action) -> bool {
+pub(in crate::app) fn writes(action: Action) -> bool {
     matches!(action, Action::Pane(PaneAction::React | PaneAction::Unreact | PaneAction::UndoReaction))
 }
 

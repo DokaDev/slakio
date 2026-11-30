@@ -74,13 +74,14 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
+        let writes = self.writes_allowed();
         if let Some(h) = self.help.as_mut() {
             let by = match m.kind {
                 MouseEventKind::ScrollDown => 1,
                 MouseEventKind::ScrollUp => -1,
                 _ => return false,
             };
-            let n = h.rows(&self.keymap, &self.i18n).len();
+            let n = h.rows(&self.keymap, &self.i18n, writes).len();
             h.step(by, n);
             return true;
         }

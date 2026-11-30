@@ -852,6 +852,8 @@
 "palette.emoji_arg" = "<emoji>"
 "react.sent" = "Reacted with {emoji} · u undo"
 "react.removed" = "Removed your {emoji} · u undo"
+"react.sent_only" = "Reacted with {emoji}"
+"react.removed_only" = "Removed your {emoji}"
 "react.too_many" = "This message cannot take more reactions"
 "react.invalid_name" = "Slack has no emoji {emoji}"
 "react.not_allowed" = "Reactions are not allowed here"
