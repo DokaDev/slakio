@@ -17,6 +17,7 @@ mod probe;
 mod sidebar_probe;
 mod status_probe;
 
+pub(crate) use probe::{REACTOR_LINES_MAX, reactors};
 pub(crate) use sidebar_probe::starred;
 pub(crate) use status_probe::{STATUS_LINES_MAX, self_status, statuses};
 

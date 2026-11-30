@@ -13,8 +13,8 @@ use crate::method::Method;
 use crate::request::Call;
 use crate::wire;
 use serde_json::{Map, Value, json};
-use slakio_core::diag::Kind;
-use slakio_core::model::{Org, Presence, User, UserId, WorkspaceId};
+use slakio_core::diag::{Diag, Kind};
+use slakio_core::model::{Message, Org, Presence, REACTION_NAMED_MAX, User, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,6 +38,8 @@ pub(crate) struct People {
     team: Mutex<Option<String>>,
     /// How many lookup status lines the diagnostics were given this session.
     status_lines: AtomicUsize,
+    /// How many reactor lines the diagnostics were given this session.
+    reactor_lines: AtomicUsize,
 }
 
 impl People {
@@ -104,6 +106,19 @@ impl People {
             return if u.avatar.is_some() { "pictured" } else { "unpictured" };
         }
         if self.unnamed.lock().unwrap_or_else(PoisonError::into_inner).contains(id) { "unnamed" } else { "unknown" }
+    }
+
+    /// Tell the diagnostics where the people of `kept` (of `ids` who reacted, [`reactors`])
+    /// stand before a lookup: counts only, at most [`crate::shape::REACTOR_LINES_MAX`] lines a
+    /// session.
+    pub(crate) fn probe_reactors(&self, diag: &Diag, ids: usize, kept: &[String]) {
+        if !diag.on() || ids == 0 {
+            return;
+        }
+        if self.reactor_lines.fetch_add(1, Ordering::Relaxed) < crate::shape::REACTOR_LINES_MAX {
+            let standings: Vec<&str> = kept.iter().map(|id| self.standing(id)).collect();
+            crate::shape::reactors(diag, ids, &standings);
+        }
     }
 
     /// The people of `ids` (in no order), those not known yet looked up first: in batches of
@@ -196,6 +211,24 @@ impl People {
         }
         answer
     }
+}
+
+/// The people who reacted to `messages` that a tip may name, to be looked up with the authors:
+/// of each reaction the first [`REACTION_NAMED_MAX`] other than the user (`me`), each once; and
+/// how many people other than the user the reactions name in all (each once).
+pub(crate) fn reactors(messages: &[Message], me: Option<&UserId>) -> (Vec<String>, usize) {
+    let (mut kept, mut seen, mut all) = (Vec::new(), HashSet::new(), HashSet::new());
+    for r in messages.iter().flat_map(|m| &m.reactions) {
+        let others =
+            r.users.iter().map(UserId::as_str).filter(|u| !u.is_empty() && me.is_none_or(|me| me.as_str() != *u));
+        for (i, u) in others.enumerate() {
+            all.insert(u);
+            if i < REACTION_NAMED_MAX && seen.insert(u) {
+                kept.push(u.to_string());
+            }
+        }
+    }
+    (kept, all.len())
 }
 
 /// Keep `u`, replacing what was known of them: a new photo replaces the old one, and one Slack

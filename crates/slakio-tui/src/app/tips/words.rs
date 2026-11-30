@@ -12,7 +12,7 @@ use slakio_core::i18n::{I18n, Label, Msg};
 use slakio_core::model::{Status, Ts, WorkspaceId};
 
 /// The most a tip names (the user counts as one); the rest are counted.
-pub const NAMES_MAX: usize = 3;
+pub const NAMES_MAX: usize = slakio_core::model::REACTION_NAMED_MAX;
 
 /// Who reacted, as a tip words it.
 #[derive(Clone, Debug, PartialEq, Eq)]

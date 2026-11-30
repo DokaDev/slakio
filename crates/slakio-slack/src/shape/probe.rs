@@ -127,6 +127,31 @@ pub(super) fn reactions(diag: &Diag, messages: &[Value], page: &str) {
     }
 }
 
+/// How many reactor lines ([`reactors`]) one session writes at most.
+pub(crate) const REACTOR_LINES_MAX: usize = 32;
+
+/// The people who reacted to a page's messages: how many the reactions name besides the user
+/// (`ids`), how many of them are looked up with the authors (`kept`: a reaction's first few), and
+/// where those stand before the lookup (`standings`, [`People::standing`] words: `pictured`,
+/// `unpictured`, `unnamed`, `unknown`). Counts only, never an id or a name.
+///
+/// [`People::standing`]: crate::people::People::standing
+pub(crate) fn reactors(diag: &Diag, ids: usize, standings: &[&str]) {
+    let count = |w: &str| standings.iter().filter(|s| **s == w).count().to_string();
+    let (ids, kept) = (ids.to_string(), standings.len().to_string());
+    let (pictured, unpictured, unnamed, unknown) =
+        (count("pictured"), count("unpictured"), count("unnamed"), count("unknown"));
+    let pairs = [
+        ("ids", ids.as_str()),
+        ("kept", kept.as_str()),
+        ("pictured", pictured.as_str()),
+        ("unpictured", unpictured.as_str()),
+        ("unnamed", unnamed.as_str()),
+        ("unknown", unknown.as_str()),
+    ];
+    diag.line(Kind::ReactionShape, Stage::Counted, "reactors", &pairs);
+}
+
 /// The rich-text emoji elements (`{"type": "emoji", …}`) in `v`, to the blocks' depth.
 fn elements<'a>(v: Option<&'a Value>, depth: usize, out: &mut Vec<&'a Value>) {
     if depth > 8 || out.len() >= super::ENTRIES_MAX {

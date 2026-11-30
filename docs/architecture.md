@@ -452,7 +452,8 @@ is refused before any request, and a newer page of the same conversation or thre
 the one in flight: that one is cancelled (before it is sent, or by dropping its answer) and
 answered `Busy`. Pages of different targets never cancel each other, so the panes of a restored
 layout each load; the governor paces them. Opening a conversation waits 200 ms first. People are named by id lookups, never a directory listing: a view brings some of its
-authors along, the rest (and the DMs' people at the start) are asked of the edge cache's
+authors along, the rest (with the first three people of each reaction, the most a tip names,
+and the DMs' people at the start) are asked of the edge cache's
 `users/info` in batches of 80, each id once a session (kept in memory); until then an id shows.
 A start reads, besides `client.userBoot`, the unread counts (`client.counts`; when they
 fail the snapshot says so, `Snapshot::counts_failed`, and the UI and the cache keep the counts

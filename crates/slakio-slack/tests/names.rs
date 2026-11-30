@@ -4,7 +4,7 @@
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, Generation, Request};
 use slakio_core::model::{ConversationKind, Target};
 use slakio_core::secret::Credentials;
-use slakio_fake::FakeSlack;
+use slakio_fake::{FakeSlack, Fault};
 use slakio_slack::Client;
 use slakio_slack::adapter::LOOKUP_BATCH;
 use slakio_slack::governor::{FakeClock, Governor, Limits};
@@ -86,5 +86,64 @@ fn dms_and_authors_show_names_looked_up_in_batches_once() {
         let _ = next(&mut handle).await;
         assert_eq!(lookups(&fake).len(), before);
         assert!(fake.methods().iter().all(|m| m != "users.list"), "never a directory");
+    });
+}
+
+/// People of the workspace of `world` no lookup asked for yet (by id), not the user, nor a bot.
+fn unasked(world: &World, fake: &FakeSlack, n: usize) -> Vec<String> {
+    let s = world.snapshot();
+    let ws = &s.workspaces[0];
+    let asked: HashSet<String> = lookups(fake).into_iter().flatten().collect();
+    let people = s.users.iter().filter(|u| u.workspace == ws.id && u.id != ws.me && !u.bot);
+    let ids: Vec<String> = people.map(|u| u.id.as_str().to_string()).filter(|id| !asked.contains(id)).take(n).collect();
+    assert_eq!(ids.len(), n, "enough people not asked yet");
+    ids
+}
+
+#[test]
+fn who_reacted_is_looked_up_with_the_authors_the_first_three_of_a_reaction() {
+    rt().block_on(async {
+        let fake = FakeSlack::start(World::new(7)).await.unwrap();
+        let world = World::new(7);
+        let s = world.snapshot();
+        let ws = s.workspaces[0].clone();
+        let governor = Governor::new(Limits::default(), Box::new(FakeClock::default()), true);
+        let client = Client::new(Credentials::new(TOKEN, "c"), Endpoints::local(fake.addr()).unwrap(), governor);
+        let mut handle = slakio_slack::serve(client);
+        ask(&handle, 1, Command::Boot);
+        let Event::Booted(_) = next(&mut handle).await.event else { panic!("booted") };
+        let boot_lookups = lookups(&fake).len();
+
+        // The user's own message, with five people on one reaction and the user and one more on
+        // another: of the first, three are looked up; of the second, the one other than the user.
+        let people = unasked(&world, &fake, 6);
+        let me = ws.me.as_str();
+        let message = serde_json::json!({"type": "message", "ts": "1700000100.000000", "user": me, "text": "hi",
+        "reactions": [
+            {"name": "eyes", "count": 5, "users": people[..5]},
+            {"name": "wave", "count": 2, "users": [me, people[5].as_str()]},
+        ]});
+        fake.fail_next("conversations.history", Fault::Answer(serde_json::json!({"ok": true, "messages": [message]})));
+        let channel = s.conversations.iter().find(|c| c.workspace == ws.id && c.name == "general").unwrap();
+        let target = Target::Conversation { workspace: ws.id.clone(), conversation: channel.id.clone() };
+        let before = Some(slakio_core::model::Ts(1_800_000_000_000_000));
+        ask(&handle, 2, Command::History { target, before, limit: 28 });
+        let Event::History(page) = next(&mut handle).await.event else { panic!("a page") };
+
+        let all = lookups(&fake);
+        assert_eq!(all.len(), boot_lookups + 1, "who reacted in one lookup: {all:?}");
+        let asked: HashSet<&String> = all[boot_lookups].iter().collect();
+        let want: HashSet<&String> = [&people[0], &people[1], &people[2], &people[5]].into_iter().collect();
+        assert_eq!(asked, want, "the first three of a reaction, never the user");
+        for id in [&people[0], &people[1], &people[2], &people[5]] {
+            let named = page.users.iter().find(|u| u.id.as_str() == id).unwrap_or_else(|| panic!("{id} named"));
+            let person = s.users.iter().find(|u| u.id.as_str() == id).unwrap();
+            assert_eq!(named.display_name.unsanitized(), person.display_name.unsanitized());
+        }
+        for id in &people[3..5] {
+            assert!(page.users.iter().all(|u| u.id.as_str() != id), "{id} past the first three: not looked up");
+        }
+        let r = &page.messages[0].reactions[0];
+        assert_eq!((r.count, r.users.len()), (5, 5), "everyone who reacted is kept, named or not");
     });
 }

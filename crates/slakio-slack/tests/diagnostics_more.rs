@@ -453,3 +453,56 @@ fn every_view_page_gives_the_people_probe_and_the_first_the_reactions() {
         }
     });
 }
+
+/// Who reacted to a page's messages is told by where they stand before its lookup: counts only,
+/// never an id or a name.
+#[test]
+fn the_reactor_probe_counts_who_reacted_by_standing_and_logs_no_id() {
+    rt().block_on(async {
+        let mut r = Run::new("reactors", None).await;
+        let Event::Booted(b) = r.ask(Command::Boot).await else { panic!("booted") };
+        let me = b.workspaces[0].me.as_str().to_string();
+        let world = World::demo();
+        let s = world.snapshot();
+        let asked: Vec<String> = (r.fake.log().iter().filter(|l| l.method() == "users/info"))
+            .flat_map(|l| {
+                let body: serde_json::Value = serde_json::from_str(&l.body).unwrap();
+                body["updated_ids"].as_object().unwrap().keys().cloned().collect::<Vec<_>>()
+            })
+            .collect();
+        let people: Vec<&slakio_core::model::User> = (s.users.iter())
+            .filter(|u| u.workspace == s.workspaces[0].id && u.id.as_str() != me && !u.bot)
+            .filter(|u| !asked.contains(&u.id.to_string()))
+            .take(4)
+            .collect();
+        assert_eq!(people.len(), 4, "enough people nobody named");
+        let ids: Vec<&str> = people.iter().map(|u| u.id.as_str()).collect();
+        let page = |ts: &str, users: Vec<&str>| {
+            let message = json!({"type": "message", "ts": ts, "user": me, "text": "hi",
+                "reactions": [{"name": "wave", "count": users.len(), "users": users}]});
+            json!({"ok": true, "messages": [message]})
+        };
+        // The first page names one of them; the next has them all, and the user.
+        r.fake.fail_next("conversations.history", Fault::Answer(page("1700000100.000000", vec![ids[0]])));
+        let before = Some(slakio_core::model::Ts(1_800_000_000_000_000));
+        let Event::History(first) = r.ask(Command::History { target: general(), before, limit: 28 }).await else {
+            panic!("a page")
+        };
+        let known = first.users.iter().find(|u| u.id.as_str() == ids[0]).expect("named");
+        let standing = if known.avatar.is_some() { "pictured=1 unpictured=0" } else { "pictured=0 unpictured=1" };
+        let all = vec![me.as_str(), ids[0], ids[1], ids[2], ids[3]];
+        r.fake.fail_next("conversations.history", Fault::Answer(page("1700000200.000000", all)));
+        let before = Some(slakio_core::model::Ts(1_800_000_000_000_001));
+        assert!(matches!(r.ask(Command::History { target: general(), before, limit: 28 }).await, Event::History(_)));
+        let text = r.text();
+        has(&text, "reaction-shape counted reactors ids=1 kept=1 pictured=0 unpictured=0 unnamed=0 unknown=1");
+        has(&text, &format!("reaction-shape counted reactors ids=4 kept=3 {standing} unnamed=0 unknown=2"));
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains("reactors")).collect();
+        assert_eq!(lines.len(), 2, "one line a page: {lines:?}");
+        for secret in
+            ids.iter().copied().chain([me.as_str()]).chain(people.iter().map(|u| u.display_name.unsanitized()))
+        {
+            assert!(lines.iter().all(|l| !l.contains(secret)), "{secret:?} in {lines:?}");
+        }
+    });
+}

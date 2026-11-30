@@ -477,3 +477,36 @@ fn the_lookup_status_line_stops_at_its_session_cap() {
         assert_eq!(told, crate::shape::STATUS_LINES_MAX, "{lookups} lookups, capped lines");
     });
 }
+
+#[test]
+fn who_reacted_is_the_first_three_of_each_reaction_but_the_user_each_once_all_counted() {
+    use slakio_core::model::{Message, Reaction, Ts};
+    let reaction = |users: &[&str]| Reaction {
+        name: Remote::new("eyes"),
+        count: users.len() as u32,
+        mine: false,
+        users: users.iter().map(|u| UserId::new(*u)).collect(),
+    };
+    let message = |reactions: Vec<Reaction>| Message {
+        ts: Ts(1),
+        user: UserId::new("UME"),
+        text: Remote::new("hi"),
+        thread: None,
+        reactions,
+        edited: false,
+        files: Vec::new(),
+        emoji_pictures: Vec::new(),
+        system: None,
+    };
+    let messages = [
+        message(vec![reaction(&["UME", "UA", "UB", "", "UC", "UD"]), reaction(&["UB", "UE"])]),
+        message(vec![reaction(&["UA", "UF", "UG", "UH"])]),
+    ];
+    let me = UserId::new("UME");
+    let (kept, ids) = reactors(&messages, Some(&me));
+    assert_eq!(kept, ["UA", "UB", "UC", "UE", "UF", "UG"], "three a reaction, never the user, each once");
+    assert_eq!(ids, 8, "everyone but the user counted, each once");
+    let (kept, ids) = reactors(&messages, None);
+    assert_eq!(kept, ["UME", "UA", "UB", "UE", "UF", "UG"], "without the user known, they are one of three");
+    assert_eq!(ids, 9);
+}

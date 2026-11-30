@@ -348,8 +348,9 @@ pub(crate) async fn history(
     Ok(named(client, ctx, page, everyone, bots, me.as_ref(), priority).await)
 }
 
-/// `page` with its authors by name (`everyone`'s, when given, else its messages'): what the view
-/// brought, else looked up (in batches); not the user, nor a bot (named by the name it posts as).
+/// `page` with its authors by name (`everyone`'s, when given, else its messages'), and the first
+/// few who reacted to its messages ([`crate::people::reactors`]): what the view brought, else
+/// looked up (in the same batches); not the user, nor a bot (named by the name it posts as).
 /// The user's own record comes along when a photo of them is known (a page told it; nothing is
 /// asked), so a photo the start had not is shown once one is known.
 pub(crate) async fn named(
@@ -361,8 +362,11 @@ pub(crate) async fn named(
     me: Option<&UserId>,
     priority: Priority,
 ) -> Page {
-    let everyone = everyone.unwrap_or_else(|| page.messages.iter().map(|m| m.user.as_str().to_string()).collect());
+    let mut everyone = everyone.unwrap_or_else(|| page.messages.iter().map(|m| m.user.as_str().to_string()).collect());
     let mine = me.filter(|me| everyone.iter().any(|u| u == me.as_str()));
+    let (reactors, ids) = crate::people::reactors(&page.messages, me);
+    ctx.people.probe_reactors(client.diag(), ids, &reactors);
+    everyone.extend(reactors);
     let authors: Vec<String> = everyone
         .into_iter()
         .filter(|u| !u.is_empty() && me.is_none_or(|me| me.as_str() != u) && !bots.contains_key(u))
