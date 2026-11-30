@@ -12,7 +12,9 @@
 //! backend had not answered then is answered once, as failed for the network (asking again may
 //! help), and nothing more of the old backend is handed up.
 
-use slakio_core::backend::{BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Request};
+use slakio_core::backend::{
+    BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Request, refused,
+};
 use slakio_core::model::WorkspaceId;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -40,7 +42,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Download { .. }
         | Command::Cancel { .. }
         | Command::Image { .. }
-        | Command::Emoji => request.workspace.as_ref(),
+        | Command::Emoji
+        | Command::React { .. } => request.workspace.as_ref(),
     }
 }
 
@@ -89,6 +92,7 @@ fn ends(event: &Event) -> bool {
             | Event::Cancelled { .. }
             | Event::Image { .. }
             | Event::Emoji { .. }
+            | Event::Reacted(_)
             | Event::Failed { .. }
     )
 }
@@ -158,6 +162,8 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
     let caps = Capabilities {
         demo: backends.iter().any(|(_, b)| b.capabilities.demo),
         read_only: backends.iter().all(|(_, b)| b.capabilities.read_only),
+        // Each workspace's own backend decides again for its requests.
+        reactions: backends.iter().any(|(_, b)| b.capabilities.reactions),
     };
     let (handle, mut end) = BackendHandle::pair(caps, BOUND);
     let served: Vec<Served> = backends
@@ -188,9 +194,7 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
                         }
                         refused
                     }
-                    None => {
-                        Some(Envelope::failed(request.id, FailKind::Auth, "no workspace signed in for this request"))
-                    }
+                    None => Some(refused(&request, FailKind::Auth, "no workspace signed in for this request")),
                 }
             };
             if let Some(failed) = refused

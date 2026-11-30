@@ -201,7 +201,7 @@ fn an_answer_brings_the_backends_clock() {
 
 #[tokio::test]
 async fn a_late_answer_wakes_the_loop() {
-    let caps = Capabilities { demo: false, read_only: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false };
     let (mut handle, mut end) = BackendHandle::pair(caps, 4);
     let mut app = App::new(Lang::En, Theme::terminal());
     app.resize(80, 24);
@@ -234,7 +234,7 @@ async fn the_demo_behind_its_handle_answers_in_the_same_turn() {
 
 #[tokio::test]
 async fn a_backend_that_is_gone_fails_the_request_at_once() {
-    let caps = Capabilities { demo: false, read_only: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false };
     let (mut handle, end) = BackendHandle::pair(caps, 4);
     drop(end);
     let mut app = App::new(Lang::En, Theme::terminal());
@@ -252,7 +252,7 @@ struct Counting {
 
 impl slakio_core::backend::Backend for Counting {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: true }
+        Capabilities { demo: true, read_only: true, reactions: false }
     }
 
     fn send(&mut self, request: slakio_core::backend::Request) {

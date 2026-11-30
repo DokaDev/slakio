@@ -115,7 +115,13 @@ fn once_signed_in_the_app_connects_and_says_where() {
             user: String::new(),
         },
     ];
-    app.signed_in(Capabilities { demo: false, read_only: false }, &signed, None, &["Example".into()], now);
+    app.signed_in(
+        Capabilities { demo: false, read_only: false, reactions: false },
+        &signed,
+        None,
+        &["Example".into()],
+        now,
+    );
     assert_eq!(app.sign_in(), None);
     assert!(app.read_only(), "each workspace is read-only");
     let asked = app.take_commands(std::time::Instant::now());
@@ -158,7 +164,13 @@ fn signing_in_beside_a_workspace_says_it_adds_one_and_lands_on_the_one_added() {
             user: String::new(),
         },
     ];
-    app.signed_in(Capabilities { demo: false, read_only: true }, &signed, Some(&signed[1].id), &["B side".into()], now);
+    app.signed_in(
+        Capabilities { demo: false, read_only: true, reactions: false },
+        &signed,
+        Some(&signed[1].id),
+        &["B side".into()],
+        now,
+    );
     assert_eq!(app.workspace(), 1, "B, just added, is shown");
     assert_eq!(app.model.workspaces()[0].id, signed[0].id);
     assert!(app.signed_in_already().is_empty(), "signing in is done");

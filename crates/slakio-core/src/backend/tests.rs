@@ -38,7 +38,7 @@ fn only_a_change_is_refused_and_every_command_is_classified() {
 
 #[test]
 fn a_full_queue_is_busy_and_a_gone_backend_offline() {
-    let caps = Capabilities { demo: false, read_only: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false };
     let (handle, end) = BackendHandle::pair(caps, 1);
     assert!(handle.send(request(Command::Boot)).is_ok());
     let full = handle.send(request(Command::Boot)).expect_err("no room");
@@ -109,4 +109,58 @@ fn a_workspace_s_new_sections_take_the_place_of_its_own_among_the_others() {
     // Kept from a snapshot without the workspace's sections: nothing changes.
     s.keep_sections(&t2, &Snapshot::default());
     assert_eq!(s.sections.len(), 3);
+}
+
+fn react(add: bool) -> Command {
+    Command::React {
+        conversation: ConversationId::new("C1"),
+        ts: crate::model::Ts(1),
+        name: crate::emoji_name::EmojiName::parse("eyes").unwrap(),
+        add,
+    }
+}
+
+#[test]
+fn allows_is_exhaustive_and_denies_save_and_react_without_the_capability() {
+    let mut commands = every_command();
+    commands.extend([react(true), react(false), Command::Emoji]);
+    for (read_only, reactions) in [(true, false), (true, true), (false, false), (false, true)] {
+        let caps = Capabilities { demo: false, read_only, reactions };
+        for command in &commands {
+            let allowed = match command {
+                Command::Save { .. } => !read_only,
+                Command::React { .. } => reactions,
+                _ => true,
+            };
+            assert_eq!(caps.allows(command), allowed, "{caps:?} {command:?}");
+        }
+    }
+    // Refused at the handle: a reaction's answer is `Reacted`, never `Failed`.
+    let caps = Capabilities { demo: false, read_only: true, reactions: false };
+    let (handle, _end) = BackendHandle::pair(caps, 4);
+    let refused = handle.send(request(react(true))).expect_err("no reactions");
+    match refused.event {
+        Event::Reacted(r) => {
+            assert!(r.add && matches!(r.outcome, WriteOutcome::Refused { kind: FailKind::ReadOnly, .. }), "{r:?}");
+            assert_eq!(r.request, Generation(3));
+        }
+        other => panic!("{other:?}"),
+    }
+    let save = Command::Save { item: SavedId::new("S1"), change: SavedChange::Clear };
+    let refused = handle.send(request(save)).expect_err("read only");
+    assert!(matches!(refused.event, Event::Failed { kind: FailKind::ReadOnly, .. }));
+    assert!(handle.send(request(Command::Boot)).is_ok());
+    // With the capability it goes; a full queue or a gone backend answers a reaction as `Reacted`.
+    let caps = Capabilities { demo: false, read_only: true, reactions: true };
+    let (handle, end) = BackendHandle::pair(caps, 1);
+    assert!(handle.send(request(react(true))).is_ok());
+    let full = handle.send(request(react(false))).expect_err("no room");
+    let refused_for = |e: &Envelope, kind: FailKind| matches!(&e.event, Event::Reacted(r) if matches!(&r.outcome, WriteOutcome::Refused { kind: k, .. } if *k == kind));
+    assert!(refused_for(&full, FailKind::Busy), "{full:?}");
+    drop(end);
+    let gone = handle.send(request(react(false))).expect_err("gone");
+    assert!(refused_for(&gone, FailKind::Offline), "{gone:?}");
+    // A read-only backend's refusal of a change is a `Reacted` for a reaction too.
+    let refused = refuse_change(&request(react(true))).expect("a change");
+    assert!(matches!(refused.event, Event::Reacted(_)), "{refused:?}");
 }

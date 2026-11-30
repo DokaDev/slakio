@@ -29,7 +29,7 @@ pub struct ScriptedBackend {
 impl ScriptedBackend {
     pub fn new(read_only: bool) -> Self {
         Self {
-            caps: Capabilities { demo: false, read_only },
+            caps: Capabilities { demo: false, read_only, reactions: false },
             held: Vec::new(),
             log: Vec::new(),
             snapshot: None,

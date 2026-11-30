@@ -48,7 +48,7 @@ fn ids() -> (WorkspaceId, WorkspaceId) {
 /// counts the requests it is handed (`asked`) and, once `gone`, refuses each for the sign-in.
 fn revocable(gone: Arc<AtomicBool>, asked: Arc<AtomicUsize>) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false }, 16);
+    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false, reactions: false }, 16);
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -266,7 +266,7 @@ fn holding(
     hold: fn(&Command) -> bool,
 ) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false }, 16);
+    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false, reactions: false }, 16);
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -325,7 +325,7 @@ fn again_as(user: String) -> [SignedIn; 1] {
 fn requests_the_replaced_backend_had_not_answered_are_answered_once_as_failed_for_the_network() {
     rt().block_on(async {
         let (ia, ib) = ids();
-        let caps = Capabilities { demo: false, read_only: false };
+        let caps = Capabilities { demo: false, read_only: false, reactions: false };
         let (old, mut old_end) = BackendHandle::pair(caps, 16);
         let (b, _b_end) = BackendHandle::pair(caps, 16);
         let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
@@ -489,7 +489,7 @@ fn a_change_refused_for_the_sign_in_marks_the_workspace_signed_out() {
 fn a_workspace_refused_at_the_start_while_shown_from_the_cache_says_run_slakio_login() {
     rt().block_on(async {
         let (ia, ib) = ids();
-        let caps = Capabilities { demo: false, read_only: false };
+        let caps = Capabilities { demo: false, read_only: false, reactions: false };
         // A's backend: the cache's boot first, then Slack refuses the sign-in.
         let (a, mut a_end) = BackendHandle::pair(caps, 16);
         let cached = World::demo().snapshot().only(&ia);

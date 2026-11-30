@@ -38,7 +38,7 @@ impl DemoBackend {
 
 impl Backend for DemoBackend {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: false }
+        Capabilities { demo: true, read_only: false, reactions: false }
     }
 
     fn send(&mut self, request: Request) {
@@ -93,6 +93,12 @@ impl Backend for DemoBackend {
             }
             // Every download is answered as it is asked for: none is still on its way.
             Command::Cancel { request } => Event::Cancelled { request, stopping: false },
+            // The demo has no reactions to write (its capabilities say so): refused, as a write.
+            Command::React { .. } => {
+                let refused = slakio_core::backend::refused(&request, FailKind::ReadOnly, "demo");
+                self.ready.push_back(refused);
+                return;
+            }
             // A change that does not apply changes nothing; the answer is the list as it is.
             Command::Save { item, change } => {
                 self.world.change_saved(&item, change);
