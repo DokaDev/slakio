@@ -119,3 +119,27 @@ fn the_notice_offers_u_only_while_u_can_undo() {
     let line = s.d.status_line();
     assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
 }
+
+/// A reaction applied under one of the workspace's own names is not settled until its message is
+/// read again (Slack may keep it under another name), and `u` cannot undo it meanwhile: its
+/// notice does not offer `u`.
+#[test]
+fn the_notice_of_a_workspace_emoji_not_settled_does_not_offer_u() {
+    let mut s = opened("deploys");
+    let ws = s.d.app.focused_pane().unwrap().target().workspace().clone();
+    // The workspace's own list, read as a frame wants it.
+    let _ = s.d.app.images.customs.get(&ws, "blob-dance");
+    s.d.app.ask_images(s.d.now);
+    s.pump();
+    let i = s.b.held.iter().position(|r| r.command == Command::Emoji).expect("the list asked for");
+    s.b.answer(i);
+    s.pump();
+    command(&mut s, "react blob-dance");
+    let i = s.b.held.iter().position(is_write).expect("sent");
+    s.b.answer(i);
+    s.pump();
+    let line = s.d.status_line();
+    assert!(line.contains("Reacted with :blob-dance:") && !line.contains("u undo"), "{line}");
+    s.keys("u");
+    assert_eq!(writes(&s), 1, "nothing undone while it is not settled");
+}
