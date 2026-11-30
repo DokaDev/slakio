@@ -1,6 +1,7 @@
 //! `slakio` binary: parses the command line, owns the terminal and runs the event loop.
 
 mod cli;
+mod effects;
 mod inapp;
 mod pictures;
 mod saving;
@@ -29,14 +30,14 @@ use slakio_slack::request::Endpoints;
 use slakio_tui::app::model::SignedIn as SignedInTo;
 use slakio_tui::app::signin::Pasted;
 use slakio_tui::app::status::Level;
-use slakio_tui::app::{App, Effect, Settings};
+use slakio_tui::app::{App, Settings};
 use slakio_tui::demo::DemoBackend;
 use slakio_tui::exchange;
 use slakio_tui::layout_file::{self, LayoutFile};
-use slakio_tui::terminal::{Cursor, cursor_shape, osc52};
+use slakio_tui::terminal::{Cursor, cursor_shape};
 use slakio_tui::theme::{Background, Look};
 use slakio_tui::ui;
-use std::io::{self, IsTerminal, Stdout, Write};
+use std::io::{self, IsTerminal, Stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -524,24 +525,8 @@ async fn run(
         if let Some(b) = backend.as_mut() {
             redraw |= exchange::pump(&mut app, b).await;
         }
-        for effect in app.take_effects() {
-            match effect {
-                Effect::Copy(text) => {
-                    let mut out = io::stdout();
-                    out.write_all(osc52(&text).as_bytes())?;
-                    out.flush()?;
-                }
-                Effect::Record { context, fault } => ErrorLog::new(saved.errors.clone()).record(context, &fault),
-                Effect::SignIn(pasted) => inapp::start(&mut signing_in, wiring.clone().sign_in_app(pasted)),
-                Effect::DesktopPick(t) => inapp::start(&mut signing_in, wiring.clone().sign_in_desktop_all(t)),
-                Effect::Network(on) => app.net_switched(on, wiring.governor.switch(on), Instant::now()),
-                Effect::SignInAgain(team) if scanning.is_none() => scanning = inapp::offer(&mut app, wiring, team),
-                Effect::SignInAgain(_) => {}
-                Effect::Save { key, value } => redraw |= saved.save(key, &value, &mut app),
-                e @ (Effect::OpenLink(_) | Effect::OpenFile(_)) => saved.outside(e, &mut app),
-                Effect::Decode(job) => decodes.start(job),
-            }
-        }
+        let running = effects::Running { signing_in: &mut signing_in, scanning: &mut scanning, decodes: &decodes };
+        redraw |= effects::apply(&mut app, &mut saved, wiring, running)?;
         saved.keep_layout(&app, false);
         // The pictures a frame would have shown are asked for at once (the backend's turn
         // comes first again).
