@@ -156,23 +156,8 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                             }
                             cache.put_people(users);
                         }
-                        // A reaction is kept in its message's rows; the user's own told by the
-                        // boot answer's account (none before one: left to the next read).
-                        slakio_core::backend::Live::Reaction { workspace, conversation, ts, name, user, added }
-                            if *workspace == front.workspace =>
-                        {
-                            let me = last.iter().flat_map(|s| &s.workspaces).find(|w| w.id == *workspace).map(|w| &w.me);
-                            if let Some(me) = me {
-                                cache.put_reaction(crate::cache::Reacted {
-                                    workspace: workspace.clone(),
-                                    conversation: conversation.clone(),
-                                    ts: *ts,
-                                    name: name.clone(),
-                                    user: user.clone(),
-                                    me: me == user,
-                                    added: *added,
-                                });
-                            }
+                        r @ slakio_core::backend::Live::Reaction { workspace, .. } if *workspace == front.workspace => {
+                            keep_reaction(cache, last.as_ref(), r);
                         }
                         _ => {}
                     },
@@ -184,6 +169,22 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
             }
         }
     }
+}
+
+/// Keep reaction update `live` in its message's rows; the user's own told by the boot answer
+/// `last`'s account (none before one: left to the next read).
+fn keep_reaction(cache: &Cache, last: Option<&slakio_core::backend::Snapshot>, live: &slakio_core::backend::Live) {
+    let slakio_core::backend::Live::Reaction { workspace, conversation, ts, name, user, added } = live else { return };
+    let Some(me) = last.iter().flat_map(|s| &s.workspaces).find(|w| w.id == *workspace).map(|w| &w.me) else { return };
+    cache.put_reaction(crate::cache::Reacted {
+        workspace: workspace.clone(),
+        conversation: conversation.clone(),
+        ts: *ts,
+        name: name.clone(),
+        user: user.clone(),
+        me: me == user,
+        added: *added,
+    });
 }
 
 /// Note what `request` asks for, and the cache's answer to give first, if it has one.
