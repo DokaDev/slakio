@@ -160,6 +160,13 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
             if theme.kind != Kind::Truecolor {
                 // Without colour the row turns the other way round, whatever the selection did.
                 assert_ne!(reversed(&d), was, "{n}: reversed the other way");
+                // With colours of the terminal's own, the hint is never in its row's colour.
+                if theme.kind == Kind::Ansi {
+                    let x = inner(&d).right() - 1 - 13;
+                    let hint = d.buffer()[(x, y)].clone();
+                    assert_eq!(hint.symbol(), "V", "{n}: the hint shows");
+                    assert_ne!(hint.fg, hint.bg, "{n}: the hint {:?} on {:?}", hint.fg, hint.bg);
+                }
                 continue;
             }
             let ons = if select { vec![theme.selection, theme.bg] } else { vec![theme.bg, theme.hover] };
