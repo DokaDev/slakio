@@ -579,3 +579,19 @@ fn u_works_only_while_the_toast_shows_in_its_pane_and_uses_the_stored_ids() {
     command(&mut s, "undo");
     assert_eq!(writes(&s), 4, "the palette undoes from anywhere");
 }
+
+#[test]
+fn at_80_columns_a_long_emoji_name_is_cut_before_the_ko_undo_key() {
+    let (mut s, _) = opened("deploys");
+    let ko = slakio_core::i18n::I18n::new(Lang::Ko);
+    s.d.app.i18n = slakio_core::i18n::I18n::new(Lang::Ko);
+    s.d.app.resize(80, 40);
+    command(&mut s, "react south_georgia_south_sandwich_islands");
+    answer_write(&mut s, WriteOutcome::Applied);
+    assert_eq!(writes(&s), 1);
+    // The words after the emoji, `u` and all, stay whole; the name loses its end.
+    let whole = ko.msg(&slakio_core::i18n::Msg::ReactSent { emoji: "\u{1}".to_string() }).to_string();
+    let after = whole.split_once('\u{1}').expect("where the emoji goes").1.to_string();
+    let line = s.d.status_line();
+    assert!(line.contains(":south_") && line.contains(&format!("\u{2026}{after}")), "{line}");
+}

@@ -1,6 +1,7 @@
 //! The notice in the status line, fitted to the room it has: one about a workspace keeps its
 //! name, a host that opens its end, and one about a file its name's extension; a download's
-//! line drops the name before how much has come and the key that stops it.
+//! line drops the name before how much has come and the key that stops it; a reaction applied
+//! cuts its emoji's name before the key that undoes it.
 
 use crate::app::App;
 use crate::app::status::NOTICE_MAX;
@@ -13,6 +14,9 @@ const NOTICE_NAME: usize = 24;
 
 /// The least of a workspace's name a notice about it keeps, however short the line.
 const NOTICE_NAME_KEPT: usize = 8;
+
+/// The least of an emoji's name the words that a reaction was applied keep.
+const EMOJI_KEPT: usize = 4;
 
 /// The name of the workspace notice `msg` is about.
 pub(super) fn named(msg: &Msg) -> Option<&str> {
@@ -59,6 +63,14 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
     if let Msg::OpenOpening { host } = msg {
         let around = width(&whole).saturating_sub(width(host));
         return clip(&app.i18n.msg(&Msg::OpenOpening { host: host_tail(host, room.saturating_sub(around)) }), room);
+    }
+    // A reaction applied keeps the key that undoes it: its emoji's name is cut first.
+    if let Msg::ReactSent { emoji } | Msg::ReactRemoved { emoji } = msg {
+        let around = width(&whole).saturating_sub(width(emoji));
+        let emoji = clip(emoji, room.saturating_sub(around).max(EMOJI_KEPT.min(width(emoji))));
+        let cut =
+            if matches!(msg, Msg::ReactSent { .. }) { Msg::ReactSent { emoji } } else { Msg::ReactRemoved { emoji } };
+        return clip(&app.i18n.msg(&cut), room);
     }
     if let Some(fit) = fit_file(app, msg, room) {
         return fit;
