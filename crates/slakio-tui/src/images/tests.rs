@@ -1129,6 +1129,7 @@ fn an_emoji_that_keeps_failing_is_text_until_its_picture_comes() {
     assert!(images.failed(r.id, &said, now));
     assert_eq!(look(&images, 1), text, "told to wait long");
     let r = asked(&mut images, &mut requests, 1, now + Duration::from_secs(600));
+    assert_eq!(look(&images, 1), text, "asked again after the long wait");
     let job = images.answered(r.id, vec![1, 2, 3]).expect("a job");
     images.decoded(key(&job), Ok(ready(&job, 10)));
     assert!(matches!(look(&images, 1), Some(Look::Ready { .. })), "the picture came");

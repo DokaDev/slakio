@@ -15,6 +15,11 @@ use std::time::Duration;
 /// The waits of a photo or an emoji that failed for a while, try after try (the last repeats).
 pub const CDN_BACKOFF: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15)];
 
+/// How long a host may tell an emoji to wait (429) before its `:name:` stands in for it, not
+/// its box ([`super::Images::look_emoji_in_share`]): a minute, well past the longest step of
+/// [`CDN_BACKOFF`].
+pub const LONG_WAIT: Duration = Duration::from_secs(60);
+
 /// The longest a picture host's own word (`Retry-After`) is waited for.
 const SAID_MAX: Duration = Duration::from_secs(3600);
 

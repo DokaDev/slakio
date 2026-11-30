@@ -290,8 +290,9 @@ pub struct Images {
     ahead: ahead::Ahead,
     /// The bytes of the last [`FETCHED_MAX`] photos fetched, the oldest first.
     fetched: VecDeque<(Source, Vec<u8>)>,
-    /// How many times in a row each picture failed for a while ([`backoff`]), and when last.
-    tries: HashMap<Key, (u8, Instant)>,
+    /// How many times in a row each picture failed for a while ([`backoff`]), when last, and
+    /// whether that last failure waits over [`backoff::LONG_WAIT`].
+    tries: HashMap<Key, (u8, Instant, bool)>,
 }
 
 impl Images {
