@@ -308,6 +308,24 @@ fn writes_locked_while_a_write_waits_for_its_turn_send_nothing() {
 }
 
 #[test]
+fn a_write_waiting_when_another_signs_the_client_out_sends_nothing() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        r.fake.fail_next("reactions.add", Fault::Api("invalid_auth".into()));
+        let (one, two) = (r.react("rocket"), r.react("eyes"));
+        let mut first = Box::pin(r.client.write(&one));
+        assert!(!poll_once(first.as_mut()).await, "on its way");
+        let mut second = Box::pin(r.client.write(&two));
+        assert!(!poll_once(second.as_mut()).await, "waits for the first");
+        let first = tokio::time::timeout(Duration::from_secs(10), first).await.unwrap();
+        assert_eq!(first, WriteOutcome::Refused(SlackError::Auth { code: "invalid_auth".into() }));
+        let outcome = tokio::time::timeout(Duration::from_secs(10), second).await.unwrap();
+        assert!(matches!(outcome, WriteOutcome::Refused(SlackError::Auth { .. })), "{outcome:?}");
+        assert_eq!(r.fake.log().len(), 1, "the second was never sent");
+    });
+}
+
+#[test]
 fn a_write_never_logs_the_token_or_cookie() {
     rt().block_on(async {
         let dir = std::env::temp_dir().join(format!("slakio-write-log-{}", std::process::id()));

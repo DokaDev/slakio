@@ -29,9 +29,9 @@ pub enum WriteOutcome {
 impl Client {
     /// Send write `call`, at most once and never again by itself: past the sign-in, the
     /// governor's write rails ([`crate::Governor::admit_write`]) and a last look at the write
-    /// lock and the switch just before it is sent. Everything before the send starts is
-    /// [`WriteOutcome::Refused`]; anything after is [`WriteOutcome::Unknown`] unless Slack's
-    /// answer says. Only the answer's `ok` and `error` are read. A 429 or `ratelimited` pauses
+    /// lock, the sign-in and the switch just before it is sent. Everything before the send
+    /// starts is [`WriteOutcome::Refused`]; anything after is [`WriteOutcome::Unknown`] unless
+    /// Slack's answer says. Only the answer's `ok` and `error` are read. A 429 or `ratelimited` pauses
     /// every write; an answer of the `Auth` kind signs the client out, as for a read.
     pub(crate) async fn write(&self, call: &WriteCall) -> WriteOutcome {
         if let Err(e) = self.still_signed_in() {
@@ -53,8 +53,9 @@ impl Client {
             Ok(p) => p,
             Err(e) => return WriteOutcome::Refused(e),
         };
-        // The last look before the bytes may leave.
-        if let Err(e) = self.governor.writes_open() {
+        // The last look before the bytes may leave (another write may have locked writes or
+        // signed the client out while this one waited for its turn).
+        if let Err(e) = self.governor.writes_open().and_then(|()| self.still_signed_in()) {
             return WriteOutcome::Refused(e);
         }
         if !self.governor.is_on() {
