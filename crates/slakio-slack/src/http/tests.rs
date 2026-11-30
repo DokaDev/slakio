@@ -155,7 +155,13 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
             "/cache//channels/info",
             "/x/api/client.counts",
         ] {
-            let e = exchange(&local, &prepared(&format!("http://{addr}{path}?_x_num_retries=0"))).await;
+            // Bounded: a path let through would connect and wait for an answer that never comes.
+            let e = tokio::time::timeout(
+                Duration::from_secs(2),
+                exchange(&local, &prepared(&format!("http://{addr}{path}?_x_num_retries=0"))),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{path}: let through, it connected"));
             assert!(matches!(e, Err(SlackError::NotAllowed { .. })), "{path}: {e:?}");
         }
         // Nothing was connected.
@@ -183,7 +189,9 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
         }
         // An allowed path does connect.
         let accept = tokio::spawn(async move { listener.accept().await.is_ok() });
-        let _ = exchange(&local, &prepared(&format!("http://{addr}/api/reactions.add?_x_num_retries=0"))).await;
-        assert!(accept.await.unwrap(), "the allowlist goes through");
+        let write = prepared(&format!("http://{addr}/api/reactions.add?_x_num_retries=0"));
+        let _ = tokio::time::timeout(Duration::from_secs(2), exchange(&local, &write)).await;
+        let accepted = tokio::time::timeout(Duration::from_secs(2), accept).await;
+        assert!(accepted.expect("connected in time").unwrap(), "the allowlist goes through");
     });
 }
