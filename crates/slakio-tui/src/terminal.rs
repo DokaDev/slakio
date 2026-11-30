@@ -116,9 +116,12 @@ impl TermState {
     /// Enter the alternate screen and turn on mouse capture, focus reporting (a lost focus takes
     /// the pointer's hover away) and bracketed paste, and with `enhanced` push the kitty keyboard
     /// flags (the main and alternate screens keep separate flag stacks: pushed after entering,
-    /// popped before leaving). Marked first, so a failure part way is undone too.
+    /// popped before leaving). Marked first, so a failure part way is undone too. Colours are
+    /// written whatever crossterm reads of `NO_COLOR`: the theme already draws none under it,
+    /// and a picture's cells need theirs (it says which picture they show).
     pub fn enter(&self, out: &mut impl Write, enhanced: bool) -> io::Result<()> {
         self.entered.store(true, Ordering::SeqCst);
+        ratatui::crossterm::style::force_color_output(true);
         queue!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange, EnableBracketedPaste)?;
         out.flush()?;
         if enhanced {
