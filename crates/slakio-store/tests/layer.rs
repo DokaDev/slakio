@@ -924,6 +924,63 @@ async fn a_live_reaction_survives_a_page_issued_before_it() {
     r.no_faults();
 }
 
+/// With two pages of one conversation on their way, a live reaction that came between the two
+/// asks is applied again only to the page asked before it, by the order they were asked: the
+/// page asked after it lands first and is the truth, though the reaction came before it landed.
+#[tokio::test]
+async fn a_live_reaction_is_applied_again_only_to_the_page_asked_before_it() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction-two-pages"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let ws = s.workspaces[0].id.clone();
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let other = UserId::new("UOTHER0001");
+    let live = Live::Reaction {
+        workspace: ws.clone(),
+        conversation: conv.conversation().clone(),
+        ts: newest.ts,
+        name: EmojiName::parse("eyes").unwrap(),
+        user: other.clone(),
+        added: true,
+    };
+    // The first page is asked, then the reaction comes, then the second page is asked.
+    r.ask(2, history(&conv, None));
+    let first = r.backend_next().await;
+    r.ui_next().await;
+    r.answer(Generation::PUSHED, Event::Live(Box::new(live))).await;
+    r.ui_next().await;
+    r.ask(3, history(&conv, None));
+    let second = r.backend_next().await;
+    r.ui_next().await;
+    // The second lands first, without the reaction (taken back before Slack read it).
+    let answer = page(&w, &conv, None);
+    r.answer(second.id, Event::History(Box::new(answer.clone()))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let eyes = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "eyes").map(|x| (x.count, x.users.clone()))
+    };
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), None, "the page asked after the reaction is the truth");
+    // The first lands last: it was asked before the reaction, so it gets it again.
+    r.answer(first.id, Event::History(Box::new(answer))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), Some((1, vec![other])), "the page asked before the reaction");
+    r.no_faults();
+}
+
 /// The first prune of a run waits for the first page the backend answers: the newest page read
 /// for the first conversation opened after the boot is answered at once, even while a prune
 /// would hold the cache's thread (here its clock does not answer until the test lets go).

@@ -27,8 +27,9 @@ use tokio::task::AbortHandle;
 pub const BOUND: usize = 64;
 
 /// The most requests of one backend remembered as not answered yet (a backend may drop a
-/// superseded request unanswered; the oldest reads are forgotten, never a write, whose answer
-/// is the only word of how it ended).
+/// superseded request unanswered; the oldest reads are forgotten first, and a write, whose answer
+/// is the only word of how it ended, only when every one remembered is a write, which the run's
+/// write ceiling of 500 keeps out of reach).
 const ASKED_MAX: usize = 1024;
 
 /// The workspace `request` is about, if it names one.
