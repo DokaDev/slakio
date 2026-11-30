@@ -159,13 +159,15 @@ impl Theme {
     }
 
     /// The faint "View thread ›" on a replies row under the pointer of background `on`: the faint
-    /// colour, else the muted one, else body text, the first [`HINT_APART`] from `on` (faint
-    /// alone where `on` is not RGB).
+    /// colour, else the muted one, else body text, the first [`HINT_APART`] from `on` (where `on`
+    /// is not RGB, the first that is not `on` itself, as a chip under the pointer reads; without
+    /// colour at all, faint alone).
     pub fn replies_hint(&self, on: Color) -> Style {
-        if self.plain() || !matches!(on, Color::Rgb(..)) {
+        if self.plain() {
             return self.faint();
         }
-        let seen = |c: &Color| contrast(*c, on).is_none_or(|k| k >= HINT_APART);
+        let rgb = matches!(on, Color::Rgb(..));
+        let seen = |c: &Color| if rgb { contrast(*c, on).is_none_or(|k| k >= HINT_APART) } else { *c != on };
         Style::new().fg([self.fg_dim, self.fg_muted].into_iter().find(seen).unwrap_or(self.fg))
     }
 
