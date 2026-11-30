@@ -9,8 +9,8 @@
 //!   counted when it is let through, whatever happens to it after, so a loop is bounded; it
 //!   counts in the shared totals too, as something the user asked for;
 //! * **one pause for every write** when Slack asks a write to slow down
-//!   ([`Governor::pause_writes`]): reads are not paused by it, and a read's pause does not pause
-//!   writes;
+//!   ([`Governor::pause_writes`]), looked at when a write is let through and again just before
+//!   it is sent: reads are not paused by it, and a read's pause does not pause writes;
 //! * one write of a lane at a time ([`super::Limits::lane_write_in_flight`]), at least
 //!   [`super::Limits::write_spacing`] apart.
 //!
@@ -57,9 +57,19 @@ impl Governor {
         self.writes_locked.load(Ordering::SeqCst)
     }
 
-    /// The look at the lock just before a write is sent: `Err` once writes are locked.
+    /// The look at the lock and the pause just before a write is sent: `Err` once writes are
+    /// locked, or while Slack has writes paused (another write may have been told to slow down
+    /// while this one waited for its turn).
     pub fn writes_open(&self) -> Result<(), SlackError> {
-        if self.writes_locked() { Err(WRITES_LOCKED) } else { Ok(()) }
+        if self.writes_locked() {
+            return Err(WRITES_LOCKED);
+        }
+        let now = self.clock.now();
+        let c = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        if c.writes.paused_until > now {
+            return Err(SlackError::RateLimited { retry_after: Some(c.writes.paused_until - now) });
+        }
+        Ok(())
     }
 
     /// Writes let through in the run.

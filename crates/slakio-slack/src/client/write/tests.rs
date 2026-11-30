@@ -326,6 +326,25 @@ fn a_write_waiting_when_another_signs_the_client_out_sends_nothing() {
 }
 
 #[test]
+fn a_write_waiting_when_another_is_rate_limited_sends_nothing() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        r.fake.fail_next("reactions.add", Fault::Status { status: 429, retry_after: Some("30".into()) });
+        let (one, two) = (r.react("rocket"), r.react("eyes"));
+        let mut first = Box::pin(r.client.write(&one));
+        assert!(!poll_once(first.as_mut()).await, "on its way");
+        let mut second = Box::pin(r.client.write(&two));
+        assert!(!poll_once(second.as_mut()).await, "waits for the first");
+        assert_eq!(r.governor.writes_sent(), 2, "both were let through");
+        let first = tokio::time::timeout(Duration::from_secs(10), first).await.unwrap();
+        assert!(matches!(first, WriteOutcome::Refused(SlackError::RateLimited { .. })), "{first:?}");
+        let outcome = tokio::time::timeout(Duration::from_secs(10), second).await.unwrap();
+        assert!(matches!(outcome, WriteOutcome::Refused(SlackError::RateLimited { .. })), "{outcome:?}");
+        assert_eq!(r.fake.log().len(), 1, "the second was never sent");
+    });
+}
+
+#[test]
 fn a_write_never_logs_the_token_or_cookie() {
     rt().block_on(async {
         let dir = std::env::temp_dir().join(format!("slakio-write-log-{}", std::process::id()));
