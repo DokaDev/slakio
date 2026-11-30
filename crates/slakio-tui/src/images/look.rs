@@ -2,11 +2,17 @@
 //! frame's share of emoji, a tip's large emoji), noted as wanted when it is not here, and the
 //! marks that say what a frame only laid out ([`Images::mark`], [`Images::not_shown`]).
 
+use super::backoff::CDN_BACKOFF;
 use super::decode::Shape;
-use super::{EmojiShare, Entry, Images, Look, Mark, PHOTO, note};
+use super::{EmojiShare, Entry, Images, Look, Mark, PHOTO, Why, note};
 use slakio_core::diag::Stage;
 use slakio_core::images::Source;
 use slakio_core::model::WorkspaceId;
+use std::time::Duration;
+
+/// How long a host may tell an emoji to wait (429) before its `:name:` stands in for it, not
+/// its box: a minute, well past the longest step of [`CDN_BACKOFF`].
+const LONG_WAIT: Duration = Duration::from_secs(60);
 
 impl Images {
     /// What `source` (of workspace `ws`) is for drawing, as a preview or in the comfortable
@@ -56,7 +62,7 @@ impl Images {
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing in two cells
     /// ([`Images::look_as`]); past [`Images::emoji_share`] distinct ones in a frame, not looked
     /// at (`None`: a small box stands in for it). One refused for a while, to be asked again, is
-    /// [`Look::Pending`]: its box stays. A frame lays a message out once, so its width
+    /// [`Look::Pending`]: its box stays, until it keeps failing. A frame lays a message out once, so its width
     /// and its drawing agree. A message only laid out gives its part of the share back
     /// ([`Images::not_shown`]).
     pub fn look_emoji_in_share(&self, ws: &WorkspaceId, address: &str) -> Option<Look> {
@@ -80,11 +86,21 @@ impl Images {
         }
         let look = self.look_as(ws, &key.0, key.1);
         // Refused for a while (the budget, a busy backend, the network): asked again soon, the
-        // box stands in until then, so the row keeps its width. Only a final failure is text.
-        if matches!(self.entries.get(&key), Some(Entry::Failed { again: Some(_), .. })) {
-            return Some(Look::Pending);
+        // box stands in until then, so the row keeps its width. A final failure is text, and so
+        // is one that keeps failing: from its third failure in a row (and while it is asked
+        // again after that, so it does not flicker), or told to wait over [`LONG_WAIT`].
+        let tries = self.tries.get(&key);
+        let lasting = tries.is_some_and(|(t, _)| usize::from(*t) >= CDN_BACKOFF.len());
+        match self.entries.get(&key) {
+            Some(Entry::Failed { again: Some(again), .. }) => {
+                let long = tries.is_some_and(|(_, at)| again.saturating_duration_since(*at) > LONG_WAIT);
+                Some(if lasting || long { look } else { Look::Pending })
+            }
+            Some(Entry::Asked(_) | Entry::Decoding(_) | Entry::Looking(_)) if lasting => {
+                Some(Look::Failed(Why::NotLoaded))
+            }
+            _ => Some(look),
         }
-        Some(look)
     }
 
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing large in a tip
