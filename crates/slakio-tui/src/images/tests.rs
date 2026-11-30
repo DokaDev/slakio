@@ -1056,3 +1056,36 @@ fn a_screen_of_eighty_emoji_with_photos_and_previews_fits_and_scrolling_evicts_o
     let gone = (0..80).filter(|n| !is_held(&images, emoji(*n), Shape::Emoji)).count();
     assert_eq!(gone, 134 + 80 - ENTRIES_MAX, "only emoji scrolled away left, as few as the room needs");
 }
+
+/// An emoji refused for a while (the picture hosts' budget, a busy or offline backend, the
+/// network, a host asking to slow down) keeps the box standing in for it until it is asked
+/// again, so its row does not change width when the picture comes: only one that cannot be
+/// shown (too large, not a picture, past the run limit) is drawn as its `:name:` text.
+#[test]
+fn an_emoji_refused_for_a_while_keeps_its_box_and_only_a_final_failure_is_text() {
+    let (mut images, mut requests, now) = (on(), Requests::default(), Instant::now());
+    let kinds = [
+        (FailKind::CapReached, Look::Pending),
+        (FailKind::Busy, Look::Pending),
+        (FailKind::Offline, Look::Pending),
+        (FailKind::Network, Look::Pending),
+        (FailKind::RateLimited { retry_after: None }, Look::Pending),
+        (FailKind::RunLimit, Look::Failed(Why::NotLoaded)),
+        (FailKind::TooLarge, Look::Failed(Why::TooLarge)),
+        (FailKind::Api { code: "not_an_image".into() }, Look::Failed(Why::Unreadable)),
+    ];
+    for n in 0..kinds.len() {
+        assert_eq!(images.look_emoji_in_share(&ws(), emoji(n).address()), Some(Look::Pending));
+    }
+    images.ask(&mut requests, now);
+    let asked = requests.take();
+    assert_eq!(asked.len(), kinds.len());
+    for r in &asked {
+        let Command::Image { source, .. } = &r.command else { panic!("a picture: {r:?}") };
+        let n = (0..kinds.len()).find(|n| emoji(*n) == *source).expect("one of these");
+        assert!(images.failed(r.id, &kinds[n].0, now));
+    }
+    for (n, (kind, look)) in kinds.iter().enumerate() {
+        assert_eq!(images.look_emoji_in_share(&ws(), emoji(n).address()), Some(*look), "{kind:?}");
+    }
+}
