@@ -55,7 +55,8 @@ impl Images {
 
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing in two cells
     /// ([`Images::look_as`]); past [`Images::emoji_share`] distinct ones in a frame, not looked
-    /// at (`None`: a small box stands in for it). A frame lays a message out once, so its width
+    /// at (`None`: a small box stands in for it). One refused for a while, to be asked again, is
+    /// [`Look::Pending`]: its box stays. A frame lays a message out once, so its width
     /// and its drawing agree. A message only laid out gives its part of the share back
     /// ([`Images::not_shown`]).
     pub fn look_emoji_in_share(&self, ws: &WorkspaceId, address: &str) -> Option<Look> {
@@ -77,7 +78,13 @@ impl Images {
             *live.entry(key.clone()).or_default() += 1;
             looks.push((key.clone(), true));
         }
-        Some(self.look_as(ws, &key.0, key.1))
+        let look = self.look_as(ws, &key.0, key.1);
+        // Refused for a while (the budget, a busy backend, the network): asked again soon, the
+        // box stands in until then, so the row keeps its width. Only a final failure is text.
+        if matches!(self.entries.get(&key), Some(Entry::Failed { again: Some(_), .. })) {
+            return Some(Look::Pending);
+        }
+        Some(look)
     }
 
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing large in a tip
