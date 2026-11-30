@@ -1,6 +1,7 @@
-//! slakio's Slack transport, read-only by construction:
+//! slakio's Slack transport, reads by construction and writes only by type:
 //!
-//! * [`method`] — the allowlist: the read-only methods that may be called, and nothing else;
+//! * [`method`] — the allowlist: the read-only methods that may be called, the two reaction
+//!   writes ([`method::WriteMethod`]), and nothing else;
 //! * [`request`] — requests in the official web client's format (headers, token in the body,
 //!   the `_x_*` parameters in order);
 //! * [`response`] and [`wire`] — Slack's answers, decoded tolerantly, and its errors as data
@@ -31,6 +32,11 @@
 //! ```compile_fail
 //! // So is a prepared request and its builder.
 //! use slakio_slack::request::{Prepared, prepare};
+//! ```
+//!
+//! ```compile_fail
+//! // A write is built from typed ids inside the crate only, and sent by the backend alone.
+//! use slakio_slack::request::{WriteCall, prepare_write};
 //! ```
 //!
 //! The crate depends on `slakio-core` only. The terminal UI never names it but in the binary's

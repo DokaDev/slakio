@@ -246,3 +246,109 @@ fn the_socket_needs_a_signed_in_workspace() {
     let (creds, session, endpoints) = setup(None);
     assert!(matches!(opening(&creds, &session, &endpoints, &mut FixedIds, Os::Mac), Err(SlackError::Offline { .. })));
 }
+
+/// A write of `name` on the message at a fixed time in `C0TEST`, added or removed.
+fn write(add: bool, name: &str) -> WriteCall {
+    let (channel, name) = (ConversationId::new("C0TEST"), EmojiName::parse(name).unwrap());
+    let ts = Ts(1_767_603_600_000_100);
+    if add { WriteCall::react(&channel, ts, &name) } else { WriteCall::unreact(&channel, ts, &name) }
+}
+
+fn prepare_write_at(
+    call: &WriteCall,
+    creds: &Credentials,
+    session: &Session,
+    endpoints: &Endpoints,
+) -> Result<Prepared, SlackError> {
+    let at = At { credentials: creds, session, endpoints, now_ms: 0, os: Os::Mac };
+    prepare_write(call, &at, &mut FixedIds)
+}
+
+#[test]
+fn prepared_can_only_be_built_through_wire() {
+    // Every read and every write is built by the one constructor.
+    let (creds, session, endpoints) = setup(Some("T0TEST"));
+    for m in Method::ALL {
+        let call = if m.edge() { Call::json(*m, Map::new()) } else { Call::form(*m, &[]) };
+        let p = prepare(&call, &creds, &session, &endpoints, 0, &mut FixedIds, Os::Mac).unwrap();
+        assert!(p.url().contains(m.name()), "{m:?}");
+    }
+    for add in [true, false] {
+        let p = prepare_write_at(&write(add, "eyes"), &creds, &session, &endpoints).unwrap();
+        assert!(p.url().contains(if add { "/api/reactions.add?" } else { "/api/reactions.remove?" }), "{p:?}");
+    }
+    // And by nothing else: no other file of the crate spells a `Prepared` out, and the one here
+    // builds it once, in its constructor.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src];
+    let mut built = 0;
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        // A literal: the type's name, its brace, then one of its fields (or `..`).
+        for (at, _) in text.match_indices(concat!("Prepared", " {")) {
+            let after = text[at + 10..].trim_start();
+            let declared = text[..at].ends_with("struct ");
+            let literal = !declared && ["url", "headers", "body", ".."].iter().any(|f| after.starts_with(f));
+            assert!(!literal, "{} builds a Prepared by hand", path.display());
+        }
+        if path.ends_with("request.rs") {
+            built += text.matches("Ok(Self { url, headers, body })").count();
+        }
+    }
+    assert_eq!(built, 1, "one constructor");
+}
+
+#[test]
+fn a_reaction_write_has_channel_timestamp_name_and_no_x_reason() {
+    let (creds, session, endpoints) = setup(Some("T0TEST"));
+    for (add, method) in [(true, "reactions.add"), (false, "reactions.remove")] {
+        let p = prepare_write_at(&write(add, "+1::skin-tone-3"), &creds, &session, &endpoints).unwrap();
+        assert!(p.url().starts_with(&format!("http://127.0.0.1:9/api/{method}?_x_id=")), "{}", p.url());
+        assert!(p.url().ends_with("&fp=6e&_x_num_retries=0"), "{}", p.url());
+        assert_eq!(
+            p.body(),
+            format!(
+                "token={TOKEN}&channel=C0TEST&timestamp=1767603600.000100&name=%2B1%3A%3Askin-tone-3\
+                 &_x_sonic=true&_x_app_name=client"
+            )
+        );
+        assert!(!p.body().contains("_x_reason") && !p.body().contains("_x_mode"), "{}", p.body());
+        // The canonical name is what goes out.
+        let p = prepare_write_at(&write(add, "thumbsup"), &creds, &session, &endpoints).unwrap();
+        assert!(p.body().contains("&name=%2B1&"), "{}", p.body());
+    }
+    assert_eq!(format!("{:?}", write(true, "eyes")), "WriteCall { method: \"reactions.add\", .. }");
+}
+
+#[test]
+fn a_writes_header_names_and_order_equal_a_reads() {
+    let (creds, session, endpoints) = setup(Some("T0TEST"));
+    let read = prepare(&Call::form(Method::ClientCounts, &[]), &creds, &session, &endpoints, 0, &mut FixedIds, Os::Mac)
+        .unwrap();
+    for add in [true, false] {
+        let p = prepare_write_at(&write(add, "eyes"), &creds, &session, &endpoints).unwrap();
+        assert_eq!(header_names(&p), header_names(&read));
+        assert_eq!(p.headers(), read.headers(), "the same values too");
+    }
+}
+
+#[test]
+fn a_write_is_never_prepared_for_the_edge_cache_or_without_a_team() {
+    let (creds, session, endpoints) = setup(None);
+    let refused = prepare_write_at(&write(true, "eyes"), &creds, &session, &endpoints);
+    assert!(matches!(refused, Err(SlackError::Offline { .. })), "{refused:?}");
+    let (_, session, _) = setup(Some("T0TEST"));
+    let endpoints = Endpoints::workspace("example.slack.com").unwrap();
+    for add in [true, false] {
+        let p = prepare_write_at(&write(add, "eyes"), &creds, &session, &endpoints).unwrap();
+        assert!(p.url().starts_with("https://example.slack.com/api/reactions."), "{}", p.url());
+        assert!(!p.url().contains(EDGE_HOST) && !p.url().contains("/cache/"), "{}", p.url());
+    }
+}
