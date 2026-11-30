@@ -21,6 +21,7 @@ pub(crate) fn answer(world: &World, team: usize, request: &Logged) -> Value {
         "activity.feed" => activity(world, team, request),
         "messages.list" => messages_list(world, team, request),
         "emoji.list" => emoji_list(world, team),
+        "usergroups.list" => usergroups_list(world, team, request),
         "users.channelSections.list" => crate::sidebar::answer(world, team),
         _ => json!({"ok": false, "error": "unknown_method"}),
     };
@@ -70,6 +71,25 @@ fn emoji_list(world: &World, team: usize) -> Value {
     let emoji: serde_json::Map<String, Value> =
         slakio_world::emoji::list(ws.id.as_str()).into_iter().map(|(n, v)| (n, Value::String(v))).collect();
     json!({"ok": true, "emoji": emoji, "cache_ts": "1767603600.000000"})
+}
+
+/// The workspace's user groups ([`crate::USERGROUPS`], invented), as `usergroups.list` gives
+/// them: their members only when asked for (`include_users`, which Slack takes as true when left
+/// out).
+fn usergroups_list(world: &World, team: usize, request: &Logged) -> Value {
+    let Some(ws) = served(world, team) else { return json!({"ok": false, "error": "invalid_auth"}) };
+    let members = field(request, "include_users").is_none_or(|v| v != "false");
+    let groups: Vec<Value> = (crate::USERGROUPS.iter())
+        .map(|(id, handle)| {
+            let mut g = json!({"id": id, "team_id": ws.id.as_str(), "handle": handle, "name": format!("{handle} team"),
+                "is_usergroup": true, "user_count": 1});
+            if members {
+                g["users"] = json!([ws.me.as_str()]);
+            }
+            g
+        })
+        .collect();
+    json!({"ok": true, "usergroups": groups})
 }
 
 fn user_boot(world: &World, team: usize) -> Value {
