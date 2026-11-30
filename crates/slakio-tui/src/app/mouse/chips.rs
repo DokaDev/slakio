@@ -1,0 +1,137 @@
+//! A click on a reaction chip adds the user's own reaction on its emoji, or removes it when it is
+//! theirs ([`App::toggle_reaction`]). Only a left-button release over the chip pressed, with no
+//! modifier and no motion off it in between, does it: a drag, the wheel, another button, a key or
+//! a modifier ends the press, and the release then only selects the message (as every press on a
+//! message does). A press on a chip never starts a double click, and a second release on the same
+//! chip within [`DOUBLE_CLICK`] of the one before sends nothing.
+//!
+//! What may not be what was aimed at only selects too: a release within [`LINK_SETTLE`] of the
+//! pane's chips moving (a chip came or went, a count grew wider, the view moved), within
+//! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away; and where the
+//! terminal never says when it gets or loses the focus, the first press after [`IDLE`] without
+//! any input (the click that brought the window forward).
+
+use super::LINK_SETTLE;
+use crate::app::pane::Tip;
+use crate::app::{App, DOUBLE_CLICK};
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
+use ratatui::layout::Position;
+use slakio_core::layout::PaneId;
+use slakio_core::model::Ts;
+use std::time::{Duration, Instant};
+
+/// How long after the terminal got the focus back a release on a chip only selects.
+pub const FOCUS_SETTLE: Duration = Duration::from_millis(150);
+/// Where the terminal says nothing of the focus: a press after this long with no input only
+/// selects.
+pub const IDLE: Duration = Duration::from_secs(2);
+
+/// A reaction chip as last drawn: its pane, its message and its number among the message's
+/// reactions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) struct Chip {
+    pub pane: PaneId,
+    pub ts: Ts,
+    pub index: usize,
+}
+
+/// A left-button press on a chip, not let go yet: `armed` when it may write on its release.
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    chip: Chip,
+    armed: bool,
+}
+
+/// The presses on chips, the terminal's focus and when the last input came.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::app) struct Clicks {
+    press: Option<Press>,
+    /// The last release on the chip pressed: when, and which.
+    released: Option<(Instant, Chip)>,
+    /// The terminal said it got or lost the focus at least once this run.
+    focus_seen: bool,
+    /// It said it lost the focus, and has not said it got it back.
+    away: bool,
+    /// When it last said it got the focus.
+    gained: Option<Instant>,
+    /// When the last key, paste or mouse event came.
+    input: Option<Instant>,
+}
+
+impl App {
+    /// The reaction chip drawn at `at`, in a pane's messages.
+    pub(super) fn chip_at(&self, at: Position) -> Option<Chip> {
+        let layout = *self.frame().pane_at(at)?;
+        if !layout.parts.messages.contains(at) {
+            return None;
+        }
+        let pane = self.work.pane(layout.id)?;
+        pane.tips.borrow().iter().find_map(|s| match s.tip {
+            Tip::Reaction(index) if s.y == at.y && (s.x0..s.x1).contains(&at.x) => {
+                Some(Chip { pane: layout.id, ts: s.ts, index })
+            }
+            _ => None,
+        })
+    }
+
+    /// A mouse event over the main screen, `chip` the chip under it: a left press on it (no
+    /// modifier) starts a press there, any other event but a release or a move within it ends one.
+    pub(super) fn chip_follow(&mut self, kind: MouseEventKind, mods: KeyModifiers, chip: Option<Chip>, now: Instant) {
+        let settled = chip.is_some_and(|c| self.chips_settled(c.pane, now));
+        let c = &mut self.pointer.clicks;
+        match kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let fresh = c.focus_seen || c.input.is_some_and(|t| now.duration_since(t) <= IDLE);
+                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, armed: fresh && settled });
+            }
+            MouseEventKind::Up(MouseButton::Left) => {}
+            MouseEventKind::Moved if c.press.is_some_and(|p| Some(p.chip) == chip) => {}
+            _ => c.press = None,
+        }
+    }
+
+    /// A left release over `chip` (`mods` held): the press on the same chip, armed and with
+    /// nothing in the way, toggles the user's own reaction there. `true` when the screen changed.
+    pub(super) fn chip_release(&mut self, mods: KeyModifiers, chip: Option<Chip>, now: Instant) -> bool {
+        let Some(press) = self.pointer.clicks.press.take() else { return false };
+        if chip != Some(press.chip) {
+            return false;
+        }
+        let last = self.pointer.clicks.released.replace((now, press.chip));
+        let repeat = last.is_some_and(|(t, c)| c == press.chip && now.duration_since(t) <= DOUBLE_CLICK);
+        let c = self.pointer.clicks;
+        let focused = !c.away && c.gained.is_none_or(|t| now.duration_since(t) >= FOCUS_SETTLE);
+        if !press.armed || repeat || !mods.is_empty() || !focused || !self.chips_settled(press.chip.pane, now) {
+            return false;
+        }
+        // With reactions off a click on a chip only selects, as it always did.
+        self.writes_allowed() && self.toggle_reaction(press.chip.pane, press.chip.ts, press.chip.index, now)
+    }
+
+    /// Pane `pane`'s chips have stayed where they are for [`LINK_SETTLE`].
+    fn chips_settled(&self, pane: PaneId, now: Instant) -> bool {
+        let moved = self.work.pane(pane).and_then(|p| p.chips_moved.get());
+        moved.is_none_or(|t| now.duration_since(t) >= LINK_SETTLE)
+    }
+
+    /// The terminal got (`gained`) or lost the focus at `now`. `true` when the screen changed.
+    pub(in crate::app) fn focus_changed(&mut self, gained: bool, now: Instant) -> bool {
+        let c = &mut self.pointer.clicks;
+        (c.focus_seen, c.away, c.press) = (true, !gained, None);
+        if gained {
+            c.gained = Some(now);
+            return false;
+        }
+        self.pointer_gone()
+    }
+
+    /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
+    /// but the mouse ends a press on a chip.
+    pub(in crate::app) fn input_seen(&mut self, mouse: bool, now: Instant) {
+        let c = &mut self.pointer.clicks;
+        c.input = Some(now);
+        if !mouse {
+            c.press = None;
+        }
+    }
+}

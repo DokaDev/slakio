@@ -22,6 +22,8 @@ pub(super) struct Pointer {
     pub at: Option<Position>,
     /// The last click: when, and where.
     pub last_click: Option<(Instant, Position)>,
+    /// Presses on reaction chips, and what may keep one from writing ([`super::mouse::chips`]).
+    pub clicks: super::mouse::chips::Clicks,
 }
 
 /// What is under the pointer: a row of the list (the row of an item, for its second line), a

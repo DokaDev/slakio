@@ -135,6 +135,19 @@ fn join(f: &mut Frame, layout: &FrameLayout, titles: &[(u16, u16, u16)]) {
     }
 }
 
+/// Draw `pane`'s messages in `area`, and note `now` when its links or its chips are drawn where
+/// they were not before (a click there just after only selects).
+fn draw_messages(f: &mut Frame, app: &App, pane: &Pane, (area, focused): (Rect, bool), now: Instant) {
+    let (links, chips) = (pane.links.borrow().clone(), pane.tips.borrow().clone());
+    timeline::draw(f, app, pane, area, focused);
+    if *pane.links.borrow() != links {
+        pane.links_moved.set(Some(now));
+    }
+    if *pane.tips.borrow() != chips {
+        pane.chips_moved.set(Some(now));
+    }
+}
+
 /// Draw `pane`; the width of its title (on its top border, after the corner).
 fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout, &View), now: Instant) -> u16 {
     let area = layout.rect;
@@ -197,11 +210,7 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         super::glyph_cell(f.buffer_mut(), x, area.y, list::ICON_SHARED, t.title(focused));
     }
     let insert = focused && pane.insert;
-    let before = pane.links.borrow().clone();
-    timeline::draw(f, app, pane, layout.parts.messages, focused);
-    if *pane.links.borrow() != before {
-        pane.links_moved.set(Some(now));
-    }
+    draw_messages(f, app, pane, (layout.parts.messages, focused), now);
     if !draw_divider(f, app, pane, (area, layout.parts.divider), (name, focused)) {
         return title_w;
     }

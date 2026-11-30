@@ -325,7 +325,12 @@ impl App {
 
     /// Handle a terminal event at `now`. `true` when the screen may have changed.
     pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
+        let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
+        let mouse = matches!(ev, Event::Mouse(_));
         let changed = self.handle(ev, now);
+        if input {
+            self.input_seen(mouse, now);
+        }
         self.forget_unseen_reactions();
         self.watch_activity(now, true);
         self.forget_zoomed(now);
@@ -377,7 +382,8 @@ impl App {
                 true
             }
             Event::Mouse(m) => self.mouse(m, now),
-            Event::FocusLost => self.pointer_gone(),
+            Event::FocusLost => self.focus_changed(false, now),
+            Event::FocusGained => self.focus_changed(true, now),
             _ => false,
         }
     }

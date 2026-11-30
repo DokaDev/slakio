@@ -238,6 +238,9 @@ pub struct Pane {
     /// When its links were last drawn where they were not before (a message came, was edited,
     /// or the view moved), by drawing: a click on one just after only selects.
     pub links_moved: Cell<Option<std::time::Instant>>,
+    /// When its reaction chips (or emoji pictures) were last drawn where they were not before,
+    /// by drawing: a release on a chip just after only selects its message.
+    pub chips_moved: Cell<Option<std::time::Instant>>,
     /// When the keyboard last came to it, as a count of its moves (`0`: never): a move by place
     /// prefers the pane it came from.
     pub focused_at: u64,
@@ -274,6 +277,7 @@ impl Pane {
             links: RefCell::new(Vec::new()),
             tips: RefCell::new(Vec::new()),
             links_moved: Cell::new(None),
+            chips_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
             by_date: false,
