@@ -126,6 +126,11 @@ fn answer_write(s: &mut Scripted, outcome: WriteOutcome) {
 /// Slack's live word that someone else put on (`added`) or took off their `name` on "hello":
 /// pushed, for the next turn of the loop.
 fn live(s: &mut Scripted, name: &str, added: bool) {
+    live_by(s, UserId::new("U0OTHER"), name, added);
+}
+
+/// [`live`], by `user`.
+fn live_by(s: &mut Scripted, user: UserId, name: &str, added: bool) {
     let p = s.d.pane(PaneKind::Conversation).expect("a pane");
     let (target, ts) = (p.target().clone(), p.messages()[1].ts);
     let live = Live::Reaction {
@@ -133,7 +138,7 @@ fn live(s: &mut Scripted, name: &str, added: bool) {
         conversation: target.conversation().clone(),
         ts,
         name: EmojiName::parse(name).expect("a name"),
-        user: UserId::new("U0OTHER"),
+        user,
         added,
     };
     s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
@@ -446,6 +451,29 @@ fn a_press_held_while_another_chip_comes_only_selects() {
     wait(&mut s, LATER);
     click(&mut s, &tada);
     assert_eq!(writes(&s), [("tada".to_string(), true)], "a click after it does");
+}
+
+#[test]
+fn a_press_held_while_your_own_reaction_on_it_changes_only_selects() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    let me = s.d.app.model.me(&s.d.app.model.workspaces()[0].id).expect("the user").clone();
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    // While the button is held, the user's own tada comes (from another device): the chip is
+    // drawn where it was, as wide.
+    live_by(&mut s, me, "tada", true);
+    s.pump();
+    s.d.screen();
+    assert_eq!(chip(&s, 0), tada, "tada where it was");
+    s.d.now += LATER;
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    assert_eq!(writes(&s), [], "not taken off against what the press was on");
+    assert_eq!(selected(&s), Some(1), "the message selected");
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), false)], "a click after it removes it");
 }
 
 #[test]
