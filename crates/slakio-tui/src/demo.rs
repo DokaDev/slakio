@@ -187,7 +187,14 @@ impl DemoBackend {
                 self.world.thread(conversation, *thread, before, limit).unwrap_or((Vec::new(), true))
             }
         };
-        Event::History(Box::new(Page { target, messages, complete, users: Vec::new(), cut: false }))
+        Event::History(Box::new(Page {
+            target,
+            messages,
+            complete,
+            users: Vec::new(),
+            cut: false,
+            cached_before: None,
+        }))
     }
 
     /// Up to `limit` messages of `target` around the first one at `at` or after: about half of
@@ -199,7 +206,14 @@ impl DemoBackend {
         let end = (first + limit / 2).clamp(limit.min(count), count);
         let start = end.saturating_sub(limit);
         let messages = (start..end).filter_map(|i| self.world.message(conversation, i)).collect();
-        Event::History(Box::new(Page { target, messages, complete: start == 0, users: Vec::new(), cut: end < count }))
+        Event::History(Box::new(Page {
+            target,
+            messages,
+            complete: start == 0,
+            users: Vec::new(),
+            cut: end < count,
+            cached_before: None,
+        }))
     }
 
     /// Page `page` of what `query` finds in `ws`, as Slack pages it.
@@ -270,6 +284,13 @@ impl DemoBackend {
         if reaches {
             messages.extend(newest.into_iter().filter(|m| m.ts > at));
         }
-        Event::History(Box::new(Page { target, messages, complete, users: Vec::new(), cut: !reaches }))
+        Event::History(Box::new(Page {
+            target,
+            messages,
+            complete,
+            users: Vec::new(),
+            cut: !reaches,
+            cached_before: None,
+        }))
     }
 }

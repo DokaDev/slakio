@@ -24,7 +24,14 @@ fn messages(n: u64, text_len: usize) -> Vec<Message> {
 }
 
 fn put(store: &mut Store, t: &Target, n: u64, len: usize, seen: u64) {
-    let p = Page { target: t.clone(), messages: messages(n, len), complete: false, users: Vec::new(), cut: false };
+    let p = Page {
+        target: t.clone(),
+        messages: messages(n, len),
+        complete: false,
+        users: Vec::new(),
+        cut: false,
+        cached_before: None,
+    };
     store.put_page(&p, None, seen).unwrap();
 }
 
@@ -190,7 +197,7 @@ fn a_bot_s_names_no_message_names_go() {
     let mut kept_msgs = messages(3, 5);
     kept_msgs[2].user = UserId::new("BHOOK~0000000000000002");
     let users = (0..50).map(|i| bot(&format!("BHOOK~{i:016x}"))).chain([bot("U1")]).collect();
-    let p = Page { target: a.clone(), messages: kept_msgs, complete: false, users, cut: false };
+    let p = Page { target: a.clone(), messages: kept_msgs, complete: false, users, cut: false, cached_before: None };
     store.put_page(&p, None, 100).unwrap();
     store.prune(Caps::default(), &HashSet::new(), 100).unwrap();
     let page = store.newest_page(&a, 10).unwrap().unwrap();

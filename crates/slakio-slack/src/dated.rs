@@ -62,7 +62,7 @@ pub(crate) async fn dated(
         }
     };
     let (messages, bots) = read(raw, me.as_ref());
-    let page = Page { target, messages, complete, users: Vec::new(), cut };
+    let page = Page { target, messages, complete, users: Vec::new(), cut, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::User).await)
 }
 

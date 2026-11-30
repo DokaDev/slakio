@@ -304,7 +304,7 @@ pub(crate) async fn history(
     let limit = limit.clamp(1, if kept_thread { crate::threads::BATCH } else { PAGE_MAX });
     let channel = target.conversation().as_str().to_string();
     let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let (messages, complete, bots, cut) = match (&target, before) {
+    let (messages, complete, bots, cut, cached_before) = match (&target, before) {
         (Target::Thread { thread, .. }, _) => {
             ctx.threads.page(client, me.as_ref(), (&channel, *thread), before, limit, Priority::User).await?
         }
@@ -327,11 +327,11 @@ pub(crate) async fn history(
             // Unknown is not complete: only Slack's own "no more" says the start is in this page.
             let complete = history.has_more == Some(false);
             let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
-            (messages, complete, bots, false)
+            (messages, complete, bots, false, None)
         }
         (Target::Conversation { .. }, Some(before)) => {
             let (messages, complete, bots) = older(client, me.as_ref(), &channel, before, limit, priority).await?;
-            (messages, complete, bots, false)
+            (messages, complete, bots, false, None)
         }
     };
     // A thread's authors are all looked up when it is read, so its older pages, served from what
@@ -340,7 +340,7 @@ pub(crate) async fn history(
         (Target::Thread { thread, .. }, None) => Some(ctx.threads.authors(&channel, *thread)),
         _ => None,
     };
-    let page = Page { target, messages, complete, users: Vec::new(), cut };
+    let page = Page { target, messages, complete, users: Vec::new(), cut, cached_before };
     Ok(named(client, ctx, page, everyone, bots, me.as_ref(), priority).await)
 }
 
@@ -387,10 +387,10 @@ async fn catch_up(client: Arc<Client>, ctx: Arc<Session>, target: Target, limit:
         Target::Conversation { conversation, .. } => conversation,
         Target::Thread { conversation, thread, .. } => {
             let (channel, limit) = (conversation.as_str(), limit.clamp(1, PAGE_MAX));
-            let (messages, complete, bots, cut) =
+            let (messages, complete, bots, cut, cached_before) =
                 ctx.threads.page(client, me.as_ref(), (channel, *thread), None, limit, Priority::Background).await?;
             let everyone = Some(ctx.threads.authors(channel, *thread));
-            let page = Page { target: target.clone(), messages, complete, users: Vec::new(), cut };
+            let page = Page { target: target.clone(), messages, complete, users: Vec::new(), cut, cached_before };
             return Ok(named(client, ctx, page, everyone, bots, me.as_ref(), Priority::Background).await);
         }
     };
@@ -401,7 +401,7 @@ async fn catch_up(client: Arc<Client>, ctx: Arc<Session>, target: Target, limit:
     // Unknown is not complete: only Slack's own "no more" says the start is in this page.
     let complete = history.has_more == Some(false);
     let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
-    let page = Page { target, messages, complete, users: Vec::new(), cut: false };
+    let page = Page { target, messages, complete, users: Vec::new(), cut: false, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
 }
 
@@ -436,7 +436,7 @@ async fn reread(client: Arc<Client>, ctx: Arc<Session>, target: Target, at: Ts) 
     let history: wire::History =
         client.call(&Call::form(Method::ConversationsHistory, &params), Priority::Background).await?;
     let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
-    let page = Page { target, messages, complete: false, users: Vec::new(), cut: true };
+    let page = Page { target, messages, complete: false, users: Vec::new(), cut: true, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
 }
 
@@ -480,7 +480,7 @@ async fn around(client: &Client, ctx: &Session, target: Target, at: Ts, limit: u
     let (mut messages, bots) = read(raw, me.as_ref());
     // `read` puts them in order, each once.
     messages.retain(|m| m.ts <= at || reaches);
-    let page = Page { target, messages, complete, users: Vec::new(), cut: !reaches };
+    let page = Page { target, messages, complete, users: Vec::new(), cut: !reaches, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::User).await)
 }
 

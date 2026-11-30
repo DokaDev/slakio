@@ -9,7 +9,7 @@ fn target(ws: &str) -> Target {
 }
 
 fn page(ws: &str, complete: bool) -> Page {
-    Page { target: target(ws), messages: Vec::new(), complete, users: Vec::new(), cut: false }
+    Page { target: target(ws), messages: Vec::new(), complete, users: Vec::new(), cut: false, cached_before: None }
 }
 
 #[test]

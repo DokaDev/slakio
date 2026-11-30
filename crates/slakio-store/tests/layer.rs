@@ -123,7 +123,7 @@ fn target(world: &World, name: &str) -> Target {
 
 fn page(world: &World, t: &Target, before: Option<Ts>) -> Page {
     let (messages, complete) = world.history(t.conversation(), before, 28);
-    Page { target: t.clone(), messages, complete, users: Vec::new(), cut: false }
+    Page { target: t.clone(), messages, complete, users: Vec::new(), cut: false, cached_before: None }
 }
 
 fn history(t: &Target, before: Option<Ts>) -> Command {
@@ -173,6 +173,7 @@ async fn a_warm_start_is_answered_from_the_cache_before_the_backend_is_asked() {
     let Event::CachedHistory(p) = cached.event else { panic!("{cached:?}") };
     assert_eq!((cached.generation, p.messages.clone()), (Generation(11), page(&w, &t, None).messages));
     assert!(!p.complete);
+    assert_eq!(p.cached_before, Page::ALL_KEPT, "it says it was served from what was kept");
     r.answer(req.id, Event::History(Box::new(page(&w, &t, None)))).await;
     assert!(matches!(r.ui_next().await.event, Event::History(_)));
     r.settled().await;
@@ -469,8 +470,14 @@ async fn a_thread_s_newest_page_is_kept_and_given_first_on_a_later_open() {
     let conv = target(&w, "general");
     let parent = page(&w, &conv, None).messages[0].clone();
     let thread = Target::Thread { workspace: ws.clone(), conversation: conv.conversation().clone(), thread: parent.ts };
-    let replies =
-        Page { target: thread.clone(), messages: vec![parent.clone()], complete: true, users: Vec::new(), cut: false };
+    let replies = Page {
+        target: thread.clone(),
+        messages: vec![parent.clone()],
+        complete: true,
+        users: Vec::new(),
+        cut: false,
+        cached_before: None,
+    };
     let mut r = run(&dir, &ws, Caps::default(), false).await;
     r.ask(1, history(&thread, None));
     let req = r.backend_next().await;
@@ -495,7 +502,14 @@ async fn a_thread_read_only_in_part_is_not_kept() {
     let conv = target(&w, "general");
     let parent = page(&w, &conv, None).messages[0].clone();
     let thread = Target::Thread { workspace: ws.clone(), conversation: conv.conversation().clone(), thread: parent.ts };
-    let cut = Page { target: thread.clone(), messages: vec![parent], complete: true, users: Vec::new(), cut: true };
+    let cut = Page {
+        target: thread.clone(),
+        messages: vec![parent],
+        complete: true,
+        users: Vec::new(),
+        cut: true,
+        cached_before: None,
+    };
     let mut r = run(&dir, &ws, Caps::default(), false).await;
     r.ask(1, history(&thread, None));
     let req = r.backend_next().await;
@@ -792,8 +806,7 @@ async fn a_live_reaction_is_kept_in_the_cached_row() {
     let mut r = run(&dir, &ws, Caps::default(), false).await;
     r.ask(1, history(&thread, None));
     let req = r.backend_next().await;
-    let replies =
-        Page { target: thread.clone(), messages: vec![newest.clone()], complete: true, users: Vec::new(), cut: false };
+    let replies = Page { messages: vec![newest.clone()], complete: true, ..page(&w, &thread, None) };
     r.answer(req.id, Event::History(Box::new(replies))).await;
     r.ui_next().await;
     r.ask(2, Command::Boot);

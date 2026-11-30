@@ -27,7 +27,7 @@
 mod kept;
 
 use crate::cache::Cache;
-use slakio_core::backend::{BackendEnd, BackendHandle, Command, Envelope, Event, Generation, Request};
+use slakio_core::backend::{BackendEnd, BackendHandle, Command, Envelope, Event, Generation, Page, Request};
 use slakio_core::fault::Fault;
 use slakio_core::model::{Target, Ts, WorkspaceId};
 use std::collections::HashMap;
@@ -233,6 +233,7 @@ async fn ask(request: &Request, front: &Front, asked: &mut HashMap<Generation, A
             }
             let read = front.cache.newest(target.clone(), *limit);
             let page = within(front.waits.page, read, "a newest page", &front.on_slow).await?;
+            let page = Page { cached_before: Page::ALL_KEPT, ..page };
             Some(Envelope { generation: id, event: Event::CachedHistory(Box::new(page)) })
         }
         // Read again after live updates were lost: kept like any newest page, with nothing of the

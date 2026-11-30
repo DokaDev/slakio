@@ -25,7 +25,8 @@ pub(crate) fn msg(ts: u64) -> Shown {
 
 /// Messages `from..to` arrive in `tl`.
 fn arrive(tl: &mut Timeline, from: u64, to: u64, complete: bool) {
-    let page = Page { target: target(), messages: Vec::new(), complete, users: Vec::new(), cut: false };
+    let page =
+        Page { target: target(), messages: Vec::new(), complete, users: Vec::new(), cut: false, cached_before: None };
     tl.add_page(&page, (from..to).map(msg).collect());
 }
 
