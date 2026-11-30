@@ -1,0 +1,98 @@
+//! `u` undoes the last reaction applied only in the pane it was made in, and only while that pane
+//! still shows the conversation and the message it was on: from another pane, or after the pane
+//! moved to another conversation, it sends nothing.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/scripted.rs"]
+#[expect(dead_code, reason = "the shared harness has more than these tests use")]
+mod scripted;
+
+use scripted::Scripted;
+use slakio_core::backend::{Command, Request};
+use std::time::Duration;
+
+/// Over a backend that may react, `name` open, its newest page in, its newest message selected.
+fn opened(name: &str) -> Scripted {
+    let mut s = Scripted::booted(true, None);
+    s.b.caps.reactions = true;
+    s.d.app.backend = Some(s.b.caps);
+    s.d.list_cursor_on(name);
+    s.keys("enter");
+    s.b.answer(0);
+    s.pump();
+    s.keys("k");
+    s
+}
+
+/// Run `:text` as typed, the backend the scripted one.
+fn command(s: &mut Scripted, text: &str) {
+    use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers};
+    s.keys(":");
+    for c in text.chars() {
+        s.d.app.handle_event(Term::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)), s.d.now);
+    }
+    s.keys("enter");
+}
+
+fn is_write(r: &Request) -> bool {
+    matches!(r.command, Command::React { .. })
+}
+
+/// Every reaction request the backend got (held or carried out).
+fn writes(s: &Scripted) -> usize {
+    s.b.held.iter().chain(&s.b.log).filter(|r| is_write(r)).count()
+}
+
+/// Every request held now answered, as the demo world does.
+fn answer_all(s: &mut Scripted) {
+    while !s.b.held.is_empty() {
+        s.b.answer(0);
+    }
+    s.pump();
+}
+
+/// `:react rocket` on the newest message of `deploys`, applied: its notice showing.
+fn reacted() -> Scripted {
+    let mut s = opened("deploys");
+    command(&mut s, "react rocket");
+    answer_all(&mut s);
+    assert!(s.d.status_line().contains("Reacted with :rocket:"), "{}", s.d.status_line());
+    assert_eq!(writes(&s), 1);
+    s
+}
+
+#[test]
+fn u_from_another_pane_sends_nothing() {
+    let mut s = reacted();
+    let first = s.d.app.focused_pane().expect("a pane").handle();
+    s.keys("v");
+    answer_all(&mut s);
+    let second = s.d.app.focused_pane().expect("a pane").handle();
+    assert_ne!(first, second, "the new pane has the keyboard");
+    assert!(s.d.status_line().contains("Reacted with :rocket:"), "{}", s.d.status_line());
+    s.keys("u");
+    assert_eq!(writes(&s), 1, "nothing sent from the other pane");
+    assert!(s.d.status_line().contains("Nothing to undo here"), "{}", s.d.status_line());
+}
+
+#[test]
+fn u_after_the_pane_moved_to_another_conversation_sends_nothing() {
+    let mut s = reacted();
+    let pane = s.d.app.focused_pane().expect("a pane").handle();
+    s.keys("h");
+    s.d.list_cursor_on("general");
+    s.keys("enter");
+    answer_all(&mut s);
+    let now = s.d.app.focused_pane().expect("a pane");
+    assert_eq!(now.handle(), pane, "the same pane, reused");
+    assert_eq!(s.d.app.open_panes().len(), 1);
+    assert!(s.d.status_line().contains("Reacted with :rocket:"), "{}", s.d.status_line());
+    s.keys("u");
+    assert_eq!(writes(&s), 1, "nothing sent for a message the pane no longer shows");
+    assert!(s.d.status_line().contains("Nothing to undo here"), "{}", s.d.status_line());
+    // Within the palette's time its entry still undoes, from anywhere.
+    s.d.now += Duration::from_secs(1);
+    command(&mut s, "undo");
+    assert_eq!(writes(&s), 2, "the palette undoes from anywhere");
+}

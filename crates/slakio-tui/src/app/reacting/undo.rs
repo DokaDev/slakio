@@ -1,7 +1,8 @@
 //! Undo the last reaction Slack applied in this run: its opposite sent to the message and emoji
 //! it was (never what is selected now), as any reaction is ([`App::react_to`]'s rules). A vim
 //! user presses `u` by habit, so `u` undoes only while the words that it was sent show, and only
-//! in the pane it was made in; the palette's entry, for [`UNDO_FOR`] from any pane.
+//! in the pane it was made in while that pane still shows its conversation and message; the
+//! palette's entry, for [`UNDO_FOR`] from any pane.
 //!
 //! [`App::react_to`]: crate::app::App::react_to
 
@@ -31,12 +32,17 @@ pub(crate) struct Undo {
 
 impl App {
     /// Undo the last reaction applied: `u` (`anywhere` false) while its words show and the
-    /// active pane is the one it was made in; the palette's entry (`anywhere`) for
-    /// [`UNDO_FOR`]. Else the status line says there is nothing to undo, and nothing is sent.
+    /// active pane is the one it was made in, still holding its message ([`App::undo_held`]);
+    /// the palette's entry (`anywhere`) for [`UNDO_FOR`]. Else the status line says there is
+    /// nothing to undo, and nothing is sent.
     pub(crate) fn undo_reaction(&mut self, anywhere: bool, now: Instant) {
         let shown = |a: &Self, u: &Undo| a.status.notice(now).is_some_and(|n| n.msg == u.msg);
         let undo = self.reacting.undo.clone().filter(|u| {
-            if anywhere { now < u.at + UNDO_FOR } else { shown(self, u) && self.work.active() == Some(u.pane) }
+            if anywhere {
+                now < u.at + UNDO_FOR
+            } else {
+                shown(self, u) && self.work.active() == Some(u.pane) && self.undo_held(u)
+            }
         });
         let Some(u) = undo else {
             self.info(Msg::Label(Label::ReactNothingToUndo), now);
@@ -48,6 +54,12 @@ impl App {
         if self.reacting.sent.len() > sent {
             self.reacting.undo = None;
         }
+    }
+
+    /// The pane `u` was made in still shows its conversation (the same target) and its message.
+    fn undo_held(&self, u: &Undo) -> bool {
+        let Some(p) = self.work.pane(u.pane).filter(|p| p.target == u.target) else { return false };
+        self.work.timeline(p).items.iter().any(|m| m.ts == u.key.2)
     }
 
     /// The palette offers to undo the last reaction applied.
