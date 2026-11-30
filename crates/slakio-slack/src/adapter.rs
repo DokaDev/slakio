@@ -1,7 +1,8 @@
 //! The Slack backend behind a [`BackendHandle`]: a task that owns the [`BackendEnd`], reads the
 //! UI's requests and answers each one exactly once (its event, or `Failed`), never with
 //! silence. A command its capabilities do not allow is refused before anything is sent: a save
-//! always (the backend is read-only), a reaction unless it may react ([`react`]). A newer
+//! always (the backend is read-only), a reaction unless it may react ([`react`]), and then
+//! unless it is for this backend's own workspace and a conversation read this session. A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
 //! `Failed(Busy)`. Pages of other targets never cancel each other: the panes of a layout opened
@@ -186,8 +187,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
     let (mut downloading, mut pictures): (Vec<files::Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
     while let Some(request) = end.rx.recv().await {
         while tasks.try_join_next().is_some() {}
-        if !caps.allows(&request.command) {
-            if end.tx.send(refused(&request, FailKind::ReadOnly, "")).await.is_err() {
+        if let Some(why) = react::unsendable(caps, &client, &session, &request) {
+            if end.tx.send(refused(&request, FailKind::ReadOnly, why)).await.is_err() {
                 return;
             }
             continue;

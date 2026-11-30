@@ -72,6 +72,11 @@ impl Client {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).0.set_team(team);
     }
 
+    /// The team signed in to, once signed in.
+    pub(crate) fn team(&self) -> Option<String> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).0.team().map(str::to_string)
+    }
+
     /// Call `call` and decode its answer as `T`. With the network off, or the cap reached,
     /// nothing is sent; switching the network off while it is in flight ends it.
     pub async fn call<T: DeserializeOwned>(&self, call: &Call, priority: Priority) -> Result<T, SlackError> {
