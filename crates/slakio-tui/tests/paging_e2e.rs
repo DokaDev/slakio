@@ -149,17 +149,22 @@ fn an_older_page_slack_answered_internal_error_is_asked_again_by_r() {
     let m = Machine::new("internal-error");
     let Some(mut run) = m.start() else { return };
     run.wait_for("the list", |t| t.contains("big-history"));
+    // Its first page late, as on a busy machine: the composer shows before it, and a `gg` typed
+    // then has no messages to act on, so the keys below wait for the page itself.
+    m.fake.fail_next("conversations.view", Fault::Late(Duration::from_secs(2)));
     click(&mut run, "big-history");
     wait_until("the channel opened", || m.calls("conversations.view") >= 1);
-    run.wait_for("its messages", |t| t.contains("#big-history") && t.contains("Message #big-history"));
+    run.wait_for("its messages", |t| {
+        t.contains("#big-history") && t.contains("Message #big-history") && !t.contains("Loading messages…")
+    });
     m.fake.fail_next("conversations.history", Fault::Api("internal_error".into()));
     run.type_bytes(b"kgg");
-    wait_until("the refused page", || m.calls("conversations.history") == 1);
+    wait_until("the refused page", || m.calls("conversations.history") >= 1);
     run.wait_for("the failed row with its key", |t| t.contains("Older messages not loaded · r retry"));
     std::thread::sleep(Duration::from_millis(1600));
     assert_eq!(m.calls("conversations.history"), 1, "nothing asked again by itself");
     run.type_bytes(b"r");
-    wait_until("asked again", || m.calls("conversations.history") == 2);
+    wait_until("asked again", || m.calls("conversations.history") >= 2);
     run.wait_for("the row gone", |t| !t.contains("Older messages not loaded"));
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(m.calls("conversations.history"), 2, "exactly one more request");
@@ -173,7 +178,7 @@ fn gg_in_the_1200_reply_thread_reaches_its_own_message_without_a_request() {
     run.wait_for("the list", |t| t.contains("long-threads"));
     click(&mut run, "long-threads");
     wait_until("the channel opened", || m.calls("conversations.view") >= 1);
-    run.wait_for("its messages", |t| t.contains("Message #long-threads"));
+    run.wait_for("its messages", |t| t.contains("Message #long-threads") && !t.contains("Loading messages…"));
     // The oldest message has the thread: page back to it (paced), open it; it is read whole
     // (200 replies a request).
     for _ in 0..6 {
