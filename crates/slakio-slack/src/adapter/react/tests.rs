@@ -1,5 +1,5 @@
-//! The backend's reaction path, with the capability switched on as no build does yet, against the
-//! in-process fake Slack: one request per command, answered as `Reacted`, never `Failed`.
+//! The backend's reaction path against the in-process fake Slack: one request per command,
+//! answered as `Reacted`, never `Failed`; nothing sent while reactions are switched off.
 
 use super::*;
 use crate::adapter::{CAPABILITIES, serve, serve_as};
@@ -16,12 +16,13 @@ fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
 }
 
-/// What no build has yet: a backend that may react.
+/// A backend that may react (as the Slack backend's own [`CAPABILITIES`]).
 const REACTING: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
 
 struct Run {
     fake: FakeSlack,
     handle: BackendHandle,
+    governor: Arc<Governor>,
     clock: FakeClock,
     /// The fake's workspace, the client's.
     ws: WorkspaceId,
@@ -69,8 +70,11 @@ impl Run {
         let clock = FakeClock::default();
         let limits = Limits { write_spacing: Duration::ZERO, ..Limits::default() };
         let governor = Governor::new(limits, Box::new(clock.clone()), true);
-        let client =
-            Client::new(Credentials::new("xo-TEST", "cookie-TEST"), Endpoints::local(fake.addr()).unwrap(), governor);
+        let client = Client::new(
+            Credentials::new("xo-TEST", "cookie-TEST"),
+            Endpoints::local(fake.addr()).unwrap(),
+            governor.clone(),
+        );
         if team {
             client.set_team(ws.as_str());
         }
@@ -78,7 +82,7 @@ impl Run {
             Some(caps) => serve_as(client, caps),
             None => serve(client),
         };
-        Self { fake, handle, clock, ws, channel, ts, other, next: 0 }
+        Self { fake, handle, governor, clock, ws, channel, ts, other, next: 0 }
     }
 
     /// Read the newest messages of `target` (a catch-up), as a pane does before it shows them.
@@ -208,22 +212,39 @@ fn the_slack_adapter_has_no_save_path() {
 }
 
 #[test]
-fn the_slack_backend_cannot_react_in_this_build() {
-    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: false });
-    assert!(!CAPABILITIES.allows(&Command::React {
+fn the_slack_backend_reacts_only_while_reactions_are_on() {
+    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true });
+    assert!(CAPABILITIES.allows(&Command::React {
         conversation: ConversationId::new("C1"),
         ts: Ts(1),
         name: EmojiName::parse("eyes").unwrap(),
         add: true,
     }));
     rt().block_on(async {
+        // The setting off: refused, nothing sent.
         let mut r = Run::new(None).await;
-        assert!(!r.handle.capabilities.reactions);
+        assert!(r.handle.capabilities.reactions);
+        r.read_channel().await;
+        r.governor.set_reactions(false);
         for add in [true, false] {
             let outcome = r.reacted(add, "rocket").await;
-            assert!(matches!(outcome, WriteOutcome::Refused { kind: FailKind::ReadOnly, .. }), "{outcome:?}");
+            assert!(matches!(outcome, WriteOutcome::Refused { .. }), "{outcome:?}");
         }
-        assert!(r.fake.log().is_empty(), "no write was sent");
+        assert_eq!(r.writes(), 0, "no write was sent");
+        // `SLAKIO_WRITES=off` (the lock) wins over the setting on: refused, nothing sent.
+        let mut locked = Run::new(None).await;
+        locked.read_channel().await;
+        locked.governor.lock_writes();
+        locked.governor.set_reactions(true);
+        for add in [true, false] {
+            let outcome = locked.reacted(add, "rocket").await;
+            assert!(matches!(outcome, WriteOutcome::Refused { .. }), "{outcome:?}");
+        }
+        assert_eq!(locked.writes(), 0, "no write was sent");
+        // On, and not locked: exactly one request, applied.
+        r.governor.set_reactions(true);
+        assert_eq!(r.reacted(true, "rocket").await, WriteOutcome::Applied);
+        assert_eq!(r.writes(), 1);
     });
 }
 

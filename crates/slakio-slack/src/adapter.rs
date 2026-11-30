@@ -71,7 +71,7 @@ pub const PICTURES_MAX: usize = 16;
 pub const PREVIEWS_MAX: usize = 4;
 
 /// What the backend can do: read, never change, and never react.
-pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
 
 mod files;
 mod react;
