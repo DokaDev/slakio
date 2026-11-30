@@ -12,12 +12,16 @@
 //!
 //! A timeline lives while a pane shows its target: the work area drops the others, and opening
 //! the target again loads it afresh.
+//!
+//! A reaction that comes live while a read is on its way is applied again over that read's
+//! answer ([`kept`]).
 
-use super::pane::{Shown, ShownReaction};
+mod kept;
+
+use super::pane::Shown;
 use slakio_core::backend::{FailKind, Generation, Page};
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{Target, ThreadSummary, Ts, UserId};
-use slakio_core::sanitize::Remote;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -65,9 +69,29 @@ pub struct Timeline {
     pub recatch: Option<Instant>,
     /// Catch-ups that failed in a row.
     pub catchup_fails: u32,
+    /// The reactions that came live while a read was on its way, to apply again over its answer.
+    kept: Vec<kept::Kept>,
 }
 
 impl Timeline {
+    /// The timeline of a target that has none yet.
+    pub const EMPTY: Timeline = Timeline {
+        items: Vec::new(),
+        complete: false,
+        pending: None,
+        failed: None,
+        cached: false,
+        cut: false,
+        queued: false,
+        retry_at: None,
+        paged: false,
+        catchup: None,
+        live_after: None,
+        recatch: None,
+        catchup_fails: 0,
+        kept: Vec::new(),
+    };
+
     /// The local cache's newest messages (already sanitised) arrived before the awaited page:
     /// shown until it comes. Only into an empty timeline; it still waits.
     pub fn add_cached(&mut self, shown: Vec<Shown>) {
@@ -80,8 +104,10 @@ impl Timeline {
 
     /// A page arrived (already sanitised): put what is older than the loaded messages before
     /// them (an echo or a late page never doubles). How many were put there.
-    pub fn add_page(&mut self, page: &Page, shown: Vec<Shown>) -> usize {
+    pub fn add_page(&mut self, page: &Page, mut shown: Vec<Shown>) -> usize {
+        self.reapply(self.pending, &mut shown);
         self.pending = None;
+        self.forget_kept();
         self.complete = page.complete;
         // The backend's page replaces what the cache had, but not what came live on top of it
         // and is newer than the page.
@@ -161,11 +187,12 @@ impl Timeline {
     }
 
     /// `who` (a person, and whether it is the user) added or removed reaction `name` on the
-    /// message at `ts` ([`slakio_core::model::react`]). `true` when it was loaded and changed.
+    /// message at `ts` ([`slakio_core::model::react`]), live: kept too while a read is on its way
+    /// (loaded or not), to apply again over its answer. `true` when it was loaded and changed.
     pub fn react(&mut self, ts: Ts, name: &EmojiName, who: (&UserId, bool), added: bool) -> bool {
+        self.keep(ts, name, who, added);
         let Some(i) = self.position(ts) else { return false };
-        let new = |count, mine, users| ShownReaction { name: Remote::new(name.as_str()).line(), count, mine, users };
-        slakio_core::model::react(&mut self.items[i].reactions, name, who, added, new)
+        kept::react(&mut self.items[i].reactions, name, who, added)
     }
 
     /// The message at `ts` was deleted. `true` when it was loaded.
@@ -220,8 +247,10 @@ impl Timeline {
     /// does not reach back to the newest message loaded when it was asked for, what came between
     /// is unknown: the page replaces everything (reading back pages the rest again), so no gap is
     /// ever hidden. What came live meanwhile and is newer than the page stays after it.
-    pub fn catch_up(&mut self, page: &Page, shown: Vec<Shown>) {
+    pub fn catch_up(&mut self, page: &Page, mut shown: Vec<Shown>) {
+        self.reapply(self.catchup, &mut shown);
         self.catchup = None;
+        self.forget_kept();
         (self.recatch, self.catchup_fails) = (None, 0);
         let from = self.live_after.take().or_else(|| self.items.last().map(|m| m.ts));
         let newest = shown.last().map(|m| m.ts);
@@ -245,6 +274,7 @@ impl Timeline {
             (self.complete, self.paged) = (false, false);
             // An older page on its way reads back from what is gone now: not put in.
             self.pending = None;
+            self.forget_kept();
         }
         self.items.extend(tail);
     }
@@ -314,6 +344,7 @@ impl TimelineStore {
         // refused it for good).
         if let Some((target, tl)) = self.timelines.iter_mut().find(|(_, t)| t.catchup == Some(id)) {
             tl.catchup = None;
+            tl.forget_kept();
             tl.catchup_fails = tl.catchup_fails.saturating_add(1);
             let pause = RETRY_PAUSE.saturating_mul(1 << (tl.catchup_fails - 1).min(6)).min(RECATCH_MAX);
             tl.recatch = match &kind {
@@ -328,6 +359,7 @@ impl TimelineStore {
         }
         let (target, tl) = self.timelines.iter_mut().find(|(_, t)| t.pending == Some(id))?;
         tl.pending = None;
+        tl.forget_kept();
         tl.retry_at = match &kind {
             FailKind::RateLimited { retry_after } => Some(now + retry_after.unwrap_or(RETRY_PAUSE)),
             _ => None,

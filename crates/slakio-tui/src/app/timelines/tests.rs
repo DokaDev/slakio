@@ -1,6 +1,8 @@
 use super::*;
+use crate::app::pane::ShownReaction;
 use crate::app::pane::tests::msg;
 use slakio_core::model::{ConversationId, WorkspaceId};
+use slakio_core::sanitize::Remote;
 
 fn target(ws: &str) -> Target {
     Target::Conversation { workspace: WorkspaceId::new(ws), conversation: ConversationId::new("C") }
@@ -246,4 +248,89 @@ fn read_around_a_message_its_newest_unread_nothing_comes_live_after_the_last_rea
     let mut cached = Timeline::default();
     cached.add_cached((50..60).map(msg).collect());
     assert!(!cached.holds(Ts(55)));
+}
+
+fn eyes() -> EmojiName {
+    EmojiName::parse("eyes").unwrap()
+}
+
+/// The `eyes` reaction of the message at `at`: its count, `mine` and who reacted.
+fn eyes_on(tl: &Timeline, at: u64) -> Option<(u32, bool, Vec<UserId>)> {
+    let m = &tl.items[tl.position(Ts(at))?];
+    m.reactions.iter().find(|r| r.name.as_str() == "eyes").map(|r| (r.count, r.mine, r.users.clone()))
+}
+
+#[test]
+fn a_live_reaction_survives_a_page_issued_before_it() {
+    let (other, me) = (UserId::new("UOTHER"), UserId::new("UME"));
+    // The cache's page shows while the backend's page (asked as request 5) is on its way.
+    let mut tl = Timeline { pending: Some(Generation(5)), ..Timeline::default() };
+    tl.add_cached((50..60).map(msg).collect());
+    assert!(tl.react(Ts(55), &eyes(), (&other, false), true));
+    assert!(tl.react(Ts(56), &eyes(), (&me, true), true));
+    // Not loaded yet, but in the page on its way.
+    assert!(!tl.react(Ts(61), &eyes(), (&other, false), true));
+    // Slack read the page before the reactions: the page lacks them, and they stay.
+    tl.add_page(&page("T", false), (52..62).map(msg).collect());
+    assert_eq!(eyes_on(&tl, 55), Some((1, false, vec![other.clone()])));
+    assert_eq!(eyes_on(&tl, 56), Some((1, true, vec![me.clone()])));
+    assert_eq!(eyes_on(&tl, 61), Some((1, false, vec![other.clone()])));
+    assert!(tl.kept.is_empty(), "no read on its way any more: nothing kept");
+    // Slack read it after them: the page has them already, and nothing counts twice.
+    let mut tl = Timeline { pending: Some(Generation(7)), ..Timeline::default() };
+    tl.add_cached((50..60).map(msg).collect());
+    tl.react(Ts(55), &eyes(), (&other, false), true);
+    tl.react(Ts(56), &eyes(), (&me, true), true);
+    let mut shown: Vec<Shown> = (50..60).map(msg).collect();
+    let chip = |mine, users: Vec<UserId>| ShownReaction { name: Remote::new("eyes").line(), count: 1, mine, users };
+    shown[5].reactions.push(chip(false, vec![other.clone()]));
+    shown[6].reactions.push(chip(true, vec![me.clone()]));
+    tl.add_page(&page("T", false), shown);
+    assert_eq!(eyes_on(&tl, 55), Some((1, false, vec![other.clone()])));
+    assert_eq!(eyes_on(&tl, 56), Some((1, true, vec![me.clone()])));
+    // Removed live while a catch-up was on its way, which still had it: taken off again.
+    tl.ask_catch_up(Generation(8));
+    assert!(tl.react(Ts(55), &eyes(), (&other, false), false));
+    let mut shown: Vec<Shown> = (50..60).map(msg).collect();
+    shown[5].reactions.push(chip(false, vec![other.clone()]));
+    tl.catch_up(&page("T", false), shown);
+    assert_eq!(eyes_on(&tl, 55), None);
+}
+
+#[test]
+fn a_page_issued_after_a_live_reaction_replaces_it() {
+    let other = UserId::new("UOTHER");
+    // Nothing on its way: applied, and nothing kept.
+    let mut tl = Timeline::default();
+    tl.add_page(&page("T", false), (50..60).map(msg).collect());
+    assert!(tl.react(Ts(55), &eyes(), (&other, false), true));
+    assert!(tl.kept.is_empty());
+    tl.ask_catch_up(Generation(3));
+    tl.catch_up(&page("T", false), (50..60).map(msg).collect());
+    assert_eq!(eyes_on(&tl, 55), None, "read after it, the page is the truth (removed meanwhile)");
+    // Came while an older page (request 4) was on its way; the catch-up asked after it (request
+    // 6) is the truth for it, though the older page lands later.
+    tl.queued = true;
+    tl.pending = Some(Generation(4));
+    assert!(tl.react(Ts(55), &eyes(), (&other, false), true));
+    tl.ask_catch_up(Generation(6));
+    tl.catch_up(&page("T", false), (50..60).map(msg).collect());
+    assert_eq!(eyes_on(&tl, 55), None, "ordered by when the reads were asked, not when they landed");
+    tl.add_page(&page("T", false), (40..50).map(msg).collect());
+    assert_eq!(eyes_on(&tl, 55), None, "the older page does not bring it back over the newer read");
+    assert!(tl.kept.is_empty());
+}
+
+#[test]
+fn live_reactions_kept_for_a_read_are_bounded_and_go_with_it() {
+    let other = UserId::new("UOTHER");
+    let mut tl = Timeline { pending: Some(Generation(2)), ..Timeline::default() };
+    for i in 0..(kept::KEPT_MAX as u64 + 10) {
+        tl.react(Ts(i), &eyes(), (&other, false), true);
+    }
+    assert_eq!(tl.kept.len(), kept::KEPT_MAX);
+    let mut store = TimelineStore::default();
+    *store.entry(&target("T")) = tl;
+    store.fail(Generation(2), FailKind::Network, Instant::now());
+    assert!(store.get(&target("T")).unwrap().kept.is_empty(), "the read failed: nothing to apply them to");
 }
