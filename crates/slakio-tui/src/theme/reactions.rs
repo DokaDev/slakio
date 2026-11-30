@@ -22,6 +22,13 @@ pub const CHANNEL_APART: u8 = 8;
 /// text.
 const COUNT_ON_MINE: f64 = 3.0;
 
+/// The least contrast of the small square standing in for an emoji from its box
+/// ([`Theme::emoji_stand_in`]).
+pub const STAND_IN_APART: f64 = 1.5;
+
+/// The least contrast of the hint on a replies row under the pointer ([`Theme::replies_hint`]).
+pub const HINT_APART: f64 = 2.0;
+
 /// The least percent of the accent mixed into a chip's colour under the pointer
 /// ([`Theme::paint_chip_hover`]).
 pub const CHIP_HOVER_SHARE: u16 = 25;
@@ -77,11 +84,16 @@ impl Theme {
         ChipLook { body, count, cap: cap(Some(chip)) }
     }
 
-    /// What stands in for a workspace's own emoji past a frame's share of pictures: a dim small
-    /// square in a box of the reaction chip's colour where that colour is RGB, else dim alone.
+    /// What stands in for a workspace's own emoji whose picture is not drawn: a dim small square
+    /// in a box of the reaction chip's colour where that colour is RGB (the faint colour, else
+    /// the muted one, else body text: the first [`STAND_IN_APART`] from the box), else dim alone.
     pub fn emoji_stand_in(&self) -> Style {
         match self.reaction_chip(false).body.bg {
-            Some(chip @ Color::Rgb(..)) => self.faint().bg(chip),
+            Some(chip @ Color::Rgb(..)) => {
+                let seen = |c: &Color| contrast(*c, chip).is_none_or(|k| k >= STAND_IN_APART);
+                let fg = [self.fg_dim, self.fg_muted].into_iter().find(seen).unwrap_or(self.fg);
+                Style::new().fg(fg).bg(chip)
+            }
             _ => self.faint(),
         }
     }
@@ -122,7 +134,8 @@ impl Theme {
     /// Paint a thread's "N replies" row under the pointer, `row` already drawn (selected, hovered
     /// or plain): with 24-bit colour its cells take the colour a reaction chip takes under the
     /// pointer on that row ([`Theme::chip_hover`] of the chip's colour, the row's background
-    /// read from its gutter); without one they are reversed. A picture's cell stays as it is.
+    /// read from its gutter); without one they are reversed, or no longer reversed where a
+    /// selection drawn without colour already reversed them. A picture's cell stays as it is.
     pub fn paint_replies_hover(&self, buf: &mut Buffer, row: ratatui::layout::Rect) {
         let row = row.intersection(buf.area);
         if row.is_empty() {
@@ -139,11 +152,21 @@ impl Theme {
             }
             match tint {
                 Some(bg) => cell.bg = bg,
-                None => {
-                    cell.modifier.insert(Modifier::REVERSED);
-                }
+                // Reversed the other way: a selection drawn reversed (no colour at all) changes too.
+                None => cell.modifier.toggle(Modifier::REVERSED),
             }
         }
+    }
+
+    /// The faint "View thread ›" on a replies row under the pointer of background `on`: the faint
+    /// colour, else the muted one, else body text, the first [`HINT_APART`] from `on` (faint
+    /// alone where `on` is not RGB).
+    pub fn replies_hint(&self, on: Color) -> Style {
+        if self.plain() || !matches!(on, Color::Rgb(..)) {
+            return self.faint();
+        }
+        let seen = |c: &Color| contrast(*c, on).is_none_or(|k| k >= HINT_APART);
+        Style::new().fg([self.fg_dim, self.fg_muted].into_iter().find(seen).unwrap_or(self.fg))
     }
 
     /// The colour of a chip of colour `chip` under the pointer, on a row of background `row`: the

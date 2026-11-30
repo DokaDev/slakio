@@ -63,7 +63,8 @@ fn replies(f: &mut Frame, app: &App, area: Rect, y: u16) {
     let end = area.right().saturating_sub(1);
     let Some(x) = end.checked_sub(w).filter(|x| *x >= area.left() + 3) else { return };
     if (x - 2..end).all(|c| buf[(c, y)].symbol() == " ") {
-        buf.set_string(x, y, label, app.theme.faint());
+        let on = buf[(x, y)].bg;
+        buf.set_string(x, y, label, app.theme.replies_hint(on));
     }
 }
 

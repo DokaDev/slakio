@@ -22,6 +22,9 @@ use slakio_tui::theme::{Kind, Theme};
 /// The least contrast of the row under the pointer from the plain and the selection background.
 const APART: f64 = 1.5;
 
+/// The least contrast of the faint hint on the row under the pointer.
+const HINT_APART: f64 = 2.0;
+
 /// The demo at `w` × 40 in `lang` with `long-threads` open at its oldest messages (its
 /// threads), drawn in `theme` (the demo's own where `None`).
 fn open_in(w: u16, lang: Lang, theme: Option<Theme>) -> Demo {
@@ -111,7 +114,7 @@ fn moving_from_the_text_onto_the_reply_row_tints_it_never_underlined() {
     let x = area.right() - 1 - 13;
     assert_eq!(buf[(x, y)].symbol(), "V");
     assert_eq!(buf[(area.right() - 1, y)].symbol(), " ", "the padding stays blank");
-    assert!((x..area.right() - 1).all(|c| buf[(c, y)].fg == theme.fg_dim), "the hint is faint");
+    assert!((x..area.right() - 1).all(|c| Some(buf[(c, y)].fg) == theme.replies_hint(tint).fg), "the hint's colour");
     assert!(d.mouse(MouseEventKind::Moved, a + 2, text), "off the link draws");
     assert!(!row_text(&d, y).contains("View thread"), "off it: no hint");
     assert_ne!(d.buffer()[(a, y)].bg, tint, "off it: the tint is gone");
@@ -140,7 +143,7 @@ fn the_reply_row_of_the_selected_message_is_tinted_under_the_pointer() {
 #[test]
 fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
     let terminal = slakio_tui::theme::resolve("terminal", false, slakio_tui::theme::Background::Dark);
-    for theme in truecolor_themes().into_iter().chain([terminal]) {
+    for theme in truecolor_themes().into_iter().chain([terminal, Theme::no_color()]) {
         for select in [false, true] {
             let n = format!("{} selected={select}", theme.name);
             let mut d = open_in(120, Lang::En, Some(theme.clone()));
@@ -150,10 +153,13 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
             }
             d.screen();
             let (a, _, y, _) = link(&d);
+            let reversed = |d: &Demo| d.buffer()[(a, y)].modifier.contains(Modifier::REVERSED);
+            let was = reversed(&d);
             d.mouse(MouseEventKind::Moved, a + 2, y);
             let cell = d.buffer()[(a, y)].clone();
             if theme.kind != Kind::Truecolor {
-                assert!(cell.modifier.contains(Modifier::REVERSED), "{n}: reversed");
+                // Without colour the row turns the other way round, whatever the selection did.
+                assert_ne!(reversed(&d), was, "{n}: reversed the other way");
                 continue;
             }
             let ons = if select { vec![theme.selection, theme.bg] } else { vec![theme.bg, theme.hover] };
@@ -161,6 +167,11 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
                 let k = contrast(cell.bg, on);
                 assert!(k >= APART, "{n}: the row {:?} on {on:?} {k:.2}", cell.bg);
             }
+            // The hint is read on the row.
+            let x = inner(&d).right() - 1 - 13;
+            let hint = d.buffer()[(x, y)].clone();
+            let k = contrast(hint.fg, hint.bg);
+            assert!(k >= HINT_APART, "{n}: the hint {:?} on {:?} {k:.2}", hint.fg, hint.bg);
         }
     }
 }
@@ -169,15 +180,42 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
 fn a_narrow_reply_row_drops_the_hint_and_keeps_the_tint() {
     let theme = slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark);
     // Wide enough for the row's words, not for the hint after them too.
-    let mut d = open_in(76, Lang::En, Some(theme));
-    let (a, b, y, _) = link(&d);
+    let mut d = open_in(76, Lang::En, Some(theme.clone()));
+    let (a, b, y, m) = link(&d);
     let area = inner(&d);
     assert!(area.right() - 1 - b < 15, "too narrow for the hint: {area:?} ends at {b}");
     let before = row_text(&d, y);
+    let text = body(&d, m, y);
+    d.mouse(MouseEventKind::Moved, a + 2, text);
+    let hovered = d.buffer()[(a, y)].bg;
     d.mouse(MouseEventKind::Moved, a + 2, y);
     assert_eq!(row_text(&d, y), before, "the words as they were, no hint");
     let buf = d.buffer();
-    assert!(all_bg(&buf, area, y, buf[(a, y)].bg), "still tinted");
+    let tint = buf[(a, y)].bg;
+    assert_ne!(tint, hovered, "apart from the message's hover");
+    assert_eq!(Some(tint), theme.chip_hover(theme.reaction, hovered), "still tinted");
+    assert!(all_bg(&buf, area, y, tint), "the whole row");
+}
+
+/// Without any colour a selected message's row is drawn reversed: under the pointer its replies
+/// row is no longer, narrow (no hint) or not.
+#[test]
+fn without_colour_the_selected_reply_row_still_changes_under_the_pointer() {
+    for w in [76, 120] {
+        let mut d = open_in(w, Lang::En, Some(Theme::no_color()));
+        let (_, _, _, m) = link(&d);
+        d.app.select_message(m);
+        d.screen();
+        let (a, b, y, _) = link(&d);
+        let area = inner(&d);
+        let before = d.buffer();
+        assert!((a..b).all(|x| before[(x, y)].modifier.contains(Modifier::REVERSED)), "{w}: selected, reversed");
+        d.mouse(MouseEventKind::Moved, a + 2, y);
+        let after = d.buffer();
+        assert!((a..b).all(|x| !after[(x, y)].modifier.contains(Modifier::REVERSED)), "{w}: hovered, turned back");
+        let row = |buf: &Buffer| (area.left()..area.right()).map(|x| buf[(x, y)].clone()).collect::<Vec<_>>();
+        assert_ne!(row(&before), row(&after), "{w}: the row changes");
+    }
 }
 
 #[test]
