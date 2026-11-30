@@ -21,10 +21,11 @@ expression: d.snap()
 │   # host│   ＊＊＊＊ ＊＊     ‹ 1024               ›  MB: ＊＊ ＊＊ ＊ ＊＊                                │         │
 │   # big-│ ＊＊                                                                                             │         │
 │   # long│   ＊＊＊＊          ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│         │   ＊＊＊ ＊＊＊＊   ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│ ▾ ＊＊  │   ＊ ＊＊           ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│   # anno│   ＊＊＊ ＊＊       ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│   # desi│ ＊＊＊＊                                                                                         │         │
+│         │   ＊＊              ‹ on                 ›                                                       │         │
+│ ▾ ＊＊  │   ＊＊＊ ＊＊＊＊   ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│   # anno│   ＊ ＊＊           ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│   # desi│   ＊＊＊ ＊＊       ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│   # feed│ ＊＊＊＊                                                                                         │         │
 │   # feed│   ＊＊ ＊＊         ‹ alphabetical       ›  ＊＊＊                                               │         │
 │   # feed│   DM ＊＊           ‹ recent             ›  ＊＊＊                                               │         │
 │   # feed│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
@@ -33,7 +34,6 @@ expression: d.snap()
 │   # feed│ ＊＊＊＊ ＊＊＊: :set theme=…                                                                    │         │
 │   # feed│ /home/me/.config/slakio/config.toml＊ ＊＊＊＊＊                                                 │         │
 │   # feed│ ＊ ＊＊ ＊＊: /home/me/.config/slakio/config.toml                                                │         │
-│   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │

@@ -48,6 +48,7 @@ pub mod palette;
 pub mod pane;
 pub mod picker;
 pub mod query;
+mod reacting;
 pub(crate) mod requests;
 mod restore;
 pub mod search;
@@ -183,6 +184,8 @@ pub struct App {
     effects: Vec<Effect>,
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
+    /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
+    reacting: reacting::Reacting,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -237,6 +240,7 @@ impl App {
             boots: Vec::new(),
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
+            reacting: reacting::Reacting::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
@@ -321,7 +325,12 @@ impl App {
 
     /// Handle a terminal event at `now`. `true` when the screen may have changed.
     pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
+        let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
+        let mouse = matches!(ev, Event::Mouse(_));
         let changed = self.handle(ev, now);
+        if input {
+            self.input_seen(mouse, now);
+        }
         self.forget_unseen_reactions();
         self.watch_activity(now, true);
         self.forget_zoomed(now);
@@ -373,7 +382,8 @@ impl App {
                 true
             }
             Event::Mouse(m) => self.mouse(m, now),
-            Event::FocusLost => self.pointer_gone(),
+            Event::FocusLost => self.focus_changed(false, now),
+            Event::FocusGained => self.focus_changed(true, now),
             _ => false,
         }
     }
@@ -558,6 +568,8 @@ impl App {
             PaneAction::Files => self.open_files(now),
             PaneAction::FilesCancel => self.cancel_downloads(now),
             PaneAction::Reactions => self.open_reactions(now),
+            PaneAction::React | PaneAction::Unreact => self.react_typed("", a == PaneAction::React, now),
+            PaneAction::UndoReaction => self.undo_reaction(false, now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {
                 if !self.focus_toward(Toward::Left, now) && !self.shell.list_hidden {

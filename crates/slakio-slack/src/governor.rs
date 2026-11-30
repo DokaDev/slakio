@@ -45,7 +45,7 @@ mod write;
 pub use cdn::{CDN_RUN_REACHED, CdnLimits, CdnSlot, HOST_PAUSE, HOST_PAUSE_MAX};
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use env::{NETWORK_ENV, WRITES_ENV, network_on, switches, writes_on};
-pub use write::{WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED};
+pub use write::{WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED, WRITES_OFF};
 
 use crate::error::SlackError;
 use crate::method::Method;

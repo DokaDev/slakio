@@ -1,6 +1,6 @@
 ---
 source: crates/slakio-tui/tests/theme_author_flows.rs
-assertion_line: 80
+assertion_line: 81
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭────────────────────────────────────────────────╮
@@ -14,7 +14,7 @@ expression: d.snap()
 │ │ Pictures                                                                 │ │
 │ │   Avatars          ‹ initials           ›  Coloured initials (default)   │ │
 │ │   Images           ‹ auto               ›  Where known to work (default) │ │
-│ │                                                           14 more below  │ │
+│ │                                                           15 more below  │ │
 │ │──────────────────────────────────────────────────────────────────────────│ │
 │ │ Copy to: Nord                                                            │ │
 │ │ A copy of terminal: Enter writes it and uses it, Esc cancels             │ │

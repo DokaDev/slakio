@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub(crate) const HELP: &str = "slakio - an unofficial terminal client for Slack (early development:
-read-only, no live updates yet; not affiliated with or endorsed by Slack)
+read-only except reactions; not affiliated with or endorsed by Slack)
 
 usage: slakio [--demo] [--offline] [--config <path>]
        slakio login [--paste]   sign in to a workspace (from the Slack desktop app,
@@ -35,11 +35,20 @@ tools (Network tab), reload, right-click any request to /api/ and choose
 Copy > Copy as cURL, then run `slakio login --paste` and paste it (or
 `pbpaste | slakio login`). The token and cookies go to the macOS Keychain.
 
+reactions: they are sent as your own account, as the Slack web client would.
+Click a reaction chip to add yours (or remove it when it is yours);
+`:react <name>` and `:unreact <name>` do the same on the selected message;
+`u` undoes the last one while its notice shows, in the same pane.
+`:set reactions=off` (or reactions = \"off\" in the config file) stops them at
+once; a reaction already on its way to Slack cannot be called back.
+
 environment:
   SLAKIO_SECRET_STORE=memory   keep credentials in memory only, never touch the OS
                                keychain (default: keychain)
   SLAKIO_NETWORK=off           never send anything to Slack (default: on, unless
                                the config file says network = \"off\")
+  SLAKIO_WRITES=off            send no reaction for the whole run, whatever the
+                               reactions setting (default: on)
   SLAKIO_DEBUG_PICTURES=1      write picture diagnostics (stages and hosts only) to
                                pictures.log in the state folder
   NO_COLOR=1                   draw without colours

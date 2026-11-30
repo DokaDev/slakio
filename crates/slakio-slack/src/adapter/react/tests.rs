@@ -1,12 +1,12 @@
-//! The backend's reaction path, with the capability switched on as no build does yet, against the
-//! in-process fake Slack: one request per command, answered as `Reacted`, never `Failed`.
+//! The backend's reaction path against the in-process fake Slack: one request per command,
+//! answered as `Reacted`, never `Failed`; nothing sent while reactions are switched off.
 
 use super::*;
 use crate::adapter::{CAPABILITIES, serve, serve_as};
 use crate::governor::{FakeClock, Governor, Limits};
 use crate::request::Endpoints;
 use slakio_core::backend::{BackendHandle, Capabilities, Command, FailKind, Request, SavedChange};
-use slakio_core::model::SavedId;
+use slakio_core::model::{SavedId, Target, WorkspaceId};
 use slakio_core::secret::Credentials;
 use slakio_fake::{FakeSlack, Fault};
 use slakio_world::World;
@@ -16,20 +16,30 @@ fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
 }
 
-/// What no build has yet: a backend that may react.
+/// A backend that may react (as the Slack backend's own [`CAPABILITIES`]).
 const REACTING: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
 
 struct Run {
     fake: FakeSlack,
     handle: BackendHandle,
+    governor: Arc<Governor>,
     clock: FakeClock,
+    /// The fake's workspace, the client's.
+    ws: WorkspaceId,
     channel: ConversationId,
     ts: Ts,
+    /// Another conversation of the workspace and the start of a thread in it.
+    other: (ConversationId, Ts),
     next: u64,
 }
 
 impl Run {
     async fn new(caps: Option<Capabilities>) -> Self {
+        Self::signed_in(caps, true).await
+    }
+
+    /// [`Run::new`], the client signed in to its team when `team`.
+    async fn signed_in(caps: Option<Capabilities>, team: bool) -> Self {
         let world = World::new(7);
         let ws = world.snapshot().workspaces[0].id.clone();
         let (channel, ts) = world
@@ -44,28 +54,63 @@ impl Run {
                 Some((c.id.clone(), m.ts))
             })
             .unwrap();
+        let other = world
+            .snapshot()
+            .conversations
+            .iter()
+            .filter(|c| c.workspace == ws && c.id != channel)
+            .find_map(|c| {
+                let m = (0..world.message_count(&c.id))
+                    .filter_map(|i| world.message(&c.id, i))
+                    .find(|m| m.thread.is_some())?;
+                Some((c.id.clone(), m.ts))
+            })
+            .unwrap();
         let fake = FakeSlack::start(world).await.unwrap();
         let clock = FakeClock::default();
         let limits = Limits { write_spacing: Duration::ZERO, ..Limits::default() };
         let governor = Governor::new(limits, Box::new(clock.clone()), true);
-        let client =
-            Client::new(Credentials::new("xo-TEST", "cookie-TEST"), Endpoints::local(fake.addr()).unwrap(), governor);
-        client.set_team(ws.as_str());
+        let client = Client::new(
+            Credentials::new("xo-TEST", "cookie-TEST"),
+            Endpoints::local(fake.addr()).unwrap(),
+            governor.clone(),
+        );
+        if team {
+            client.set_team(ws.as_str());
+        }
         let handle = match caps {
             Some(caps) => serve_as(client, caps),
             None => serve(client),
         };
-        Self { fake, handle, clock, channel, ts, next: 0 }
+        Self { fake, handle, governor, clock, ws, channel, ts, other, next: 0 }
+    }
+
+    /// Read the newest messages of `target` (a catch-up), as a pane does before it shows them.
+    async fn read(&mut self, target: Target) {
+        let e = self.ask(Command::Catchup { target, limit: 5 }).await;
+        assert!(matches!(e.event, Event::History(_)), "{e:?}");
+    }
+
+    /// Read the conversation of the message reacted to.
+    async fn read_channel(&mut self) {
+        let target = Target::Conversation { workspace: self.ws.clone(), conversation: self.channel.clone() };
+        self.read(target).await;
     }
 
     fn react(&self, add: bool, name: &str) -> Command {
         Command::React { conversation: self.channel.clone(), ts: self.ts, name: EmojiName::parse(name).unwrap(), add }
     }
 
-    /// Ask `command`: its answer, whether the handle gave it at once or the backend did.
+    /// Ask `command` for the client's workspace: its answer, whether the handle gave it at once
+    /// or the backend did.
     async fn ask(&mut self, command: Command) -> Envelope {
+        self.ask_as(Some(self.ws.clone()), command).await
+    }
+
+    /// [`Run::ask`], for `workspace`.
+    async fn ask_as(&mut self, workspace: Option<WorkspaceId>, command: Command) -> Envelope {
         self.next += 1;
-        let request = Request { id: Generation(self.next), workspace: None, command };
+        let request = Request { id: Generation(self.next), workspace, command };
         if let Err(at_once) = self.handle.send(request) {
             return at_once;
         }
@@ -91,6 +136,7 @@ impl Run {
 fn already_reacted_and_no_reaction_are_applied() {
     rt().block_on(async {
         let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
         assert_eq!(r.reacted(true, "rocket").await, WriteOutcome::Applied);
         assert_eq!(r.reacted(true, "rocket").await, WriteOutcome::Applied, "already_reacted: as asked already");
         assert_eq!(r.reacted(false, "rocket").await, WriteOutcome::Applied);
@@ -115,6 +161,7 @@ fn already_reacted_and_no_reaction_are_applied() {
 fn a_write_failure_arrives_as_reacted_never_failed_and_is_sent_once() {
     rt().block_on(async {
         let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
         let faults = [
             (Fault::Status { status: 503, retry_after: None }, false),
             (Fault::Malformed, false),
@@ -165,21 +212,187 @@ fn the_slack_adapter_has_no_save_path() {
 }
 
 #[test]
-fn the_slack_backend_cannot_react_in_this_build() {
-    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: false });
-    assert!(!CAPABILITIES.allows(&Command::React {
+fn the_slack_backend_reacts_only_while_reactions_are_on() {
+    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true });
+    assert!(CAPABILITIES.allows(&Command::React {
         conversation: ConversationId::new("C1"),
         ts: Ts(1),
         name: EmojiName::parse("eyes").unwrap(),
         add: true,
     }));
     rt().block_on(async {
+        // The setting off: refused, nothing sent.
         let mut r = Run::new(None).await;
-        assert!(!r.handle.capabilities.reactions);
+        assert!(r.handle.capabilities.reactions);
+        r.read_channel().await;
+        r.governor.set_reactions(false);
         for add in [true, false] {
             let outcome = r.reacted(add, "rocket").await;
-            assert!(matches!(outcome, WriteOutcome::Refused { kind: FailKind::ReadOnly, .. }), "{outcome:?}");
+            assert!(matches!(outcome, WriteOutcome::Refused { .. }), "{outcome:?}");
         }
-        assert!(r.fake.log().is_empty(), "no write was sent");
+        assert_eq!(r.writes(), 0, "no write was sent");
+        // `SLAKIO_WRITES=off` (the lock) wins over the setting on: refused, nothing sent.
+        let mut locked = Run::new(None).await;
+        locked.read_channel().await;
+        locked.governor.lock_writes();
+        locked.governor.set_reactions(true);
+        for add in [true, false] {
+            let outcome = locked.reacted(add, "rocket").await;
+            assert!(matches!(outcome, WriteOutcome::Refused { .. }), "{outcome:?}");
+        }
+        assert_eq!(locked.writes(), 0, "no write was sent");
+        // On, and not locked: exactly one request, applied.
+        r.governor.set_reactions(true);
+        assert_eq!(r.reacted(true, "rocket").await, WriteOutcome::Applied);
+        assert_eq!(r.writes(), 1);
+    });
+}
+
+/// Whether `e` answers reaction `id` as refused, nothing sent (`ReadOnly`, as a backend that may
+/// not send it).
+fn refused_unsent(e: &Envelope, id: u64) -> bool {
+    matches!(&e.event, Event::Reacted(r) if r.request == Generation(id)
+        && matches!(r.outcome, WriteOutcome::Refused { kind: FailKind::ReadOnly, .. }))
+}
+
+#[test]
+fn a_reaction_for_another_workspace_or_an_unread_conversation_is_refused_unsent() {
+    rt().block_on(async {
+        // Nothing read yet: the conversation is not one this backend showed.
+        let mut r = Run::new(Some(REACTING)).await;
+        let e = r.ask(r.react(true, "rocket")).await;
+        assert!(refused_unsent(&e, r.next), "{e:?}");
+        assert!(r.fake.log().is_empty(), "nothing was sent");
+        r.read_channel().await;
+        let reads = r.fake.log().len();
+        // Read now, but asked for another workspace, or for none.
+        for ws in [Some(WorkspaceId::new("T-ELSEWHERE")), None] {
+            let e = r.ask_as(ws.clone(), r.react(true, "rocket")).await;
+            assert!(refused_unsent(&e, r.next), "{ws:?}: {e:?}");
+        }
+        // The client's workspace, but a conversation it never read.
+        let (other, parent) = r.other.clone();
+        let unread = Command::React {
+            conversation: other.clone(),
+            ts: parent,
+            name: EmojiName::parse("eyes").unwrap(),
+            add: true,
+        };
+        let e = r.ask(unread.clone()).await;
+        assert!(refused_unsent(&e, r.next), "{e:?}");
+        assert_eq!(r.fake.log().len(), reads, "nothing more was sent");
+        assert_eq!(r.writes(), 0);
+        // Its own workspace and a conversation read: sent.
+        assert_eq!(r.reacted(true, "rocket").await, WriteOutcome::Applied);
+        // A thread read is its conversation read: a reaction there is sent too.
+        r.read(Target::Thread { workspace: r.ws.clone(), conversation: other, thread: parent }).await;
+        let e = r.ask(unread).await;
+        assert!(matches!(&e.event, Event::Reacted(x) if x.outcome == WriteOutcome::Applied), "{e:?}");
+        assert_eq!(r.writes(), 2);
+    });
+}
+
+#[test]
+fn a_client_not_signed_in_to_a_team_sends_no_reaction() {
+    rt().block_on(async {
+        let mut r = Run::signed_in(Some(REACTING), false).await;
+        let e = r.ask(r.react(true, "rocket")).await;
+        assert!(refused_unsent(&e, r.next), "{e:?}");
+        assert!(r.fake.log().is_empty(), "nothing was sent");
+    });
+}
+
+#[test]
+fn a_reaction_named_with_look_alike_letters_is_refused_unsent() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
+        let reads = r.fake.log().len();
+        // `tada` with a Cyrillic a, `eyes` with a Greek epsilon, `+1` with a small plus.
+        for raw in ["t\u{0430}da", "\u{03B5}yes", "\u{FE62}1::skin-tone-2"] {
+            let name = EmojiName::parse(raw).unwrap();
+            let command = Command::React { conversation: r.channel.clone(), ts: r.ts, name, add: true };
+            let e = r.ask(command).await;
+            assert!(refused_unsent(&e, r.next), "{raw:?}: {e:?}");
+        }
+        assert_eq!(r.fake.log().len(), reads, "nothing was sent");
+    });
+}
+
+/// The backend checks the names it writes by an allowed set of its own, not a list of what to
+/// refuse: a look-alike of a script no list names (Lisu, Canadian Syllabics), a blank, a capital
+/// or another script is refused before anything is sent.
+#[test]
+fn a_reaction_named_with_letters_outside_the_allowed_set_is_refused_unsent() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
+        let reads = r.fake.log().len();
+        for raw in ["t\u{A4EE}da", "\u{15C5}ok", "ta\u{2800}da", "Tada", "\u{0E01}\u{0E02}"] {
+            let name = EmojiName::parse(raw).unwrap();
+            let command = Command::React { conversation: r.channel.clone(), ts: r.ts, name, add: true };
+            let e = r.ask(command).await;
+            assert!(refused_unsent(&e, r.next), "{raw:?}: {e:?}");
+        }
+        assert_eq!(r.fake.log().len(), reads, "nothing was sent");
+    });
+}
+
+/// A message read again to settle a reaction: a conversation's alone by `conversations.history`,
+/// a reply with its thread by `conversations.replies`; each is answered with its page, and never
+/// cancels the page of its target on its way.
+#[test]
+fn a_message_is_read_again_alone_or_with_its_thread() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        let target = Target::Conversation { workspace: r.ws.clone(), conversation: r.channel.clone() };
+        let e = r.ask(Command::Reread { target, at: r.ts }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert_eq!(page.messages.iter().map(|m| m.ts).collect::<Vec<_>>(), [r.ts]);
+        assert_eq!(r.fake.methods(), ["conversations.history"]);
+        let (other, parent) = r.other.clone();
+        let thread = Target::Thread { workspace: r.ws.clone(), conversation: other, thread: parent };
+        let e = r.ask(Command::Reread { target: thread, at: parent }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert_eq!(page.messages.first().map(|m| m.ts), Some(parent));
+        assert_eq!(r.fake.methods().last().map(String::as_str), Some("conversations.replies"));
+    });
+}
+
+/// A reply is read again alone, by one `conversations.replies` from and to it, even when its
+/// thread is kept (read before): never served from what was kept.
+#[test]
+fn a_reply_is_read_again_alone_and_never_from_what_was_kept() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        let (other, parent) = r.other.clone();
+        let (replies, _) = World::new(7).thread(&other, parent, None, usize::MAX).unwrap();
+        let reply = replies.iter().map(|m| m.ts).find(|ts| *ts != parent).expect("a reply");
+        let thread = Target::Thread { workspace: r.ws.clone(), conversation: other.clone(), thread: parent };
+        r.read(thread.clone()).await;
+        let sent = r.fake.log().len();
+        let e = r.ask(Command::Reread { target: thread, at: reply }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert!(page.messages.iter().any(|m| m.ts == reply && page.read_now(m.ts)), "{page:?}");
+        let log = r.fake.log();
+        let asked: Vec<&slakio_fake::Logged> =
+            log[sent..].iter().filter(|l| !l.method().starts_with("users.")).collect();
+        assert_eq!(asked.len(), 1, "one request: {:?}", log[sent..].iter().map(|l| l.method()).collect::<Vec<_>>());
+        assert_eq!(asked[0].method(), "conversations.replies");
+        // The method's own fields (not the token and the client's marks every request carries).
+        let mut fields: Vec<_> =
+            asked[0].fields().into_iter().filter(|(k, _)| *k != "token" && !k.starts_with("_x_")).collect();
+        fields.sort_unstable();
+        let (at, ts) = (reply.to_string(), parent.to_string());
+        let mut want = vec![
+            ("channel", other.as_str()),
+            ("inclusive", "true"),
+            ("latest", at.as_str()),
+            ("limit", "2"),
+            ("oldest", at.as_str()),
+            ("ts", ts.as_str()),
+        ];
+        want.sort_unstable();
+        assert_eq!(fields, want);
     });
 }

@@ -177,7 +177,8 @@ fn the_thread_shows_its_own_message_whole() {
         system: None,
         files: Vec::new(),
     };
-    let page = Page { target, messages: vec![message], complete: true, users: Vec::new(), cut: false };
+    let page =
+        Page { target, messages: vec![message], complete: true, users: Vec::new(), cut: false, cached_before: None };
     s.b.push(Envelope { generation: r.id, event: Event::History(Box::new(page)) });
     s.pump();
     let screen = s.d.screen();

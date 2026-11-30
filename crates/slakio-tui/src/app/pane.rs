@@ -171,7 +171,8 @@ pub enum Tip {
 }
 
 /// Something of a message as last drawn that has a tip, for the mouse: its row, its cells
-/// `[x0, x1)`, its message and what it is.
+/// `[x0, x1)`, its message and what it is; a reaction chip's emoji name as drawn (empty for
+/// anything else), so a chip whose emoji changed in place has moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TipSpot {
     pub y: u16,
@@ -179,6 +180,7 @@ pub struct TipSpot {
     pub x1: u16,
     pub ts: Ts,
     pub tip: Tip,
+    pub name: String,
 }
 
 #[derive(Clone, Debug)]
@@ -238,6 +240,9 @@ pub struct Pane {
     /// When its links were last drawn where they were not before (a message came, was edited,
     /// or the view moved), by drawing: a click on one just after only selects.
     pub links_moved: Cell<Option<std::time::Instant>>,
+    /// When its reaction chips (or emoji pictures) were last drawn where they were not before,
+    /// by drawing: a release on a chip just after only selects its message.
+    pub chips_moved: Cell<Option<std::time::Instant>>,
     /// When the keyboard last came to it, as a count of its moves (`0`: never): a move by place
     /// prefers the pane it came from.
     pub focused_at: u64,
@@ -274,6 +279,7 @@ impl Pane {
             links: RefCell::new(Vec::new()),
             tips: RefCell::new(Vec::new()),
             links_moved: Cell::new(None),
+            chips_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
             by_date: false,

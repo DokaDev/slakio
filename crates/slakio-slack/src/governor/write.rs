@@ -4,6 +4,10 @@
 //!   writes for the rest of the run ([`Governor::for_run`], [`Governor::lock_writes`]); nothing unlocks them. It is
 //!   looked at when a write is let through and again just before it is sent
 //!   ([`Governor::writes_open`]);
+//! * the **reactions switch** — the `reactions` setting, apart from the lock and undone by it
+//!   being switched on again ([`Governor::set_reactions`]): off, no write is let through, and
+//!   one let through earlier is refused at the last look before it is sent, but one already
+//!   sending finishes. The lock wins: switched on, writes stay locked once locked;
 //! * a **small budget for the whole process**, every workspace together: [`super::Limits::write_per_minute`],
 //!   [`super::Limits::write_per_hour`] and a run ceiling ([`super::Limits::write_per_process`]). A write is
 //!   counted when it is let through, whatever happens to it after, so a loop is bounded; it
@@ -31,6 +35,10 @@ pub const WRITE_PAUSE_MAX: Duration = Duration::from_secs(10 * 60);
 /// Why a write is refused once writes are locked for the run.
 pub const WRITES_LOCKED: SlackError = SlackError::Offline { why: "writes are switched off for this run" };
 
+/// Why a write is refused while reactions are switched off ([`Governor::set_reactions`]): its
+/// `detail()` tells it apart from every other refusal.
+pub const WRITES_OFF: SlackError = SlackError::Offline { why: "reactions are switched off" };
+
 /// Why a write is refused when the run's write ceiling is reached (writes are locked from then).
 pub const WRITE_RUN_REACHED: &str = "the write cap of this run is reached";
 
@@ -43,6 +51,8 @@ pub(super) struct WriteCounts {
     total: u32,
     /// Slack asked a write to slow down: none is let through before this.
     paused_until: Duration,
+    /// Reactions are switched off ([`Governor::set_reactions`]).
+    off: bool,
 }
 
 impl Governor {
@@ -67,15 +77,33 @@ impl Governor {
         self.writes_locked.load(Ordering::SeqCst)
     }
 
-    /// The look at the lock and the pause just before a write is sent: `Err` once writes are
-    /// locked, or while Slack has writes paused (another write may have been told to slow down
-    /// while this one waited for its turn).
+    /// Switch reactions on or off (the `reactions` setting), at once and as often as asked. Off,
+    /// no write is let through ([`WRITES_OFF`]), nor sent if it was let through and has not
+    /// been sent yet ([`Governor::writes_open`]); a write already sending is left to finish
+    /// (stopping it would only leave it unknown). On, writes go as before, unless they were
+    /// locked for the run meanwhile ([`Governor::lock_writes`]): the lock always wins.
+    pub fn set_reactions(&self, on: bool) {
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.off = !on;
+    }
+
+    /// Reactions are switched on ([`Governor::set_reactions`]; on unless switched off). Writes
+    /// may be locked all the same ([`Governor::writes_locked`]).
+    pub fn reactions_on(&self) -> bool {
+        !self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.off
+    }
+
+    /// The look at the lock, the reactions switch and the pause just before a write is sent:
+    /// `Err` once writes are locked, while reactions are switched off, or while Slack has writes
+    /// paused (another write may have been told to slow down while this one waited for its turn).
     pub fn writes_open(&self) -> Result<(), SlackError> {
         if self.writes_locked() {
             return Err(WRITES_LOCKED);
         }
         let now = self.clock.now();
         let c = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        if c.writes.off {
+            return Err(WRITES_OFF);
+        }
         if c.writes.paused_until > now {
             return Err(SlackError::RateLimited { retry_after: Some(c.writes.paused_until - now) });
         }
@@ -96,8 +124,8 @@ impl Governor {
         c.writes.paused_until = c.writes.paused_until.max(until);
     }
 
-    /// Let write `_method` of `lane` through: the network is on, writes are not locked or
-    /// paused, the process's write budget and run ceiling have room, and so do the shared caps
+    /// Let write `_method` of `lane` through: the network is on, writes are not locked, switched
+    /// off or paused, the process's write budget and run ceiling have room, and so do the shared caps
     /// (it counts there as the user's). Counted then, even if it fails later. Then it waits for
     /// the lane's write slot, its spacing, and one of the process's slots. Both methods share
     /// one budget and one pause.
@@ -141,6 +169,9 @@ impl Governor {
         let mut c = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         if self.writes_locked() {
             return Err(WRITES_LOCKED);
+        }
+        if c.writes.off {
+            return Err(WRITES_OFF);
         }
         if c.writes.paused_until > now {
             return Err(SlackError::RateLimited { retry_after: Some(c.writes.paused_until - now) });

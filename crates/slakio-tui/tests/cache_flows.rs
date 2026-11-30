@@ -219,7 +219,9 @@ fn a_warm_start_with_the_network_on_is_refreshed_and_no_longer_marked_cached() {
     let Some(words) = first_run(&m) else { return };
     let before = m.requests();
     let Some(mut run) = m.start(2, &[]) else { return };
-    run.wait_for("the refreshed list", |t| t.contains("backend") && t.contains("read only") && !t.contains("cached"));
+    run.wait_for("the refreshed list", |t| {
+        t.contains("backend") && t.contains("reactions on") && !t.contains("cached")
+    });
     run.type_bytes(b"\r");
     run.wait_for("the refreshed messages", |t| words.iter().any(|w| t.contains(w.as_str())) && !t.contains("cached"));
     run.quit();

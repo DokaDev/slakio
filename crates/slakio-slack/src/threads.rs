@@ -80,8 +80,9 @@ impl Default for Threads {
 }
 
 /// A page of a thread: its messages (oldest first), whether its start is among them, the bots
-/// that posted, whether the thread was cut.
-pub(crate) type ThreadPage = (Vec<Message>, bool, Bots, bool);
+/// that posted, whether the thread was cut, and which were served from what was kept, not read
+/// for it ([`slakio_core::backend::Page::cached_before`]).
+pub(crate) type ThreadPage = (Vec<Message>, bool, Bots, bool, Option<Ts>);
 
 /// What a page needs read first.
 enum Read {
@@ -121,18 +122,21 @@ impl Threads {
                 Some((t, _)) => t.messages.last().map_or(Read::Whole, |m| Read::From(m.ts, t.clone())),
             }
         };
-        match read_first {
-            Read::Kept => {}
+        let cached_before = match read_first {
+            Read::Kept => slakio_core::backend::Page::ALL_KEPT,
             Read::Whole => {
                 let walked = walk(client, me, channel, thread, None, priority).await?;
                 self.keep(key.clone(), walked);
+                None
             }
             Read::From(from, old) => {
                 let new = walk(client, me, channel, thread, Some(from), priority).await?;
                 self.keep(key.clone(), merged(old, new, from));
+                Some(from)
             }
-        }
-        Ok(self.slice(&key, before, limit))
+        };
+        let (messages, start, bots, cut) = self.slice(&key, before, limit);
+        Ok((messages, start, bots, cut, cached_before))
     }
 
     /// Who wrote in the kept thread at `thread` of `channel`, each once (none when it is not
@@ -151,7 +155,7 @@ impl Threads {
     }
 
     /// The page of the kept thread `key` ending before `before` (the end: `None`), used now.
-    fn slice(&self, key: &Key, before: Option<Ts>, limit: u32) -> ThreadPage {
+    fn slice(&self, key: &Key, before: Option<Ts>, limit: u32) -> (Vec<Message>, bool, Bots, bool) {
         let mut kept = self.lock();
         if kept.map.contains_key(key) {
             kept.order.retain(|k| k != key);

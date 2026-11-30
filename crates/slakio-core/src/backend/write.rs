@@ -44,7 +44,8 @@ impl Capabilities {
             | Command::Download { .. }
             | Command::Cancel { .. }
             | Command::Image { .. }
-            | Command::Emoji => true,
+            | Command::Emoji
+            | Command::Reread { .. } => true,
             Command::Save { .. } => !self.read_only,
             Command::React { .. } => self.reactions,
         }

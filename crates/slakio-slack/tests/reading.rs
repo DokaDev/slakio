@@ -376,6 +376,53 @@ fn a_thread_is_read_forward_once_and_served_backwards() {
     });
 }
 
+/// A thread's page says which of its messages were served from what was kept rather than read
+/// for it: none when the thread is read; all of an older page; those older than the replies read
+/// again when it is opened again (the newest kept on); all of a page of a thread read in part.
+#[test]
+fn a_thread_page_says_what_was_served_from_what_was_kept() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.boot().await;
+        let parent = r.target("long-threads");
+        let conv = parent.conversation().clone();
+        let first = r
+            .world
+            .history(&conv, None, r.world.message_count(&conv))
+            .0
+            .into_iter()
+            .find(|m| m.thread.is_some_and(|t| t.replies > 1000))
+            .unwrap();
+        let thread =
+            Target::Thread { workspace: parent.workspace().clone(), conversation: conv.clone(), thread: first.ts };
+        let (whole, _) = r.world.thread(&conv, first.ts, None, usize::MAX).unwrap();
+        let newest = r.page(&thread, None).await;
+        assert_eq!(newest.cached_before, None, "read for it");
+        let older = r.page(&thread, newest.messages.first().map(|m| m.ts)).await;
+        assert_eq!(older.cached_before, Page::ALL_KEPT, "an older page comes whole from what was kept");
+        assert!(older.messages.iter().all(|m| !older.read_now(m.ts)));
+        let again = r.page(&thread, None).await;
+        let from = whole.last().unwrap().ts;
+        assert_eq!(again.cached_before, Some(from), "read again from the newest kept on");
+        assert!(again.read_now(from) && !again.read_now(again.messages[0].ts));
+        // A thread read only in part is not read again: all of it is served from what was kept.
+        let deploys = r.target("deploys");
+        let cut = Target::Thread {
+            workspace: deploys.workspace().clone(),
+            conversation: deploys.conversation().clone(),
+            thread: Ts(1_700_000_000_000_000),
+        };
+        let reply = json!({"type": "message", "ts": "1700000001.000000", "user": "U1", "text": "r"});
+        r.fake.fail_next(
+            "conversations.replies",
+            Fault::Answer(json!({"ok": true, "has_more": true, "messages": [reply]})),
+        );
+        let p = r.page(&cut, None).await;
+        assert!(p.cut && p.cached_before.is_none(), "read for it");
+        assert_eq!(r.page(&cut, None).await.cached_before, Page::ALL_KEPT, "not read again: kept");
+    });
+}
+
 /// A thread is read with at most 15 requests: past them, or when Slack says there is more but
 /// gives no way on, the thread is cut and says so, and opening it again asks for nothing.
 #[test]

@@ -211,6 +211,7 @@ fn a_thread_is_kept_apart_from_its_conversation() {
         complete: true,
         users: Vec::new(),
         cut: false,
+        cached_before: None,
     };
     store.put_page(&replies, None, 2).unwrap();
     let back = store.newest_page(&th, 28).unwrap().unwrap();

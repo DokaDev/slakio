@@ -146,6 +146,13 @@ pub const SETTINGS: &[Spec] = &[
         Values::Fixed(ON_OFF),
         Label::SettingsAboutNetwork,
     ),
+    row(
+        "reactions",
+        Label::SettingsLabelReactions,
+        Group::Network,
+        Values::Fixed(ON_OFF),
+        Label::SettingsAboutReactions,
+    ),
     on_restart("live", Label::SettingsLabelLive, Group::Network, Values::Fixed(ON_OFF), Label::SettingsAboutLive),
     on_restart(
         "restore",

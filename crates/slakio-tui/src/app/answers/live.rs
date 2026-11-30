@@ -65,7 +65,8 @@ impl App {
             Live::Reaction { workspace, conversation, ts, name, user, added } => {
                 let me = self.model.me(&workspace) == Some(&user);
                 let at = Place { workspace: &workspace, conversation: &conversation, thread: None, broadcast: false };
-                self.work.on_live_reaction(at, ts, &name, (&user, me), added)
+                let drawn = self.work.on_live_reaction(at, ts, &name, (&user, me), added);
+                drawn | (me && self.reaction_echo(&workspace, &conversation, ts, &name))
             }
             Live::Marked { workspace, conversation, unread, mentions } => {
                 self.model.mark(&workspace, &conversation, unread, mentions)

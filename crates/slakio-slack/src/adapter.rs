@@ -1,10 +1,12 @@
 //! The Slack backend behind a [`BackendHandle`]: a task that owns the [`BackendEnd`], reads the
 //! UI's requests and answers each one exactly once (its event, or `Failed`), never with
 //! silence. A command its capabilities do not allow is refused before anything is sent: a save
-//! always (the backend is read-only), a reaction unless it may react ([`react`]). A newer
+//! always (the backend is read-only), a reaction unless it may react ([`react`]), and then
+//! unless it is for this backend's own workspace and a conversation read this session. A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
-//! `Failed(Busy)`. Pages of other targets never cancel each other: the panes of a layout opened
+//! `Failed(Busy)`; a catch-up, or a message read again to settle a reaction (`Reread`), never
+//! cancels nor is cancelled. Pages of other targets never cancel each other: the panes of a layout opened
 //! again ask for theirs at once, and each gets its own. They all go through the governor, which
 //! paces them. A newer search supersedes the one on its way the same way, and so does a newer
 //! page of Activity. When the UI is gone
@@ -42,7 +44,7 @@ use slakio_core::model::{ConversationId, Message, Target, Ts, UserId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 
 /// How many requests, and how many events, wait in the handle's channels at most.
@@ -70,8 +72,9 @@ pub const PICTURES_MAX: usize = 16;
 pub const PREVIEWS_MAX: usize = 4;
 
 /// What the backend can do: read, never change, and never react.
-pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
 
+mod files;
 mod react;
 
 /// Run the backend of `client` on a task of its own (inside a Tokio runtime), without live
@@ -168,7 +171,8 @@ fn opened(session: &Session, command: &Command) {
     if let Command::History { target, .. }
     | Command::Catchup { target, .. }
     | Command::Around { target, .. }
-    | Command::Dated { target, .. } = command
+    | Command::Dated { target, .. }
+    | Command::Reread { target, .. } = command
     {
         session.opened.lock().unwrap_or_else(PoisonError::into_inner).insert(target.conversation().clone());
     }
@@ -182,11 +186,11 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
     // The page of Activity on its way: a newer one supersedes it.
     let mut noticing: Option<InFlight> = None;
     // The downloads and the pictures on their way.
-    let (mut downloading, mut pictures): (Vec<Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
+    let (mut downloading, mut pictures): (Vec<files::Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
     while let Some(request) = end.rx.recv().await {
         while tasks.try_join_next().is_some() {}
-        if !caps.allows(&request.command) {
-            if end.tx.send(refused(&request, FailKind::ReadOnly, "")).await.is_err() {
+        if let Some(why) = react::unsendable(caps, &client, &session, &request) {
+            if end.tx.send(refused(&request, FailKind::ReadOnly, why)).await.is_err() {
                 return;
             }
             continue;
@@ -197,11 +201,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
         let dated = matches!(command, Command::Dated { .. });
         match command {
             Command::Boot => crate::boot::spawn(&mut tasks, client, ctx, (tx, id)),
-            Command::Catchup { target, limit } => {
-                let work =
-                    async move { catch_up(&client, &ctx, target, limit).await.map(|p| Event::History(Box::new(p))) };
-                spawn_once(&mut tasks, tx, id, work);
-            }
+            Command::Catchup { target, limit } => paged(&mut tasks, tx, id, catch_up(client, ctx, target, limit)),
+            Command::Reread { target, at } => paged(&mut tasks, tx, id, reread(client, ctx, target, at)),
             Command::History { target, before, limit } => {
                 if !supersede(in_flight.remove(&target), &end.tx).await {
                     return;
@@ -242,7 +243,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                 *slot = Some(spawn_once(&mut tasks, tx, id, listed(client, ctx, command)));
             }
             command @ (Command::Download { .. } | Command::Cancel { .. } | Command::Image { .. } | Command::Emoji) => {
-                if !downloads(&mut tasks, (&mut downloading, &mut pictures), (client, tx), id, command).await {
+                if !files::downloads(&mut tasks, (&mut downloading, &mut pictures), (client, tx), id, command).await {
                     return;
                 }
             }
@@ -260,114 +261,6 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
         searching = searching.filter(|f| !f.task.is_finished());
         noticing = noticing.filter(|f| !f.task.is_finished());
     }
-}
-
-/// Read the picture at `source` (at most `max` bytes, and never more than
-/// [`slakio_core::images::BYTES_MAX`]) on a task of its own, unless [`PICTURES_MAX`] are on
-/// their way already (answered `Busy` then). `false` when the UI is gone.
-async fn picture(
-    tasks: &mut JoinSet<()>,
-    pictures: &mut Vec<(InFlight, bool)>,
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    (source, max, list): (slakio_core::images::Source, u64, bool),
-) -> bool {
-    pictures.retain(|(p, _)| !p.task.is_finished());
-    let preview = matches!(source, slakio_core::images::Source::Thumb(_));
-    let previews = pictures.iter().filter(|(_, p)| *p).count();
-    // Photos and emoji (which may wait for the picture hosts' places) never take a preview's.
-    let full =
-        if preview { previews >= PREVIEWS_MAX } else { pictures.len() - previews >= PICTURES_MAX - PREVIEWS_MAX };
-    if pictures.len() >= PICTURES_MAX || full {
-        let (diag, kind) = (client.diag(), slakio_core::diag::Kind::of(&source));
-        crate::shape::failed(diag, kind, &SlackError::Busy, &[("id", &diag.id(source.address()))]);
-        let e = SlackError::Busy;
-        return tx.send(Envelope::failed(id, e.kind(), e.detail())).await.is_ok();
-    }
-    let max = max.min(slakio_core::images::BYTES_MAX);
-    let work =
-        async move { crate::picture::picture(&client, &source, max, list).await.map(|bytes| Event::Image { bytes }) };
-    pictures.push((spawn_once(tasks, tx, id, work), preview));
-    true
-}
-
-/// A download on its way: its request, its task, and what tells it to stop.
-struct Downloading {
-    id: Generation,
-    task: AbortHandle,
-    stop: watch::Sender<bool>,
-}
-
-/// A download asked for, one told to stop, a picture, or the workspace's own emoji. `false` when
-/// the UI is gone.
-async fn downloads(
-    tasks: &mut JoinSet<()>,
-    (downloading, pictures): (&mut Vec<Downloading>, &mut Vec<(InFlight, bool)>),
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    command: Command,
-) -> bool {
-    match command {
-        Command::Download { file, dir, max } => download(tasks, downloading, (client, tx), id, (file, dir, max)).await,
-        Command::Cancel { request } => cancel(downloading, &tx, id, request).await,
-        Command::Image { source, max, list } => picture(tasks, pictures, (client, tx), id, (source, max, list)).await,
-        // The workspace's own emoji ([`crate::emoji`]), on a task of its own.
-        Command::Emoji => {
-            spawn_once(tasks, tx, id, async move { crate::emoji::emoji(&client).await });
-            true
-        }
-        // The other commands have arms of their own in `run`: none comes here.
-        _ => true,
-    }
-}
-
-/// Download `file` into `dir` (at most `max` bytes) on a task of its own, unless
-/// [`DOWNLOADS_MAX`] are on their way already (answered `Busy` then). `false` when the UI is
-/// gone.
-async fn download(
-    tasks: &mut JoinSet<()>,
-    downloading: &mut Vec<Downloading>,
-    (client, tx): (Arc<Client>, mpsc::Sender<Envelope>),
-    id: Generation,
-    (file, dir, max): (slakio_core::model::File, std::path::PathBuf, u64),
-) -> bool {
-    downloading.retain(|d| !d.task.is_finished());
-    if downloading.len() >= DOWNLOADS_MAX {
-        let e = SlackError::Busy;
-        return tx.send(Envelope::failed(id, e.kind(), e.detail())).await.is_ok();
-    }
-    let (stop, cancel) = watch::channel(false);
-    let task = tasks.spawn(async move {
-        let told = tx.clone();
-        let progress = |got, total| {
-            // Progress ends nothing: when the UI is slow to read, some is not told.
-            let event = Event::Progress { file: file.id.clone(), got, total };
-            let _ = told.try_send(Envelope { generation: id, event });
-        };
-        let saved = crate::download::download(&client, &file, &dir, max, cancel, progress).await;
-        let done = saved.map(|(done, bytes)| Event::Downloaded {
-            file: file.id.clone(),
-            path: done.path,
-            bytes,
-            unmarked: done.unmarked,
-        });
-        answer(&tx, id, done).await;
-    });
-    downloading.push(Downloading { id, task, stop });
-    true
-}
-
-/// Cancel `request` (`id`): the download it names is told to stop when it is still on its way.
-/// `false` when the UI is gone.
-async fn cancel(
-    downloading: &mut Vec<Downloading>,
-    tx: &mpsc::Sender<Envelope>,
-    id: Generation,
-    request: Generation,
-) -> bool {
-    downloading.retain(|d| !d.task.is_finished());
-    let stopping = downloading.iter().find(|d| d.id == request).is_some_and(|d| d.stop.send(true).is_ok());
-    tx.send(Envelope { generation: id, event: Event::Cancelled { request, stopping } }).await.is_ok()
 }
 
 /// A page of a list the user reads: what a search found, or Activity.
@@ -411,7 +304,7 @@ pub(crate) async fn history(
     let limit = limit.clamp(1, if kept_thread { crate::threads::BATCH } else { PAGE_MAX });
     let channel = target.conversation().as_str().to_string();
     let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let (messages, complete, bots, cut) = match (&target, before) {
+    let (messages, complete, bots, cut, cached_before) = match (&target, before) {
         (Target::Thread { thread, .. }, _) => {
             ctx.threads.page(client, me.as_ref(), (&channel, *thread), before, limit, Priority::User).await?
         }
@@ -434,11 +327,11 @@ pub(crate) async fn history(
             // Unknown is not complete: only Slack's own "no more" says the start is in this page.
             let complete = history.has_more == Some(false);
             let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
-            (messages, complete, bots, false)
+            (messages, complete, bots, false, None)
         }
         (Target::Conversation { .. }, Some(before)) => {
             let (messages, complete, bots) = older(client, me.as_ref(), &channel, before, limit, priority).await?;
-            (messages, complete, bots, false)
+            (messages, complete, bots, false, None)
         }
     };
     // A thread's authors are all looked up when it is read, so its older pages, served from what
@@ -447,7 +340,7 @@ pub(crate) async fn history(
         (Target::Thread { thread, .. }, None) => Some(ctx.threads.authors(&channel, *thread)),
         _ => None,
     };
-    let page = Page { target, messages, complete, users: Vec::new(), cut };
+    let page = Page { target, messages, complete, users: Vec::new(), cut, cached_before };
     Ok(named(client, ctx, page, everyone, bots, me.as_ref(), priority).await)
 }
 
@@ -487,16 +380,17 @@ pub(crate) async fn named(
 /// background share of the request budget, so it never waits for, nor cancels, an open: a
 /// conversation's by `conversations.history` with no bound; a thread's by reading what is new in
 /// it ([`Threads`]: one request mostly, the whole thread again when it fits in one).
-async fn catch_up(client: &Client, ctx: &Session, target: Target, limit: u32) -> Result<Page, SlackError> {
+async fn catch_up(client: Arc<Client>, ctx: Arc<Session>, target: Target, limit: u32) -> Result<Page, SlackError> {
+    let (client, ctx) = (client.as_ref(), ctx.as_ref());
     let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let conversation = match &target {
         Target::Conversation { conversation, .. } => conversation,
         Target::Thread { conversation, thread, .. } => {
             let (channel, limit) = (conversation.as_str(), limit.clamp(1, PAGE_MAX));
-            let (messages, complete, bots, cut) =
+            let (messages, complete, bots, cut, cached_before) =
                 ctx.threads.page(client, me.as_ref(), (channel, *thread), None, limit, Priority::Background).await?;
             let everyone = Some(ctx.threads.authors(channel, *thread));
-            let page = Page { target: target.clone(), messages, complete, users: Vec::new(), cut };
+            let page = Page { target: target.clone(), messages, complete, users: Vec::new(), cut, cached_before };
             return Ok(named(client, ctx, page, everyone, bots, me.as_ref(), Priority::Background).await);
         }
     };
@@ -507,7 +401,56 @@ async fn catch_up(client: &Client, ctx: &Session, target: Target, limit: u32) ->
     // Unknown is not complete: only Slack's own "no more" says the start is in this page.
     let complete = history.has_more == Some(false);
     let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
-    let page = Page { target, messages, complete, users: Vec::new(), cut: false };
+    let page = Page { target, messages, complete, users: Vec::new(), cut: false, cached_before: None };
+    Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
+}
+
+/// Read page `work` (request `id`: a catch-up, or a message read again) on a task of its own,
+/// in the background: it never supersedes a page of its target, nor is superseded. Answered once.
+fn paged(
+    tasks: &mut JoinSet<()>,
+    tx: mpsc::Sender<Envelope>,
+    id: Generation,
+    work: impl std::future::Future<Output = Result<Page, SlackError>> + Send + 'static,
+) {
+    spawn_once(tasks, tx, id, async move { work.await.map(|p| Event::History(Box::new(p))) });
+}
+
+/// The message at `at` of `target` read again, in the background share, by one request for it
+/// alone that always asks Slack (never what was kept of a thread): a conversation's by
+/// `conversations.history`; a thread's ([`Target::Thread`], for a reply) by
+/// `conversations.replies` from and to it (Slack puts the thread's own message first, so two at
+/// most). The page is no word on what is newer.
+async fn reread(client: Arc<Client>, ctx: Arc<Session>, target: Target, at: Ts) -> Result<Page, SlackError> {
+    let (client, ctx) = (client.as_ref(), ctx.as_ref());
+    let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let (channel, at) = (target.conversation().as_str().to_string(), at.to_string());
+    let history: wire::History = match &target {
+        Target::Thread { thread, .. } => {
+            let thread = thread.to_string();
+            let params = [
+                ("channel", channel.as_str()),
+                ("ts", &thread),
+                ("oldest", &at),
+                ("latest", &at),
+                ("inclusive", "true"),
+                ("limit", "2"),
+            ];
+            client.call(&Call::form(Method::ConversationsReplies, &params), Priority::Background).await?
+        }
+        Target::Conversation { .. } => {
+            let params = [
+                ("channel", channel.as_str()),
+                ("latest", &at),
+                ("inclusive", "true"),
+                ("limit", "1"),
+                ("ignore_replies", "true"),
+            ];
+            client.call(&Call::form(Method::ConversationsHistory, &params), Priority::Background).await?
+        }
+    };
+    let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
+    let page = Page { target, messages, complete: false, users: Vec::new(), cut: true, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
 }
 
@@ -551,7 +494,7 @@ async fn around(client: &Client, ctx: &Session, target: Target, at: Ts, limit: u
     let (mut messages, bots) = read(raw, me.as_ref());
     // `read` puts them in order, each once.
     messages.retain(|m| m.ts <= at || reaches);
-    let page = Page { target, messages, complete, users: Vec::new(), cut: !reaches };
+    let page = Page { target, messages, complete, users: Vec::new(), cut: !reaches, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::User).await)
 }
 

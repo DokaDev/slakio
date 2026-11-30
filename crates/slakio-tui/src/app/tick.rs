@@ -19,6 +19,7 @@ impl App {
             pictures,
             self.images.frame_at(),
             self.tip_deadline(),
+            self.undo_deadline(),
         ];
         soon.into_iter().flatten().min()
     }
@@ -32,6 +33,7 @@ impl App {
         changed |= self.images.woke(now);
         changed |= self.images.advance(now);
         changed |= self.tip_tick(now);
+        changed |= self.undo_tick(now);
         if let Some(at) = self.guide.at
             && !self.guide.shown
             && now >= at

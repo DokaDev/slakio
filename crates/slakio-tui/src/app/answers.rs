@@ -82,6 +82,16 @@ impl App {
         self.backend.is_some_and(|c| c.read_only) || self.boot_here().is_some_and(|b| b.read_only)
     }
 
+    /// A reaction may be added or removed now: the backend can react, the `reactions` setting
+    /// is on, `SLAKIO_WRITES=off` did not switch writes off for the run, and the network is on.
+    /// The one rule for every write: while it is false no write is offered and none is asked for.
+    pub fn writes_allowed(&self) -> bool {
+        self.backend.is_some_and(|c| c.reactions)
+            && self.prefs.config.reactions == "on"
+            && self.prefs.writes_env.is_none()
+            && !self.offline()
+    }
+
     /// Write in the focused pane's composer; a read-only backend sends nothing, so it says so
     /// instead.
     pub(super) fn write(&mut self, now: Instant) {
@@ -199,6 +209,10 @@ impl App {
     /// answer to an older request is dropped.
     pub fn on_backend(&mut self, envelope: Envelope, now: Instant) -> bool {
         let id = envelope.generation;
+        // The user's reactions confirmed a while ago are no longer applied over a read.
+        for (_, tl) in self.work.timelines.iter_mut() {
+            tl.forget_written(now);
+        }
         let boot = self.boots.iter().position(|b| b.id == id);
         let changed = match envelope.event {
             Event::Booted(snapshot) => boot.is_some_and(|b| self.on_boot(b, &snapshot, false, now)),
@@ -210,8 +224,13 @@ impl App {
             Event::History(page) => {
                 // Its authors' names first: a page's messages are drawn with them as it arrives.
                 self.model.add_users(page.target.workspace(), &page.users);
-                self.jump_answered(id, None);
-                self.work.on_page(id, &page, &self.model)
+                if let Some(changed) = self.reread_answered(id, &page) {
+                    changed
+                } else {
+                    self.jump_answered(id, None);
+                    let took = self.work.on_page(id, &page, &self.model);
+                    took | self.settled_by_read(id, &page, took)
+                }
             }
             Event::Found(found) => self.on_found(id, *found),
             Event::Activity(feed) => self.on_activity(id, *feed, now),
@@ -220,8 +239,9 @@ impl App {
             Event::Live(live) => self.on_live(*live, now),
             Event::Progress { file, got, total } => self.on_progress(id, &file, got, total),
             Event::Downloaded { path, unmarked, .. } => self.on_downloaded(id, path, unmarked, now),
-            // A download stopped answers for itself; nothing asks to write a reaction yet.
-            Event::Cancelled { .. } | Event::Reacted(_) => false,
+            // A download stopped answers for itself.
+            Event::Cancelled { .. } => false,
+            Event::Reacted(r) => self.on_reacted(&r, now),
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             Event::Image { bytes } => {
@@ -309,6 +329,18 @@ impl App {
     /// Request `id` failed: whatever waited for it stops waiting, the status line says why and
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
+        // A read asked to settle a reaction: what it was to settle stays so, nothing said (its
+        // tip drawn again, no longer checking); refused for the sign-in, its workspace is signed
+        // out as for any other request.
+        if let Some((ws, changed)) = self.reread_failed(id) {
+            if kind == FailKind::Auth && self.model.is_fresh(&ws) {
+                let fault = Fault::other(format!("{kind:?}: {}", log_safe(detail)));
+                self.effects.push(Effect::Record { context: "backend", fault });
+                self.signed_out(ws, now);
+                return true;
+            }
+            return changed;
+        }
         self.jump_answered(id, Some(&kind));
         // A picture that failed says so on its card (never in the status line or the log).
         if self.images.failed(id, &kind, now) {

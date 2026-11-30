@@ -28,6 +28,9 @@ pub const DOWNLOAD_ENV: &str = "SLAKIO_DOWNLOAD_DIR";
 /// The environment variable that switches the network off whatever the `network` setting (the
 /// request governor's; the UI does not name the network crate).
 pub const NETWORK_ENV: &str = "SLAKIO_NETWORK";
+/// The environment variable that switches reactions off for the run whatever the `reactions`
+/// setting (the request governor's, as [`NETWORK_ENV`]).
+pub const WRITES_ENV: &str = "SLAKIO_WRITES";
 
 /// The config file's settings and the settings screen.
 #[derive(Clone, Debug, Default)]
@@ -42,6 +45,8 @@ pub struct Prefs {
     pub download_env: Option<String>,
     /// `SLAKIO_NETWORK`, when it switches the network off: the network row only shows it.
     pub network_env: Option<String>,
+    /// `SLAKIO_WRITES`, when it switches writes off: the reactions row only shows it.
+    pub writes_env: Option<String>,
     /// The settings screen, while it is open.
     pub screen: Option<Screen>,
 }
@@ -119,6 +124,7 @@ impl App {
             "downloads" => &c.downloads,
             "download_max_mb" => return c.download_max_mb.to_string(),
             "network" => &c.network,
+            "reactions" => &c.reactions,
             "live" => &c.live,
             "restore" => &c.restore,
             "cache" => &c.cache,
@@ -163,6 +169,13 @@ impl App {
             "network" => match &self.prefs.network_env {
                 Some(env) => return Err(Msg::SettingsNetworkEnv { env: format!("{NETWORK_ENV}={env}") }),
                 None => self.prefs.config.network.clone_from(&value),
+            },
+            "reactions" => match &self.prefs.writes_env {
+                Some(env) => return Err(Msg::SettingsNetworkEnv { env: format!("{WRITES_ENV}={env}") }),
+                None => {
+                    self.prefs.config.reactions.clone_from(&value);
+                    self.effects.push(Effect::Reactions(value == "on"));
+                }
             },
             "animate" => {
                 self.images.set_animate(value == "on");
@@ -375,6 +388,11 @@ impl App {
             // `SLAKIO_NETWORK=off` wins for this run, whatever is saved.
             Values::Fixed(_) if spec.key == "network" && self.prefs.network_env.is_some() => {
                 let env = format!("{NETWORK_ENV}={}", self.prefs.network_env.as_deref().unwrap_or_default());
+                ("off".to_string(), self.i18n.msg(&Msg::SettingsNetworkEnv { env }).to_string())
+            }
+            // `SLAKIO_WRITES=off` too.
+            Values::Fixed(_) if spec.key == "reactions" && self.prefs.writes_env.is_some() => {
+                let env = format!("{WRITES_ENV}={}", self.prefs.writes_env.as_deref().unwrap_or_default());
                 ("off".to_string(), self.i18n.msg(&Msg::SettingsNetworkEnv { env }).to_string())
             }
             // A file with errors is never written: the next launch does not see the change.

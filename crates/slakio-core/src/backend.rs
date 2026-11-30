@@ -112,6 +112,10 @@ pub enum Command {
     /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
     /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
     React { conversation: ConversationId, ts: Ts, name: crate::emoji_name::EmojiName, add: bool },
+    /// The message at `at` of `target` read again (a reply in its thread, `target` the thread),
+    /// to settle a reaction whose outcome is unknown: answered with [`Event::History`], read in
+    /// the background. Like a catch-up, it never waits for or supersedes a page of the target.
+    Reread { target: Target, at: Ts },
 }
 
 impl Command {
@@ -129,7 +133,8 @@ impl Command {
             | Command::Download { .. }
             | Command::Cancel { .. }
             | Command::Image { .. }
-            | Command::Emoji => false,
+            | Command::Emoji
+            | Command::Reread { .. } => false,
             Command::Save { .. } | Command::React { .. } => true,
         }
     }
@@ -166,6 +171,21 @@ pub struct Page {
     /// the newest: its newest messages are not among those read, and the page is no word on what
     /// is newer.
     pub cut: bool,
+    /// Served from a copy the backend kept from an earlier read, not read for this page: its
+    /// messages older than this one (all of them: [`Page::ALL_KEPT`]); `None` when every one was
+    /// read for it. A kept copy is no word on what changed since, so it never settles what a
+    /// read asked later is to settle (a reaction whose end is unknown, one confirmed lately).
+    pub cached_before: Option<Ts>,
+}
+
+impl Page {
+    /// [`Page::cached_before`] for a page served whole from a kept copy.
+    pub const ALL_KEPT: Option<Ts> = Some(Ts(u64::MAX));
+
+    /// The message at `ts` on this page was read for it (not served from a kept copy).
+    pub fn read_now(&self, ts: Ts) -> bool {
+        self.cached_before.is_none_or(|c| ts >= c)
+    }
 }
 
 /// The marks around a word a search matched in a [`Hit`]'s text (Slack's own: two characters of

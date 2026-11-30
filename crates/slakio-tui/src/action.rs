@@ -183,6 +183,12 @@ pub enum PaneAction {
     FilesCancel,
     /// The selected message's reactions and who reacted, and its author's status, in a popup.
     Reactions,
+    /// Add the user's reaction to the selected message (`:react <name>`), or remove it
+    /// (`:unreact <name>`); alone, how to name the emoji.
+    React,
+    Unreact,
+    /// Undo the last reaction added or removed, while its notice shows in its pane.
+    UndoReaction,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).
@@ -463,6 +469,9 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::Files, "pane.files", Label::ActionPaneFiles, &["download"]),
     pane(PaneAction::FilesCancel, "pane.files_cancel", Label::ActionPaneFilesCancel, &[]),
     pane(PaneAction::Reactions, "pane.reactions", Label::ActionPaneReactions, &["reactions"]),
+    pane(PaneAction::React, "pane.react", Label::ActionPaneReact, &["react"]),
+    pane(PaneAction::Unreact, "pane.unreact", Label::ActionPaneUnreact, &["unreact"]),
+    pane(PaneAction::UndoReaction, "pane.undo_reaction", Label::ActionPaneUndoReaction, &["undo"]),
     pane(PaneAction::Escape, "pane.escape", Label::ActionPaneEscape, &[]),
     pane(PaneAction::Left, "pane.left", Label::ActionPaneLeft, &[]),
     pane(PaneAction::Right, "pane.right", Label::ActionPaneRight, &[]),

@@ -5,10 +5,12 @@ An unofficial terminal client for Slack, written in Rust with [Ratatui](https://
 > **Unofficial.** slakio is an independent open-source project. It is not affiliated with,
 > endorsed by, or sponsored by Slack Technologies, LLC or Salesforce. "Slack" is a trademark of
 > its owner and is used here only to say which service the client is meant to work with.
+> Its write features (adding and removing your reactions) act as your own account, as the
+> Slack web client would.
 
 ## Status
 
-**Pre-alpha, early development. Read-only.**
+**Pre-alpha, early development. Read-only except reactions (`:set reactions=off` or `SLAKIO_WRITES=off` switches them off).**
 
 slakio signs in to your Slack workspaces with your own session ([Sign in](#sign-in))
 and shows its channels and DMs with their unread marks (muted ones faint: a muted channel
@@ -138,7 +140,13 @@ images, and settings. This README only lists what works; it will grow with each 
     key is pressed, the wheel turns or a popup opens; `K` (or `:reactions`, which also works with
     a Korean input source) lists every reaction of the selected message and who reacted with it
     in a popup, its author's status first while it holds (`j` / `k` scroll it, any other key or a
-    click outside closes it; a message with neither says so); `:density`
+    click outside closes it; a message with neither says so); clicking a reaction chip adds
+    yours, or removes it when it is yours, as your account; `:react <name>` and
+    `:unreact <name>` do the same on the selected message, and `u` undoes the last one while its
+    notice shows, in the same pane. `reactions = "off"` (or `:set reactions=off`) stops sending
+    them at once, and `SLAKIO_WRITES=off` in the environment for the whole run; the status line
+    says `reactions on` while a click writes and `read only` otherwise. A reaction already on its
+    way to Slack cannot be called back; `:density`
     switches to compact columns and saves it; date separators, the edited marker, "N replies"
     rows; older messages load a page at a time as you go up, paced so reading back never
     runs into Slack's limits (a page on its way, one that failed with `r` to retry, and the
@@ -415,7 +423,7 @@ Six keys get you everywhere:
 slakio signs in the way your browser is signed in, with your own session. On macOS it can read
 that session straight from the Slack desktop app, so there is usually nothing to copy; otherwise
 you paste one request the Slack web app sends. Nothing leaves your computer but slakio's own
-read-only requests to your workspace.
+read requests to your workspace and the reactions you add or remove there.
 
 ### From the Slack desktop app (macOS)
 
@@ -527,7 +535,7 @@ the other workspaces' parts are left as they are.
 ## Versioning
 
 Releases follow [Semantic Versioning](https://semver.org), as `0.0.PATCH` while slakio is
-early and read-only. The configuration format, key bindings and behavior may change in any
+early and read-only except reactions. The configuration format, key bindings and behavior may change in any
 release before 1.0; the release notes say so.
 
 ## Build from source
@@ -559,6 +567,7 @@ density = "comfortable"  # messages as in GUI Slack, or "compact" columns (`:den
 nav_rows = "expanded"    # the view switcher a row per view, or "collapsed" (`Space v` switches)
 network = "on"           # "off": nothing is ever sent to Slack (also SLAKIO_NETWORK=off)
 live = "on"              # "off": no live updates connection (the rest of the network stays on)
+reactions = "on"         # "off": no reaction is sent (also SLAKIO_WRITES=off, for the run)
 cache = "on"             # "off": nothing is kept on disk between runs (every start fetches)
 cache_messages = 200     # the most messages kept a conversation (10 to 10000)
 cache_max_mb = 500       # the most megabytes the cache may use (10 to 100000)
@@ -587,7 +596,10 @@ left rail (later the top bar, now the view switcher), is ignored (the status lin
 switch for the Slack connection: with any of them set, slakio sends nothing at all and opens no
 live updates connection. While it runs, `:net off` does the same until `:net on` (the status
 line shows `Offline` meanwhile); a run started with the network off stays off. Every request also goes through a request cap and an allowlist of
-read-only methods; each opening of the live updates connection counts against the cap.
+read-only methods and the two reaction writes (`reactions.add`, `reactions.remove`), which have a
+small budget of their own; each opening of the live updates connection counts against the cap.
+`SLAKIO_WRITES=off` in the environment keeps every write off for the run, whatever the
+`reactions` setting says (a value other than `on` or `off` stops slakio before it starts).
 
 While the live updates connection is open, Slack may show you as active to your coworkers, as
 it does for its own apps, even when slakio sits idle. `live = "off"` opens no such connection

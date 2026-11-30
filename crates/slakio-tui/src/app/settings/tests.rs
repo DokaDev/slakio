@@ -10,6 +10,7 @@ fn app() -> App {
     a.load_at_start(TRUECOLOR, &Config::default(), true, Instant::now());
     a.prefs.download_env = None;
     a.prefs.network_env = None;
+    a.prefs.writes_env = None;
     a.open_settings();
     a
 }
@@ -170,6 +171,68 @@ fn the_environment_s_network_off_is_shown_over_the_saved_value_and_not_changed()
     let e = a.apply_setting(k, "off", Instant::now()).unwrap_err();
     assert_eq!(e, Msg::SettingsNetworkEnv { env: "SLAKIO_NETWORK=off".to_string() }, ":set cannot change it either");
     assert!(saved(&mut a).is_empty());
+}
+
+#[test]
+fn reactions_row_defaults_on_is_in_the_network_group_and_applies_at_once() {
+    let mut a = app();
+    let k = find("reactions").unwrap();
+    let spec = SETTINGS[k];
+    assert_eq!((spec.group, spec.restart), (table::Group::Network, false), "a network row, at once");
+    assert_eq!(a.setting_value(k), "on", "on unless turned off");
+    a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
+    a.resize(120, 40);
+    assert!(a.writes_allowed());
+    // Off from the screen: the governor is told at once, the file keeps it.
+    select(&mut a, "reactions");
+    key(&mut a, "l");
+    assert_eq!(a.prefs.config.reactions, "off");
+    assert!(!a.writes_allowed(), "no write is offered");
+    let effects = a.take_effects();
+    assert!(effects.contains(&Effect::Reactions(false)), "{effects:?}");
+    assert!(effects.contains(&Effect::Save { key: "reactions", value: "off".to_string() }), "{effects:?}");
+    assert_eq!(
+        a.status.notice(Instant::now()).map(|n| a.i18n.msg(&n.msg).to_string()).as_deref(),
+        Some("reactions: off")
+    );
+    // On again with `:set`.
+    a.apply_setting(k, "on", Instant::now()).unwrap();
+    assert!(a.take_effects().contains(&Effect::Reactions(true)));
+    assert!(a.writes_allowed());
+}
+
+#[test]
+fn the_reaction_words_are_in_both_languages() {
+    use slakio_core::i18n::{I18n, Lang};
+    let (en, ko) = (I18n::new(Lang::En), I18n::new(Lang::Ko));
+    for l in
+        [Label::StatusReactionsOn, Label::SettingsLabelReactions, Label::SettingsAboutReactions, Label::FailReadOnly]
+    {
+        let (e, k) = (en.label(l).to_string(), ko.label(l).to_string());
+        assert!(!e.is_empty() && !k.is_empty() && e != k, "{l:?}: {e} / {k}");
+    }
+    assert_eq!(en.label(Label::StatusReactionsOn), "reactions on");
+    assert_eq!(en.label(Label::FailReadOnly), "Not allowed here: only reactions can be changed");
+    assert_eq!(en.label(Label::ComposerReadOnly), "Read only: nothing can be sent", "messages still cannot be");
+}
+
+#[test]
+fn slakio_writes_off_keeps_the_reactions_row_off() {
+    let mut a = app();
+    let k = find("reactions").unwrap();
+    a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
+    a.resize(120, 40);
+    a.prefs.writes_env = Some("off".to_string());
+    assert!(!a.writes_allowed(), "the environment wins over the setting on");
+    let (value, what) = a.setting_shown(k);
+    assert_eq!((value.as_str(), what.as_str()), ("off", "Fixed by SLAKIO_WRITES=off"));
+    select(&mut a, "reactions");
+    key(&mut a, "l h enter");
+    assert_eq!(a.prefs.config.reactions, "on", "the saved value stays");
+    let e = a.apply_setting(k, "on", Instant::now()).unwrap_err();
+    assert_eq!(e, Msg::SettingsNetworkEnv { env: "SLAKIO_WRITES=off".to_string() }, ":set cannot change it either");
+    assert!(a.take_effects().is_empty(), "nothing saved, the governor not told");
+    assert!(!a.writes_allowed());
 }
 
 #[test]

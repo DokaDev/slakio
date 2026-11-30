@@ -66,6 +66,8 @@ use slakio_core::model::WorkspaceId;
 const TEXT_MAX: usize = 48;
 /// The most lines a tip's text takes (the last one cut with `…`).
 const LINES_MAX: usize = 4;
+/// The most lines a tip's hint takes.
+const HINT_LINES: usize = 2;
 /// The narrowest room a tip is drawn in.
 const ROOM_MIN: u16 = 8;
 
@@ -77,12 +79,13 @@ pub(super) fn draw_hover(f: &mut Frame, app: &App) {
             let Some((head, body, keep)) = message_words(app, id, &spot) else { return };
             let picture = message_picture(app, id, &spot);
             let picture = picture.as_ref().map(|(ws, a)| (ws, a.as_str()));
-            draw_box(f, app, bounds, (spot.x0, spot.y, false), (&head, &body), &keep, picture);
+            let hint = click_hint(app, id, &spot).unwrap_or_default();
+            draw_box(f, app, bounds, (spot.x0, spot.y, false), (&head, &body, &hint), &keep, picture);
         }
         Some(Under::Status(spot)) => {
             let Some(bounds) = app.areas().list.map(crate::screen::inner) else { return };
             let Some((head, body)) = status_words(app, &spot) else { return };
-            draw_box(f, app, bounds, (spot.x0, spot.y, true), (&head, &body), &[], None);
+            draw_box(f, app, bounds, (spot.x0, spot.y, true), (&head, &body, ""), &[], None);
         }
         None => {}
     }
@@ -104,7 +107,8 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     match &spot.tip {
         Tip::Emoji(name) => Some((format!(":{name}:"), String::new(), Vec::new())),
         Tip::Reaction(i) => {
-            let r = m.reactions.get(*i)?;
+            let drawn = app.drawn_reactions(&pane.target, m);
+            let r = drawn.get(*i)?;
             let name = r.name.as_str();
             let who = words::reactors(&app.model, pane.target.workspace(), r, words::NAMES_MAX);
             let text = words::tip(&app.i18n, &who, &format!(":{name}:"));
@@ -114,14 +118,36 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     }
 }
 
+/// What a click on the reaction chip at `spot` of pane `id` does, while reactions may be sent:
+/// adds the user's own, removes it, or nothing yet (the last one not settled).
+fn click_hint(app: &App, id: PaneId, spot: &TipSpot) -> Option<String> {
+    let Tip::Reaction(i) = spot.tip else { return None };
+    if !app.writes_allowed() {
+        return None;
+    }
+    let pane = app.work.pane(id)?;
+    let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
+    let drawn = app.drawn_reactions(&pane.target, m);
+    let r = drawn.get(i)?;
+    let label = if let Some(checking) = app.reaction_unsure(&pane.target, m.ts, r.name.as_str()) {
+        if checking { Label::ReactTipUnsure } else { Label::ReactTipUnknown }
+    } else if r.mine {
+        Label::ReactTipRemove
+    } else {
+        Label::ReactTipAdd
+    };
+    Some(app.i18n.label(label).to_string())
+}
+
 /// The workspace's own emoji the tip over `spot` of pane `id` is about, as its workspace and the
 /// address of its picture: `None` for a standard emoji (its glyph is the tip's).
 fn message_picture(app: &App, id: PaneId, spot: &TipSpot) -> Option<(WorkspaceId, String)> {
     let pane = app.work.pane(id)?;
     let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
+    let drawn = app.drawn_reactions(&pane.target, m);
     let name = match &spot.tip {
         Tip::Emoji(name) => name.as_str(),
-        Tip::Reaction(i) => m.reactions.get(*i)?.name.as_str(),
+        Tip::Reaction(i) => drawn.get(*i)?.name.as_str(),
     };
     let ws = pane.target.workspace();
     let address = super::timeline::custom::address(app, ws, name, &m.emoji_pictures)?;
@@ -129,7 +155,8 @@ fn message_picture(app: &App, id: PaneId, spot: &TipSpot) -> Option<(WorkspaceId
 }
 
 /// A tip of `head` (bold) then `body` by the thing at `(x, y)`, inside `bounds`: above it if it
-/// fits, else below it (`below`: the other way round). Its lines never break inside one of `keep`.
+/// fits, else below it (`below`: the other way round), then `hint` (muted) on lines of its own.
+/// Its lines never break inside one of `keep`.
 /// The emoji `picture` (its workspace and address) is drawn large above the words when it is in
 /// the terminal and the box fits with it; else the box is the words alone.
 fn draw_box(
@@ -137,7 +164,7 @@ fn draw_box(
     app: &App,
     bounds: Rect,
     (x0, y0, below): (u16, u16, bool),
-    (head, body): (&str, &str),
+    (head, body, hint): (&str, &str, &str),
     keep: &[String],
     picture: Option<(&WorkspaceId, &str)>,
 ) {
@@ -150,6 +177,10 @@ fn draw_box(
     if more && let Some(last) = lines.last_mut() {
         let cut = format!("{last}…");
         *last = if width(&cut) <= room { cut } else { clip(&cut, room) };
+    }
+    let words = lines.len();
+    if !hint.is_empty() {
+        lines.extend(wrap_kept(hint, &[], room, HINT_LINES).0);
     }
     let text_w = lines.iter().map(|l| width(l)).max().unwrap_or(0) as u16;
     let place = |h: u16| {
@@ -183,6 +214,7 @@ fn draw_box(
             Some(rest) => {
                 Line::from(vec![Span::styled(head.to_string(), t.bold()), Span::styled(rest.to_string(), t.text())])
             }
+            None if k >= words => Line::styled(l, t.muted()),
             None => Line::styled(l, t.text()),
         })
         .collect();

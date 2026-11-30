@@ -209,6 +209,16 @@ fn restoring_the_last_layout_is_on_unless_turned_off() {
 }
 
 #[test]
+fn reactions_are_on_unless_turned_off() {
+    assert_eq!(Config::default().reactions, "on");
+    assert_eq!(parse("reactions = \"OFF\"").unwrap().reactions, "off");
+    assert_eq!(parse("reactions = \"on\"").unwrap().reactions, "on");
+    for bad in ["reactions = false", "reactions = \"maybe\"", "reactions = 1"] {
+        assert!(matches!(parse(bad), Err(ConfigError::Value { .. })), "{bad}");
+    }
+}
+
+#[test]
 fn moving_pictures_are_on_unless_turned_off() {
     assert_eq!(Config::default().animate, "on");
     assert_eq!(parse("animate = \"OFF\"").unwrap().animate, "off");

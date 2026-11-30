@@ -14,9 +14,11 @@
 //! the target again loads it afresh.
 //!
 //! A reaction that comes live while a read is on its way is applied again over that read's
-//! answer ([`kept`]).
+//! answer ([`kept`]); so is one of the user's own that Slack confirmed, over a read asked before
+//! it was ([`written`]).
 
 mod kept;
+mod written;
 
 use super::pane::Shown;
 use slakio_core::backend::{FailKind, Generation, Page};
@@ -71,6 +73,8 @@ pub struct Timeline {
     pub catchup_fails: u32,
     /// The reactions that came live while a read was on its way, to apply again over its answer.
     kept: Vec<kept::Kept>,
+    /// The user's own reactions Slack confirmed lately, to apply again over a read asked before.
+    written: Vec<written::Written>,
 }
 
 impl Timeline {
@@ -90,12 +94,14 @@ impl Timeline {
         recatch: None,
         catchup_fails: 0,
         kept: Vec::new(),
+        written: Vec::new(),
     };
 
     /// The local cache's newest messages (already sanitised) arrived before the awaited page:
     /// shown until it comes. Only into an empty timeline; it still waits.
-    pub fn add_cached(&mut self, shown: Vec<Shown>) {
+    pub fn add_cached(&mut self, mut shown: Vec<Shown>) {
         if self.items.is_empty() {
+            self.rewrite(None, None, &mut shown);
             self.live_after = shown.last().map(|m| m.ts);
             self.items = shown;
             self.cached = true;
@@ -106,6 +112,7 @@ impl Timeline {
     /// them (an echo or a late page never doubles). How many were put there.
     pub fn add_page(&mut self, page: &Page, mut shown: Vec<Shown>) -> usize {
         self.reapply(self.pending, &mut shown);
+        self.rewrite(self.pending, page.cached_before, &mut shown);
         self.pending = None;
         self.forget_kept();
         self.complete = page.complete;
@@ -249,6 +256,7 @@ impl Timeline {
     /// ever hidden. What came live meanwhile and is newer than the page stays after it.
     pub fn catch_up(&mut self, page: &Page, mut shown: Vec<Shown>) {
         self.reapply(self.catchup, &mut shown);
+        self.rewrite(self.catchup, page.cached_before, &mut shown);
         self.catchup = None;
         self.forget_kept();
         (self.recatch, self.catchup_fails) = (None, 0);

@@ -1,0 +1,42 @@
+//! `:react <name>` and `:unreact <name>`: the user's reaction on the selected message added or
+//! removed ([`App::react_typed`]); and the entries of the registry that send a reaction, offered
+//! only while one may be sent.
+
+use super::{App, Row};
+use crate::action::{Action, PaneAction};
+use slakio_core::i18n::Label;
+
+/// The undo of the last reaction ([`App::undo_reaction`]).
+pub(super) const UNDO: Action = Action::Pane(PaneAction::UndoReaction);
+
+/// `:react <name>` (`true`) or `:unreact <name>` (`false`) typed, with a space after the command.
+pub(super) fn of_line(line: &str) -> Option<bool> {
+    let word = line.trim_start().split_once(char::is_whitespace)?.0;
+    match word {
+        "react" => Some(true),
+        "unreact" => Some(false),
+        _ => None,
+    }
+}
+
+/// What follows `:react` or `:unreact` in `line`.
+pub(super) fn name_of(line: &str) -> &str {
+    line.trim_start().split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim())
+}
+
+/// `action` sends a reaction: offered only while one may be sent.
+pub(in crate::app) fn writes(action: Action) -> bool {
+    matches!(action, Action::Pane(PaneAction::React | PaneAction::Unreact | PaneAction::UndoReaction))
+}
+
+impl App {
+    /// The palette's row of `:react <name>` (`add`) or `:unreact <name>`.
+    pub(super) fn react_row(&self, add: bool) -> Row {
+        let name = name_of(self.cmdline.text());
+        let shown =
+            if name.is_empty() { self.i18n.label(Label::PaletteEmojiArg).to_string() } else { name.to_string() };
+        let (command, label) =
+            if add { ("react", Label::ActionPaneReact) } else { ("unreact", Label::ActionPaneUnreact) };
+        Row { name: format!(":{command} {shown}"), label: self.i18n.label(label).to_string(), keys: String::new() }
+    }
+}

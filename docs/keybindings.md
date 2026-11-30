@@ -186,6 +186,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `f` | Download a file shared in a message | `pane.files` |
 | `F` | Stop the downloads on their way | `pane.files_cancel` |
 | `K` | Show who reacted to a message | `pane.reactions` |
+| `u` | Undo last reaction | `pane.undo_reaction` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |
 | `v` | Split right (thread, else same) | `pane.split_right` |
@@ -352,6 +353,9 @@ Type `:` and the command, then `Enter`.
 | `:open` |  | Open a message's link (or :open &lt;url&gt;) |
 | `:download` |  | Download a file shared in a message |
 | `:reactions` |  | Show who reacted to a message |
+| `:react` |  | React to a message |
+| `:unreact` |  | Remove your reaction from a message |
+| `:undo` |  | Undo last reaction |
 | `:vsplit` | `:vs` | Split right (thread, else same) |
 | `:split` | `:sp` | Split below (thread, else same) |
 | `:zoom` |  | Zoom the pane, or show every pane again |
