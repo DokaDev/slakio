@@ -336,6 +336,10 @@ pub struct Reaction {
 /// The most people a [`Reaction`] names.
 pub const REACTION_USERS_MAX: usize = 50;
 
+/// The most reactions (names) a message keeps: the first ones read, and a live one of a new name
+/// only while there is room ([`react`]).
+pub const REACTIONS_MAX: usize = 64;
+
 mod reacted;
 pub use reacted::{Tally, react};
 

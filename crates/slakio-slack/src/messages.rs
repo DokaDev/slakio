@@ -3,8 +3,8 @@
 
 use crate::wire;
 use slakio_core::model::{
-    EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, Reaction, System, ThreadSummary, Ts, User, UserId,
-    WorkspaceId,
+    EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, REACTIONS_MAX, Reaction, System, ThreadSummary, Ts, User,
+    UserId, WorkspaceId,
 };
 use slakio_core::sanitize::Remote;
 use std::collections::HashMap;
@@ -109,6 +109,7 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
     let emoji_pictures = emoji_pictures(given.chain(blocks));
     let reactions = reactions
         .into_iter()
+        .take(REACTIONS_MAX)
         .map(|r| {
             let users = r.users.unwrap_or_default();
             let mine = me.is_some_and(|me| users.iter().any(|u| u == me.as_str()));

@@ -1,7 +1,7 @@
 //! One person's reaction added or removed, as the live updates tell it, applied to a message's
 //! reactions as they were read ([`react`]): the same rule for the screen's copy and the cache's.
 
-use super::{REACTION_USERS_MAX, Reaction, UserId};
+use super::{REACTION_USERS_MAX, REACTIONS_MAX, Reaction, UserId};
 use crate::emoji_name::EmojiName;
 
 /// A reaction as a message's list holds it: its name as it came, and its count, whether the
@@ -35,7 +35,8 @@ impl Tally for Reaction {
 /// * Someone it does not name, not all named: the count changes (never below `mine`) and an
 ///   addition is named while fewer than [`REACTION_USERS_MAX`] are.
 ///
-/// A reaction whose count comes to 0 goes.
+/// A reaction whose count comes to 0 goes; one of a new name is not added once the message has
+/// [`REACTIONS_MAX`].
 pub fn react<T: Tally>(
     list: &mut Vec<T>,
     name: &EmojiName,
@@ -44,10 +45,11 @@ pub fn react<T: Tally>(
     new: impl FnOnce(u32, bool, Vec<UserId>) -> T,
 ) -> bool {
     let Some(i) = list.iter().position(|r| EmojiName::parse(r.name()).is_some_and(|n| n == *name)) else {
-        if added {
+        let room = list.len() < REACTIONS_MAX;
+        if added && room {
             list.push(new(1, me, vec![user.clone()]));
         }
-        return added;
+        return added && room;
     };
     let (count, mine, users) = list[i].tally();
     let named = users.contains(user);
@@ -83,3 +85,6 @@ pub fn react<T: Tally>(
     }
     changed
 }
+
+#[cfg(test)]
+mod tests;
