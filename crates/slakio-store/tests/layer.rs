@@ -771,3 +771,87 @@ async fn a_live_rename_outlasts_a_sections_update_and_a_restart() {
     assert_eq!((&u.name, &u.display_name), (&renamed.name, &renamed.display_name), "the live rename, not the boot's");
     r.no_faults();
 }
+
+/// A reaction added and removed live (someone else's, the user's own, one on a reply) changes the
+/// kept rows of its message, in the conversation and in its thread, as the screen's copy changes;
+/// one of another workspace, or on a message not kept, changes nothing.
+#[tokio::test]
+async fn a_live_reaction_is_kept_in_the_cached_row() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let (ws, me) = (s.workspaces[0].id.clone(), s.workspaces[0].me.clone());
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    assert!(newest.reactions.iter().all(|x| x.name.unsanitized() != "+1"), "no such reaction before");
+    // The thread of the newest message, kept with it.
+    let thread = Target::Thread { workspace: ws.clone(), conversation: conv.conversation().clone(), thread: newest.ts };
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, history(&thread, None));
+    let req = r.backend_next().await;
+    let replies =
+        Page { target: thread.clone(), messages: vec![newest.clone()], complete: true, users: Vec::new(), cut: false };
+    r.answer(req.id, Event::History(Box::new(replies))).await;
+    r.ui_next().await;
+    r.ask(2, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let name = EmojiName::parse("thumbsup").unwrap();
+    let other = UserId::new("UOTHER0001");
+    let live = |user: &UserId, added: bool, workspace: &WorkspaceId, ts: Ts| Live::Reaction {
+        workspace: workspace.clone(),
+        conversation: conv.conversation().clone(),
+        ts,
+        name: name.clone(),
+        user: user.clone(),
+        added,
+    };
+    let foreign = WorkspaceId::new("TFOREIGN01");
+    for l in [
+        live(&other, true, &ws, newest.ts),
+        live(&me, true, &ws, newest.ts),
+        live(&me, true, &ws, newest.ts),
+        live(&other, true, &foreign, newest.ts),
+        live(&other, true, &ws, Ts(newest.ts.0 + 7)),
+    ] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l.clone()))).await;
+        assert_eq!(r.ui_next().await.event, Event::Live(Box::new(l)), "handed on as it came");
+    }
+    r.settled().await;
+    r.no_faults();
+    drop(r);
+    let kept = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "+1").map(|x| (x.count, x.mine, x.users.clone()))
+    };
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    for (id, t) in [(3, &conv), (4, &thread)] {
+        r.ask(id, history(t, None));
+        r.backend_next().await;
+        let Event::CachedHistory(p) = r.ui_next().await.event else { panic!("cached") };
+        let (count, mine, users) = kept(&p).expect("the reaction kept");
+        assert_eq!((count, mine), (2, true), "{t:?}: the other and the user, once");
+        assert!(users.contains(&other) && users.contains(&me), "{users:?}");
+    }
+    drop(r);
+    // Removed again: gone from the kept row.
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(5, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    for l in [live(&other, false, &ws, newest.ts), live(&me, false, &ws, newest.ts)] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l))).await;
+        r.ui_next().await;
+    }
+    r.settled().await;
+    r.ask(6, history(&conv, None));
+    r.backend_next().await;
+    let Event::CachedHistory(p) = r.ui_next().await.event else { panic!("cached") };
+    assert_eq!(kept(&p), None, "the last one removed: the reaction is gone");
+    r.no_faults();
+}

@@ -13,6 +13,7 @@
 //!   newest page, and nothing of the cache's comes first.
 //! - Slack's sidebar sections that follow a boot answer (`Live::Sections`) are kept in its
 //!   snapshot; a boot answer that does not know them keeps the sections kept before.
+//! - A reaction added or removed live (`Live::Reaction`) is kept in its message's rows.
 //! - Everything else goes through untouched, both ways: the UI's request still gets exactly one
 //!   answer of the backend's (a cached one is extra and ends nothing).
 //!
@@ -154,6 +155,24 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                                 }
                             }
                             cache.put_people(users);
+                        }
+                        // A reaction is kept in its message's rows; the user's own told by the
+                        // boot answer's account (none before one: left to the next read).
+                        slakio_core::backend::Live::Reaction { workspace, conversation, ts, name, user, added }
+                            if *workspace == front.workspace =>
+                        {
+                            let me = last.iter().flat_map(|s| &s.workspaces).find(|w| w.id == *workspace).map(|w| &w.me);
+                            if let Some(me) = me {
+                                cache.put_reaction(crate::cache::Reacted {
+                                    workspace: workspace.clone(),
+                                    conversation: conversation.clone(),
+                                    ts: *ts,
+                                    name: name.clone(),
+                                    user: user.clone(),
+                                    me: me == user,
+                                    added: *added,
+                                });
+                            }
                         }
                         _ => {}
                     },
