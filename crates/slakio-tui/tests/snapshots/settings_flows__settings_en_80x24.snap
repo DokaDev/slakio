@@ -16,7 +16,7 @@ expression: d.snap()
 │ │   Animate          ‹ on                 ›  GIF/APNG pictures move        │ │
 │ │ Locale                                                                   │ │
 │ │   Language         ‹ auto               ›  applies on next launch        │ │
-│ │                                                           11 more below  │ │
+│ │                                                           12 more below  │ │
 │ │──────────────────────────────────────────────────────────────────────────│ │
 │ │ The colours. h/l show each theme at once; Enter keeps the one shown; c   │ │
 │ │ copies it to a new theme file. Theme files go in themes/ next to the     │ │

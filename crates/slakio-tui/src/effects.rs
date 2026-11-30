@@ -31,6 +31,7 @@ pub(crate) fn apply(app: &mut App, saved: &mut Saved, wiring: &mut Wiring, runni
             Effect::SignIn(pasted) => inapp::start(running.signing_in, wiring.clone().sign_in_app(pasted)),
             Effect::DesktopPick(t) => inapp::start(running.signing_in, wiring.clone().sign_in_desktop_all(t)),
             Effect::Network(on) => app.net_switched(on, wiring.governor.switch(on), Instant::now()),
+            Effect::Reactions(on) => wiring.governor.set_reactions(on),
             Effect::SignInAgain(team) if running.scanning.is_none() => {
                 *running.scanning = inapp::offer(app, wiring, team);
             }

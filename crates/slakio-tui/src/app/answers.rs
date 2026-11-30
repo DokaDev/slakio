@@ -82,6 +82,16 @@ impl App {
         self.backend.is_some_and(|c| c.read_only) || self.boot_here().is_some_and(|b| b.read_only)
     }
 
+    /// A reaction may be added or removed now: the backend can react, the `reactions` setting
+    /// is on, `SLAKIO_WRITES=off` did not switch writes off for the run, and the network is on.
+    /// The one rule for every write: while it is false no write is offered and none is asked for.
+    pub fn writes_allowed(&self) -> bool {
+        self.backend.is_some_and(|c| c.reactions)
+            && self.prefs.config.reactions == "on"
+            && self.prefs.writes_env.is_none()
+            && !self.offline()
+    }
+
     /// Write in the focused pane's composer; a read-only backend sends nothing, so it says so
     /// instead.
     pub(super) fn write(&mut self, now: Instant) {
