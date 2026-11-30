@@ -85,7 +85,7 @@ fn main() -> ExitCode {
     let (cfg, cfg_err) = config::load(config_path.as_deref());
     // Whether anything may be sent at all, and whether writes may: a value of either switch that
     // is not understood stops the program here, as the store's does.
-    let (network, writes) = match slakio_slack::governor::switches(std::env::var_os, &cfg.network) {
+    let (network, writes) = match slakio_slack::governor::switches(|k| std::env::var_os(k), &cfg.network) {
         Ok((on, writes)) => (on && !offline, writes),
         Err(e) => {
             eprintln!("{e}");
