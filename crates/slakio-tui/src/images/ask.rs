@@ -91,6 +91,7 @@ impl Images {
         self.last_screen = std::mem::replace(&mut self.screen, screen);
         self.others = self.screen.union(&self.last_screen).filter(|k| k.1 != Shape::Emoji).count();
         self.unpark();
+        self.share_late(now);
         self.emoji_frame.take();
         let mut wanted: Vec<_> = self.wanted.take().into_iter().filter(|w| w.2).collect();
         wanted.sort_by_key(|w| w.1.1 == CHIP_PHOTO);

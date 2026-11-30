@@ -276,6 +276,8 @@ pub struct Images {
     diag: Diag,
     /// The last time the loop woke for a failed picture's or list's wait ([`Images::woke`]).
     woken: Option<Instant>,
+    /// One more frame for emoji drawn past a share that had room after all ([`wake::ShareWake`]).
+    share_wake: wake::ShareWake,
     /// The pictures kept on disk between runs (none in the demo or with `cache = "off"`).
     pub cache: Option<PictureCache>,
     /// Looked for there and not found: asked of the backend when next wanted.
@@ -321,6 +323,7 @@ impl Images {
             self.last_screen.clear();
             self.emoji_frame.take();
             self.others = 0;
+            self.share_wake = wake::ShareWake::default();
             self.anims.forget();
             // Looks not handed over yet are not run; the emptying of the disk always is.
             self.lookups.retain(|j| j.empty);
@@ -447,6 +450,7 @@ impl Images {
                 if self.diag.on() {
                     note::once(&self.diag, &key, Stage::Skipped, "share", &[("share", most.to_string())]);
                 }
+                self.share_wake.over.set(true);
                 return None;
             }
             *live.entry(key.clone()).or_default() += 1;

@@ -73,3 +73,53 @@ fn pictures_off_reset_the_share() {
     assert_eq!(images.emoji_share(), EMOJI_PER_FRAME);
     assert_eq!(images.look_emoji_in_share(&ws(), &emoji(0)), Some(Look::Pending), "off: text, no box");
 }
+
+/// Emoji drawn as boxes past a share that grew after the frame (the other pictures left the
+/// screen): the loop wakes once for a frame that draws them, and then settles.
+#[test]
+fn a_frame_past_a_share_that_grew_wakes_the_loop_once() {
+    let mut images = Images { on: true, ..Images::default() };
+    let others: Vec<Source> = (0..40).map(thumb).collect();
+    frame(&mut images, &others, 0);
+    assert_eq!(images.emoji_share(), ENTRIES_MAX - 40);
+    // Past the share with the others still on screen: no room, no wake.
+    assert_eq!(frame(&mut images, &others, 125).1, 5);
+    assert_eq!(images.retry_at(), None);
+    frame(&mut images, &[], 125);
+    assert_eq!(images.retry_at(), None, "the frame before still showed them");
+    // The others gone from both frames: room for the five drawn as boxes.
+    assert_eq!(frame(&mut images, &[], 125).1, 5, "past the share it was drawn with");
+    assert_eq!(images.emoji_share(), EMOJI_PER_FRAME);
+    let at = images.retry_at().expect("a wake for one more frame");
+    assert!(images.woke(at), "the loop draws again");
+    assert_eq!(images.retry_at(), None, "once");
+    assert_eq!(frame(&mut images, &[], 125), (125, 0), "that frame draws them all");
+    assert_eq!(images.retry_at(), None, "settled");
+    assert!(!images.woke(Instant::now()));
+}
+
+/// A frame whose message only measured gave its part of the share back after the emoji shown
+/// below it were drawn past the share: one more frame, never two in a row for the same layout.
+#[test]
+fn a_frame_that_gave_its_share_back_wakes_the_loop_once_not_twice_in_a_row() {
+    let mut images = Images { on: true, ..Images::default() };
+    let late = |images: &mut Images| {
+        let from = images.mark();
+        for n in 0..10 {
+            images.look_emoji_in_share(&ws(), &emoji(1000 + n));
+        }
+        let to = images.mark();
+        let past = (0..130).filter(|n| images.look_emoji_in_share(&ws(), &emoji(*n)).is_none()).count();
+        images.not_shown(from, to);
+        images.ask(&mut Requests::default(), Instant::now());
+        past
+    };
+    assert_eq!(late(&mut images), 12, "the measured message took ten of the share");
+    let at = images.retry_at().expect("room after all: one more frame");
+    assert!(images.woke(at));
+    assert_eq!(late(&mut images), 12, "the same layout again");
+    assert_eq!(images.retry_at(), None, "not twice in a row: the loop settles");
+    frame(&mut images, &[], 0);
+    late(&mut images);
+    assert!(images.retry_at().is_some(), "after a frame that needed none, again");
+}
