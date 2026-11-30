@@ -427,6 +427,28 @@ fn a_press_held_while_the_chip_under_it_changes_writes_nothing() {
 }
 
 #[test]
+fn a_press_held_while_another_chip_comes_only_selects() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    // While the button is held, rocket comes after the others: tada stays where it is.
+    live(&mut s, "rocket", true);
+    s.pump();
+    s.d.screen();
+    assert_eq!(chip(&s, 0), tada, "tada where it was");
+    // Let go long after the chips settled again.
+    s.d.now += LATER;
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    assert_eq!(writes(&s), [], "the chips changed under the press");
+    assert_eq!(selected(&s), Some(1), "the message selected");
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "a click after it does");
+}
+
+#[test]
 fn chips_that_change_names_in_place_count_as_moved() {
     let mut s = ready(true);
     let (tada, eyes) = (chip(&s, 0), chip(&s, 1));
