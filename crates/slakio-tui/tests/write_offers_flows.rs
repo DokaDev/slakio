@@ -84,3 +84,28 @@ fn the_help_lists_write_actions_only_while_writes_are_allowed() {
         }
     }
 }
+
+/// The colour of the status line's cells where `mark` starts.
+fn mark_colour(s: &Scripted, mark: &str) -> Option<ratatui::style::Color> {
+    let buf = s.d.buffer();
+    let y = buf.area.height - 1;
+    let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect();
+    let at = row.find(mark).unwrap_or_else(|| panic!("{mark:?} in {row}"));
+    // The row's cells are one character each up to the mark (the status line's left part is ASCII
+    // and box glyphs here): its cell is at its character index.
+    let x = row[..at].chars().count() as u16;
+    buf[(x, y)].style().fg
+}
+
+#[test]
+fn the_status_mark_stands_out_while_writes_are_allowed() {
+    let s = booted(None);
+    let t = &s.d.app.theme;
+    assert_ne!(t.accent().fg, t.muted().fg, "the theme tells them apart");
+    assert_eq!(mark_colour(&s, "reactions on"), t.accent().fg, "the accent while a click writes");
+    // Read-only: as it was, never the accent.
+    let s = Scripted::booted(true, None);
+    let t = &s.d.app.theme;
+    assert_eq!(mark_colour(&s, "read only"), t.warm().fg);
+    assert_ne!(mark_colour(&s, "read only"), t.accent().fg);
+}

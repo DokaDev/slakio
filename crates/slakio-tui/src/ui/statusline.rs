@@ -232,12 +232,13 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         Some(Span::styled("▌", t.workspace(w.color)))
     });
     let stripe_w = usize::from(notice_stripe.is_some());
-    // Whether a click writes: `reactions on` (muted) while one may, else `read only`.
+    // Whether a click writes: `reactions on` (in the accent, to stand out) while one may, else
+    // `read only`.
     let demo = app.backend.and_then(|c| {
         let (mark, look) = if c.demo {
             (Label::StatusDemo, t.warm())
         } else if app.writes_allowed() {
-            (Label::StatusReactionsOn, t.muted())
+            (Label::StatusReactionsOn, t.accent())
         } else if c.read_only {
             (Label::StatusReadOnly, t.warm())
         } else {
