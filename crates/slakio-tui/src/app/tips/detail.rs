@@ -161,7 +161,7 @@ impl App {
             let author: &str = if m.own { you.as_ref() } else { m.author.as_str() };
             clip(&format!("{author} \u{b7} {line}"), w)
         });
-        let groups = (m.reactions.iter())
+        let groups = (self.drawn_reactions(&p.target, m).iter())
             .map(|r| {
                 let name = r.name.as_str();
                 let emoji = match crate::emoji::get(name) {

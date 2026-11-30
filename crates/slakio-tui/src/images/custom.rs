@@ -103,6 +103,12 @@ impl Customs {
         }
     }
 
+    /// Workspace `ws`'s list has come and names `name` (one of its own). Unlike
+    /// [`Customs::get`], asking notes nothing: no frame wants the list for it.
+    pub fn has(&self, ws: &WorkspaceId, name: &str) -> bool {
+        self.sets.get(ws).is_some_and(|set| set.contains_key(name))
+    }
+
     /// Workspace `ws`'s whole list has come: a name it lacks is not one of its own (never so
     /// for a list cut at its cap).
     pub fn listed(&self, ws: &WorkspaceId) -> bool {

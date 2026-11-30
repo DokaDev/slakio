@@ -66,6 +66,14 @@ impl Status {
         self.put(msg.into(), level, about, now, false);
     }
 
+    /// [`Status::show`] for `long` instead of its level's time.
+    pub fn show_for(&mut self, msg: impl Into<Msg>, level: Level, long: Duration, now: Instant) {
+        self.show(msg, level, now);
+        if let Some(n) = self.notice.as_mut().filter(|n| n.level == level && n.until > now) {
+            n.until = now + long;
+        }
+    }
+
     /// Show `msg` from `now` on when nothing shows, else as soon as what shows (and what was
     /// queued before it) is done: it is seen at least once.
     pub fn queue(&mut self, msg: impl Into<Msg>, level: Level, now: Instant) {

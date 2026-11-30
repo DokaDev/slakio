@@ -19,6 +19,11 @@ impl Requests {
         self.last
     }
 
+    /// The id of the newest request asked (every one asked before has a smaller id).
+    pub fn last(&self) -> Generation {
+        self.last
+    }
+
     /// The requests queued since the last call, oldest first.
     pub fn take(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.queue)

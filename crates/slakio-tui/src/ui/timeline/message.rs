@@ -102,7 +102,7 @@ fn above(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid>
     let m = &tl.items[i];
     let mut out = Vec::new();
     let new_day = i == 0 || time::day(tl.items[i - 1].ts, &app.zone) != time::day(m.ts, &app.zone);
-    let after_reactions = i > 0 && !tl.items[i - 1].reactions.is_empty();
+    let after_reactions = i > 0 && !app.drawn_reactions(&pane.target, &tl.items[i - 1]).is_empty();
     let after_divider = pane.root(tl) == Some(i.wrapping_sub(1));
     // Notices in a row read as one list: no blank between them (unless reactions end the first).
     let notices = i > 0 && m.system.is_some() && tl.items[i - 1].system.is_some();
@@ -467,7 +467,7 @@ fn footer(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid
     }
     // A chip's first cell is its pad: it sits in the gap, so the emoji lines up with the text.
     let chip_indent = " ".repeat(indent_w.saturating_sub(1));
-    for (line, spots) in super::chips::chips(app, pane.target.workspace(), m, text_w) {
+    for (line, spots) in super::chips::chips(app, &pane.target, m, text_w) {
         let mut spans = vec![Span::raw(chip_indent.clone())];
         spans.extend(line);
         out.push((Line::from(spans), Kind::Content, shifted(spots, chip_indent.len())));

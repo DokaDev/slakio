@@ -104,7 +104,8 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     match &spot.tip {
         Tip::Emoji(name) => Some((format!(":{name}:"), String::new(), Vec::new())),
         Tip::Reaction(i) => {
-            let r = m.reactions.get(*i)?;
+            let drawn = app.drawn_reactions(&pane.target, m);
+            let r = drawn.get(*i)?;
             let name = r.name.as_str();
             let who = words::reactors(&app.model, pane.target.workspace(), r, words::NAMES_MAX);
             let text = words::tip(&app.i18n, &who, &format!(":{name}:"));
@@ -119,9 +120,10 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
 fn message_picture(app: &App, id: PaneId, spot: &TipSpot) -> Option<(WorkspaceId, String)> {
     let pane = app.work.pane(id)?;
     let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
+    let drawn = app.drawn_reactions(&pane.target, m);
     let name = match &spot.tip {
         Tip::Emoji(name) => name.as_str(),
-        Tip::Reaction(i) => m.reactions.get(*i)?.name.as_str(),
+        Tip::Reaction(i) => drawn.get(*i)?.name.as_str(),
     };
     let ws = pane.target.workspace();
     let address = super::timeline::custom::address(app, ws, name, &m.emoji_pictures)?;

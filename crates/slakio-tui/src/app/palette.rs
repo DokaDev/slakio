@@ -20,6 +20,7 @@
 
 mod jump;
 mod net;
+mod react;
 mod settings;
 mod theme_cmd;
 
@@ -88,6 +89,8 @@ pub enum Item {
     /// `:resize <+N|-N|>N|<N>`: the active pane N rows taller or shorter, N columns wider or
     /// narrower.
     Resize,
+    /// `:react <name>` (`true`) or `:unreact <name>`.
+    React(bool),
 }
 
 /// An entry ready to draw: what it completes to (empty for an action), what it does, and its
@@ -207,6 +210,9 @@ impl App {
         if open_arg(line).is_some_and(|a| !a.is_empty()) {
             return Some(Item::Open);
         }
+        if let Some(add) = react::of_line(line).filter(|_| self.backend.is_some()) {
+            return Some(Item::React(add));
+        }
         // `:download cancel`: stop the downloads on their way.
         if setting_arg(line, "download").is_some_and(|a| !a.is_empty() && "cancel".starts_with(a)) {
             let stop = Action::Pane(action::PaneAction::FilesCancel);
@@ -267,6 +273,8 @@ impl App {
             let works = offered(s.action, backend)
                 && (!s.action.changes() || !self.read_only())
                 && (s.action != Action::App(AppAction::Retry) || self.failed_here().is_some())
+                && (!react::writes(s.action) || self.writes_allowed())
+                && (s.action != react::UNDO || self.undo_offered())
                 && (!matches!(s.action, Action::App(AppAction::ToggleNetwork | AppAction::SignInAgain))
                     || self.networked())
                 && (!s.commands.is_empty() || !self.keymap.keys_for(s.action, below).is_empty());
@@ -347,6 +355,7 @@ impl App {
                 Item::Jump => self.jump_row(),
                 Item::Search => self.search_row(),
                 Item::Resize => self.resize_row(),
+                Item::React(add) => self.react_row(add),
                 Item::Rename => {
                     let name = rename_arg(self.cmdline.text()).unwrap_or_default().to_string();
                     let what = if name.is_empty() {
@@ -422,6 +431,10 @@ impl App {
             // A theme file named whole wins over a built-in theme its name matches in part.
             _ if theme_arg(&text).is_some_and(|n| self.theme_file_there(n)) => self.theme_typed(&text, now),
             _ if self.exact_set(&text) => self.run_set(text, now),
+            Some(Item::Command(i) | Item::Action(i)) if REGISTRY[i].action == react::UNDO => {
+                self.cmdline.close();
+                self.undo_reaction(true, now);
+            }
             Some(Item::Command(i) | Item::Action(i)) => {
                 self.cmdline.close();
                 self.dispatch(REGISTRY[i].action, now);
@@ -471,6 +484,10 @@ impl App {
                 self.open_typed(&arg, now);
             }
             Some(Item::Jump) => self.run_jump(&text, now),
+            Some(Item::React(add)) => {
+                self.cmdline.close();
+                self.react_typed(react::name_of(&text), add, now);
+            }
             Some(Item::Search) => self.run_search(&text, now),
             Some(Item::Resize) => match resize_arg(&text).and_then(resize_by) {
                 Some((dir, by)) => {

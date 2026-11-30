@@ -48,6 +48,7 @@ pub mod palette;
 pub mod pane;
 pub mod picker;
 pub mod query;
+mod reacting;
 pub(crate) mod requests;
 mod restore;
 pub mod search;
@@ -183,6 +184,8 @@ pub struct App {
     effects: Vec<Effect>,
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
+    /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
+    reacting: reacting::Reacting,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -237,6 +240,7 @@ impl App {
             boots: Vec::new(),
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
+            reacting: reacting::Reacting::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
@@ -558,6 +562,8 @@ impl App {
             PaneAction::Files => self.open_files(now),
             PaneAction::FilesCancel => self.cancel_downloads(now),
             PaneAction::Reactions => self.open_reactions(now),
+            PaneAction::React | PaneAction::Unreact => self.react_typed("", a == PaneAction::React, now),
+            PaneAction::UndoReaction => self.undo_reaction(false, now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {
                 if !self.focus_toward(Toward::Left, now) && !self.shell.list_hidden {
