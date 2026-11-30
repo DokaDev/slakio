@@ -232,20 +232,23 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         Some(Span::styled("▌", t.workspace(w.color)))
     });
     let stripe_w = usize::from(notice_stripe.is_some());
+    // Whether a click writes: `reactions on` (muted) while one may, else `read only`.
     let demo = app.backend.and_then(|c| {
-        let mark = if c.demo {
-            Label::StatusDemo
+        let (mark, look) = if c.demo {
+            (Label::StatusDemo, t.warm())
+        } else if app.writes_allowed() {
+            (Label::StatusReactionsOn, t.muted())
         } else if c.read_only {
-            Label::StatusReadOnly
+            (Label::StatusReadOnly, t.warm())
         } else {
             return None;
         };
         let mark = app.i18n.label(mark).to_string();
         // Until the backend's own answer comes, what is shown is an earlier run's.
         Some(if !c.demo && app.showing_cached() {
-            format!("{mark} · {}", app.i18n.label(Label::StatusCached))
+            (format!("{mark} · {}", app.i18n.label(Label::StatusCached)), look)
         } else {
-            mark
+            (mark, look)
         })
     });
 
@@ -336,11 +339,11 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
             }
             out.push(Span::styled(off.clone(), t.warm()));
         }
-        if let Some(d) = &demo {
+        if let Some((d, look)) = &demo {
             if !out.is_empty() {
                 out.push(sep());
             }
-            out.push(Span::styled(d.clone(), t.warm()));
+            out.push(Span::styled(d.clone(), *look));
         }
         // Apart from the place (and a notice) on the left.
         if !out.is_empty() {

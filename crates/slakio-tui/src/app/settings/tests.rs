@@ -202,6 +202,21 @@ fn reactions_row_defaults_on_is_in_the_network_group_and_applies_at_once() {
 }
 
 #[test]
+fn the_reaction_words_are_in_both_languages() {
+    use slakio_core::i18n::{I18n, Lang};
+    let (en, ko) = (I18n::new(Lang::En), I18n::new(Lang::Ko));
+    for l in
+        [Label::StatusReactionsOn, Label::SettingsLabelReactions, Label::SettingsAboutReactions, Label::FailReadOnly]
+    {
+        let (e, k) = (en.label(l).to_string(), ko.label(l).to_string());
+        assert!(!e.is_empty() && !k.is_empty() && e != k, "{l:?}: {e} / {k}");
+    }
+    assert_eq!(en.label(Label::StatusReactionsOn), "reactions on");
+    assert_eq!(en.label(Label::FailReadOnly), "Not allowed here: only reactions can be changed");
+    assert_eq!(en.label(Label::ComposerReadOnly), "Read only: nothing can be sent", "messages still cannot be");
+}
+
+#[test]
 fn slakio_writes_off_keeps_the_reactions_row_off() {
     let mut a = app();
     let k = find("reactions").unwrap();

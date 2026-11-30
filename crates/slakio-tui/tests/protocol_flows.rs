@@ -126,7 +126,7 @@ fn a_read_only_backend_refuses_a_change_without_sending_it() {
     let log = s.b.log.len();
     for k in ["x", "m", "d"] {
         s.keys(k);
-        assert!(s.d.status_line().contains("Read only"), "{k}: {}", s.d.status_line());
+        assert!(s.d.status_line().contains("Not allowed here"), "{k}: {}", s.d.status_line());
     }
     assert!(s.b.held.is_empty() && s.b.log.len() == log, "nothing sent: {:?}", s.b.log);
     assert_eq!(s.d.app.list_rows(), before, "nothing changed");
@@ -396,6 +396,36 @@ fn a_read_only_backend_says_so_in_the_status_line() {
     assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
     let s = Scripted::booted(false, None);
     assert!(!s.d.status_line().contains("read only"), "{}", s.d.status_line());
+}
+
+#[test]
+fn status_mark_reads_reactions_on_or_read_only() {
+    let mut s = Scripted::booted(true, None);
+    // A backend that may react, the setting on: a click writes, the mark says so (muted).
+    s.d.app.backend = Some(Capabilities { demo: false, read_only: true, reactions: true });
+    assert!(s.d.app.writes_allowed());
+    assert!(s.d.status_line().ends_with("reactions on"), "{}", s.d.status_line());
+    assert!(!s.d.status_line().contains("read only"), "{}", s.d.status_line());
+    // The setting off, or `SLAKIO_WRITES=off`: read only again.
+    s.d.app.prefs.config.reactions = "off".to_string();
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    s.d.app.prefs.config.reactions = "on".to_string();
+    s.d.app.prefs.writes_env = Some("off".to_string());
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    s.d.app.prefs.writes_env = None;
+    assert!(s.d.status_line().ends_with("reactions on"), "{}", s.d.status_line());
+    // The network off: nothing can be sent, so nothing is offered either.
+    s.d.app.set_net(false, s.d.now);
+    assert!(!s.d.app.writes_allowed());
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    // A backend that cannot react: read only, whatever the setting.
+    let s = Scripted::booted(true, None);
+    assert!(!s.d.app.writes_allowed());
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    // The demo keeps its own mark, though it reacts (in memory).
+    let d = demo::Demo::new(120, 40);
+    assert!(d.app.writes_allowed());
+    assert!(d.status_line().ends_with("demo"), "{}", d.status_line());
 }
 
 #[test]

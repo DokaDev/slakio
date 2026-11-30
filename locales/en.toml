@@ -227,6 +227,7 @@
 # The status line: the demo backend, and the unread DM total.
 "status.demo" = "demo"
 "status.read_only" = "read only"
+"status.reactions_on" = "reactions on"
 "status.cached" = "cached"
 "status.dms" = "DM"
 "status.copied" = { one = "Copied {count} message", other = "Copied {count} messages" }
@@ -520,7 +521,7 @@
 "status.todo_cleared" = "Cleared"
 "status.nothing_to_retry" = "Nothing to retry here"
 # A request the backend did not carry out.
-"fail.read_only" = "Read only: nothing can be changed here"
+"fail.read_only" = "Not allowed here: only reactions can be changed"
 "fail.network" = "Network error: Slack could not be reached"
 "fail.auth" = "Signed out: run slakio login to sign in again"
 "fail.rate_limited" = "Slack asked to slow down"

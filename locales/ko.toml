@@ -195,6 +195,7 @@
 
 "status.demo" = "데모"
 "status.read_only" = "읽기 전용"
+"status.reactions_on" = "반응 켜짐"
 "status.cached" = "캐시"
 "status.dms" = "DM"
 "status.copied" = "메시지 {count}개를 복사했습니다"
@@ -485,7 +486,7 @@
 "status.todo_cleared" = "지웠습니다"
 "status.nothing_to_retry" = "여기서 다시 시도할 것이 없습니다"
 # A request the backend did not carry out.
-"fail.read_only" = "읽기 전용: 여기서는 바꿀 수 없습니다"
+"fail.read_only" = "여기서는 바꿀 수 없습니다: 반응만 바꿀 수 있습니다"
 "fail.network" = "네트워크 오류: Slack에 연결할 수 없습니다"
 "fail.auth" = "로그아웃됨: slakio login으로 다시 로그인하세요"
 "fail.rate_limited" = "Slack이 요청을 늦춰 달라고 했습니다"
