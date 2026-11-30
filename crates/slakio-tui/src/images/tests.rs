@@ -1089,3 +1089,46 @@ fn an_emoji_refused_for_a_while_keeps_its_box_and_only_a_final_failure_is_text()
         assert_eq!(images.look_emoji_in_share(&ws(), emoji(n).address()), Some(*look), "{kind:?}");
     }
 }
+
+/// An emoji whose fetch keeps failing does not stay an empty box: from its third failure in a
+/// row it is its `:name:` text, and stays text while it is asked again; one a host told to wait
+/// over a minute is text at once. When its picture comes, it is drawn.
+#[test]
+fn an_emoji_that_keeps_failing_is_text_until_its_picture_comes() {
+    let (mut images, mut requests, now) = (on(), Requests::default(), Instant::now());
+    let text = Some(Look::Failed(Why::NotLoaded));
+    let look = |images: &Images, n: usize| images.look_emoji_in_share(&ws(), emoji(n).address());
+    let asked = |images: &mut Images, requests: &mut Requests, n: usize, at: Instant| {
+        look(images, n);
+        images.ask(requests, at);
+        let r = requests.take().pop().expect("asked again");
+        let Command::Image { source, .. } = &r.command else { panic!("a picture: {r:?}") };
+        assert_eq!(*source, emoji(n));
+        r
+    };
+    // The network fails three times in a row, each retry asked.
+    let mut at = now;
+    for (n, wait) in backoff::CDN_BACKOFF.iter().enumerate() {
+        let r = asked(&mut images, &mut requests, 0, at);
+        assert!(images.failed(r.id, &FailKind::Network, at));
+        let want = if n + 1 < backoff::CDN_BACKOFF.len() { Some(Look::Pending) } else { text };
+        assert_eq!(look(&images, 0), want, "failure {}", n + 1);
+        at += *wait;
+    }
+    // Its fourth ask in flight, then decoding: still text.
+    let r = asked(&mut images, &mut requests, 0, at);
+    assert_eq!(look(&images, 0), text, "asked again");
+    let job = images.answered(r.id, vec![1, 2, 3]).expect("a job");
+    assert_eq!(look(&images, 0), text, "decoding");
+    images.decoded(key(&job), Ok(ready(&job, 10)));
+    assert!(matches!(look(&images, 0), Some(Look::Ready { .. })), "the picture came");
+    // A host says to wait ten minutes: text at once, the picture when it comes.
+    let said = FailKind::RateLimited { retry_after: Some(Duration::from_secs(600)) };
+    let r = asked(&mut images, &mut requests, 1, now);
+    assert!(images.failed(r.id, &said, now));
+    assert_eq!(look(&images, 1), text, "told to wait long");
+    let r = asked(&mut images, &mut requests, 1, now + Duration::from_secs(600));
+    let job = images.answered(r.id, vec![1, 2, 3]).expect("a job");
+    images.decoded(key(&job), Ok(ready(&job, 10)));
+    assert!(matches!(look(&images, 1), Some(Look::Ready { .. })), "the picture came");
+}
