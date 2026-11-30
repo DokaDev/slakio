@@ -271,6 +271,42 @@ fn write_auth_failure_signs_the_client_out() {
     });
 }
 
+/// Poll `f` once: `true` when it is done.
+async fn poll_once<F: std::future::Future>(mut f: std::pin::Pin<&mut F>) -> bool {
+    std::future::poll_fn(|cx| std::task::Poll::Ready(f.as_mut().poll(cx).is_ready())).await
+}
+
+#[test]
+fn writes_locked_while_a_write_waits_for_its_turn_send_nothing() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        r.fake.fail_next("reactions.add", Fault::Hang);
+        let (one, two) = (r.react("rocket"), r.react("eyes"));
+        let mut first = Box::pin(r.client.write(&one));
+        // The first is on the wire, holding the lane's one write slot.
+        let on_the_wire = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            while r.writes() == 0 && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::select! {
+            o = &mut first => panic!("a hung write ended: {o:?}"),
+            () = on_the_wire => {}
+        }
+        assert_eq!(r.writes(), 1);
+        // The second is let through (counted) and waits for the slot.
+        let mut second = Box::pin(r.client.write(&two));
+        assert!(!poll_once(second.as_mut()).await, "waits for the first");
+        assert_eq!(r.governor.writes_sent(), 2);
+        r.governor.lock_writes();
+        drop(first);
+        let outcome = tokio::time::timeout(Duration::from_secs(10), second).await.unwrap();
+        assert_eq!(outcome, WriteOutcome::Refused(WRITES_LOCKED));
+        assert_eq!(r.writes(), 1, "the second was never sent");
+    });
+}
+
 #[test]
 fn a_write_never_logs_the_token_or_cookie() {
     rt().block_on(async {
