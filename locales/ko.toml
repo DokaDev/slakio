@@ -164,6 +164,7 @@
 "message.more" = "더 보기"
 "message.less" = "간략히 보기"
 "message.replies" = "답글 {count}개 · 마지막 {time}"
+"message.view_thread" = "스레드 열기 ›"
 
 # A notice of Slack's about a conversation.
 "system.joined" = "{name} 님이 {channel}에 참여했습니다."

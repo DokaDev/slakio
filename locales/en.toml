@@ -193,6 +193,7 @@
 "message.more" = "Show more"
 "message.less" = "Show less"
 "message.replies" = { one = "{count} reply · last {time}", other = "{count} replies · last {time}" }
+"message.view_thread" = "View thread ›"
 
 # A notice of Slack's about a conversation, as one line in its place among the messages
 # ({name}: who did it; {channel}: the conversation, as `#backend`).
