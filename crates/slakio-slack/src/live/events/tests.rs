@@ -266,3 +266,85 @@ fn an_emoji_change_too_large_or_not_known_is_read_as_unread() {
     let add = of(&json!({"type": "emoji_changed", "subtype": "add", "name": long, "value": pic("x")}));
     assert_eq!(add, Frame::Emoji(Change::Removed { names: Vec::new() }), "a name no shortcode has: nothing to add");
 }
+
+/// A reaction frame as the docs show it (synthetic ids), its fields replaced by `with`.
+fn reaction_frame(kind: &str, with: serde_json::Value) -> serde_json::Value {
+    let mut v = json!({"type": kind, "user": "U0000000003", "reaction": "eyes", "item_user": "U0000000002",
+        "item": {"type": "message", "channel": "C0000000001", "ts": "1700000000.000100"},
+        "event_ts": "1700000100.000200"});
+    for (key, value) in with.as_object().unwrap() {
+        let (at, key) = match key.strip_prefix("item.") {
+            Some(k) => (&mut v["item"], k),
+            None => (&mut v, key.as_str()),
+        };
+        if value.is_null() {
+            at.as_object_mut().unwrap().remove(key);
+        } else {
+            at[key] = value.clone();
+        }
+    }
+    v
+}
+
+#[test]
+fn a_reaction_frame_on_a_file_or_without_item_ts_is_ignored() {
+    let read = of(&reaction_frame("reaction_added", json!({})));
+    assert!(matches!(read, Frame::Reaction { added: true, .. }), "{read:?}");
+    for with in [
+        json!({"item.type": "file", "item.file": "F0000000001", "item.channel": null, "item.ts": null}),
+        json!({"item.type": "file_comment", "item.file_comment": "Fc0000000001", "item.file": "F0000000001"}),
+        json!({"item.type": "file"}),
+        json!({"item.type": null}),
+        json!({"item.ts": null}),
+        json!({"item.ts": "not a ts"}),
+        json!({"item.ts": 1_700_000_000}),
+        json!({"item.channel": null}),
+        json!({"item.channel": ""}),
+        json!({"item": null}),
+        json!({"item": "C0000000001"}),
+        json!({"user": null}),
+        json!({"user": ""}),
+        json!({"user": "U 1"}),
+        json!({"reaction": null}),
+        json!({"reaction": ""}),
+        json!({"reaction": "a b"}),
+        json!({"reaction": "a:b"}),
+        json!({"reaction": "eyes::skin-tone-9"}),
+        json!({"reaction": "x\u{202E}y"}),
+        json!({"reaction": "a/b"}),
+        json!({"reaction": "a".repeat(101)}),
+    ] {
+        for kind in ["reaction_added", "reaction_removed"] {
+            let v = reaction_frame(kind, with.clone());
+            assert_eq!(of(&v), Frame::Other, "{v}");
+        }
+    }
+    // What is not read changes nothing: who wrote the message, when the event happened.
+    let bare = reaction_frame("reaction_removed", json!({"item_user": null, "event_ts": null}));
+    assert_eq!(of(&bare), of(&reaction_frame("reaction_removed", json!({}))));
+}
+
+#[test]
+fn an_alias_in_a_frame_is_matched_by_its_canonical_name() {
+    let name = |raw: &str| match of(&reaction_frame("reaction_added", json!({"reaction": raw}))) {
+        Frame::Reaction { name, .. } => name,
+        other => panic!("{raw}: {other:?}"),
+    };
+    assert_eq!(name("thumbsup"), name("+1"));
+    assert_eq!(name("thumbsup").as_str(), "+1");
+    assert_eq!(name("simple_smile").as_str(), "slightly_smiling_face");
+    assert_eq!(name("thumbsup::skin-tone-3").as_str(), "+1::skin-tone-3");
+    assert_ne!(name("+1::skin-tone-3"), name("+1"), "a skin tone is a reaction of its own");
+    // Decomposed Hangul is its syllables; a workspace's own name stays as it is.
+    assert_eq!(name("\u{1100}\u{1161}\u{11B7}\u{1109}\u{1161}").as_str(), "\u{AC10}\u{C0AC}");
+    assert_eq!(name("party-blob").as_str(), "party-blob");
+    let Frame::Reaction { conversation, ts, user, added, .. } =
+        of(&reaction_frame("reaction_removed", json!({"reaction": "thumbsup"})))
+    else {
+        panic!("a reaction")
+    };
+    assert_eq!(
+        (conversation.as_str(), ts, user.as_str(), added),
+        ("C0000000001", Ts(1_700_000_000_000_100), "U0000000003", false)
+    );
+}

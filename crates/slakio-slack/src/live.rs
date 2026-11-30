@@ -452,6 +452,15 @@ async fn connection(
             }
             // Patched in place by the UI, through the same checks as the list: nothing asked.
             Frame::Emoji(change) => Live::Emoji { workspace: ws.clone(), change },
+            // Of the socket's own workspace, whatever the frame says.
+            Frame::Reaction { conversation, ts, name, user, added } => Live::Reaction {
+                workspace: ws.clone(),
+                conversation: ConversationId::new(conversation),
+                ts,
+                name,
+                user,
+                added,
+            },
             Frame::Hello | Frame::Other => continue,
         };
         if out.send((live, who)).await.is_err() {

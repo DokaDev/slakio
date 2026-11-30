@@ -7,8 +7,9 @@
 //! ([`FakeSlack::start_team`]): two fakes serve a user signed in to two workspaces. Its answers add fields no decoder knows and
 //! leave optional ones out now and then, so tolerant decoding is tested all the time.
 //!
-//! It also opens the live updates' socket ([`FakeSlack::push`] and the controls beside it); its
-//! opening requests are kept apart from the API's ([`FakeSlack::upgrades`]).
+//! It also opens the live updates' socket ([`FakeSlack::push`] and the controls beside it, the
+//! frames of [`frames`] among what it pushes); its opening requests are kept apart from the
+//! API's ([`FakeSlack::upgrades`]).
 //!
 //! It serves the files the world's messages share at their download addresses' paths
 //! (`/files-pri/…`, [`FILES`] for their faults), the bytes [`slakio_world::files::content`]
@@ -18,6 +19,7 @@
 //! workspace elsewhere: every request carrying it is answered `invalid_auth` (and still logged),
 //! a socket opened with it is refused `401`.
 
+pub mod frames;
 mod shapes;
 mod sidebar;
 mod socket;
