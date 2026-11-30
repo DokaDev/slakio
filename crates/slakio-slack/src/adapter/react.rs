@@ -7,7 +7,7 @@
 //! Before it is sent the adapter checks it is this backend's to send ([`unsendable`]): for the
 //! workspace its client is signed in to, on a conversation read this session (its page, a
 //! thread of it, a catch-up or a jump), so a reaction only ever lands where the user saw the
-//! message, and under a name with no look-alike letters. Refused otherwise, and nothing is sent.
+//! message, and under a name of the allowed letters only. Refused otherwise, and nothing is sent.
 //!
 //! [`Command::React`]: slakio_core::backend::Command::React
 
@@ -41,7 +41,7 @@ pub(super) fn unsendable(
     let Command::React { conversation, name, .. } = &request.command else { return None };
     // The workspace's own list is the UI's to check; the script rule is checked here again.
     if !name.write_safe() {
-        return Some("a name of look-alike letters");
+        return Some("a name of letters a write may not carry");
     }
     let team = client.team();
     if team.is_none() || request.workspace.as_ref().map(|w| w.as_str()) != team.as_deref() {

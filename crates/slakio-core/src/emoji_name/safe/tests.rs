@@ -72,3 +72,31 @@ fn a_workspace_name_is_sendable_only_when_its_list_holds_it() {
     let toned = parsed("party-parrot::skin-tone-2");
     assert!(sendable(&toned, |b| b == "party-parrot"));
 }
+
+#[test]
+fn a_character_outside_the_allowed_set_is_never_written_even_when_listed() {
+    // Look-alikes of no listed block, marks, blanks and fillers. Some are no name at all already;
+    // `names` are names: Lisu A, Canadian Syllabics A, Tifinagh O, a Hebrew point, an ASCII
+    // capital (Slack's names are lowercase), Thai (no look-alike, but not in the set either).
+    let names = ["t\u{A4EE}da", "\u{15C5}ok", "\u{2D54}k", "tad\u{0591}a", "Tada", "\u{0E01}\u{0E02}"];
+    for raw in names.into_iter().chain([
+        "tada\u{E0100}", // a variation selector of the supplement
+        "ta\u{3164}da",  // Hangul filler
+        "\u{115F}tada",  // Hangul choseong filler
+        "ta\u{1160}da",  // Hangul jungseong filler
+        "ta\u{FFA0}da",  // halfwidth Hangul filler
+        "ta\u{2800}da",  // braille blank
+        "tada\u{E000}",  // private use
+    ]) {
+        let Some(name) = EmojiName::parse(raw) else {
+            assert!(!names.contains(&raw), "{raw:?} is a name");
+            continue;
+        };
+        assert!(!name.write_safe(), "{raw:?}");
+        assert!(!sendable(&name, |_| true), "{raw:?}: listed, still not sendable");
+    }
+    // What the set holds besides ASCII: Hangul letters and syllables, kana, ideographs.
+    for raw in ["\u{314B}\u{314B}", "\u{B77C}\u{BA74}", "\u{30E9}\u{30FC}\u{30E1}\u{30F3}", "\u{4EBA}\u{3005}"] {
+        assert!(parsed(raw).write_safe(), "{raw:?}");
+    }
+}

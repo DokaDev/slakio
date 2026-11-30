@@ -12,7 +12,7 @@
 //! * A standard emoji's other names are the one Slack keeps ([`standard`]): `thumbsup` is
 //!   `+1`, `simple_smile` is `slightly_smiling_face`. Any other name (a workspace's own emoji)
 //!   is kept as it is.
-//! * A name a write may carry is checked once more ([`sendable`]): no look-alike letters, and a
+//! * A name a write may carry is checked once more ([`sendable`]): allowed letters only, and a
 //!   standard name or one of the workspace's own.
 
 mod nfc;
@@ -20,7 +20,7 @@ mod safe;
 mod standard;
 
 pub use nfc::nfc;
-pub use safe::{CONFUSABLE, sendable};
+pub use safe::{WRITABLE, sendable};
 pub use standard::{ALIASES, SPELLED, standard};
 
 use std::fmt;

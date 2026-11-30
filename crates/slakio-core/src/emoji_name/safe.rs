@@ -3,67 +3,50 @@
 //!
 //! * its base (the name without its skin tone) is a standard emoji's ([`super::standard`]), or
 //!   is in the workspace's own emoji list (the caller looks that up: the core has no list); and
-//! * its base holds no character of a script or block whose letters pass for ASCII ones
-//!   ([`EmojiName::write_safe`], [`CONFUSABLE`]): Latin beyond ASCII (Latin-1 Supplement, Latin
-//!   Extended A to G and Additional, IPA, phonetic extensions, spacing modifier letters),
-//!   combining marks, Greek and Coptic, Cyrillic (every block), Armenian, Cherokee, fullwidth
-//!   and halfwidth forms, letterlike symbols, number forms, enclosed and mathematical
-//!   alphanumerics, and the dashes, quotes, plus and minus that pass for `-`, `+` and `'`.
+//! * its base holds only characters of a short allowed set ([`EmojiName::write_safe`],
+//!   [`WRITABLE`]): ASCII lowercase letters and digits, `_`, `-`, `+` and `'`; Hangul syllables
+//!   and compatibility letters (not the fillers, which draw as nothing); hiragana and katakana
+//!   (not the halfwidth ones) with the prolonged sound mark; CJK ideographs and the iteration
+//!   mark.
 //!
-//! ASCII letters and digits, `-`, `_`, `+`, `'`, Hangul, CJK, kana and the digits of other
-//! scripts stay allowed (but not the halfwidth kana and Hangul of the fullwidth and halfwidth
-//! forms), so a workspace's own Korean or Japanese name is sent when it is in its list, and
-//! `tada` spelled with a Cyrillic a (U+0430) never is, even when a list holds it.
+//! An allowed set, not a list of what to refuse: a character of no listed block (another
+//! script's look-alike letters, a mark, a variation selector, a blank, a private use one) is
+//! refused without being named. So a workspace's own Korean or Japanese name is sent when it is
+//! in its list, and `tada` spelled with a Cyrillic a (U+0430) never is, even when a list holds
+//! it. A name of another script (Thai, Arabic, the digits of other scripts) is not sent either:
+//! the price of a rule that fails closed.
 
 use super::EmojiName;
 
-/// The blocks whose characters a name to write never holds: they pass for ASCII letters,
-/// digits, `-`, `+` or `'`, or put a mark on them.
-pub const CONFUSABLE: &[(char, char)] = &[
-    // Latin-1 Supplement, Latin Extended-A and -B, IPA Extensions, Spacing Modifier Letters,
-    // Combining Diacritical Marks, Greek and Coptic, Cyrillic and its Supplement, Armenian.
-    ('\u{0080}', '\u{058F}'),
-    ('\u{13A0}', '\u{13FF}'), // Cherokee
-    ('\u{1AB0}', '\u{1AFF}'), // Combining Diacritical Marks Extended
-    ('\u{1C80}', '\u{1C8F}'), // Cyrillic Extended-C
-    // Phonetic Extensions and their Supplement, Combining Diacritical Marks Supplement, Latin
-    // Extended Additional, Greek Extended.
-    ('\u{1D00}', '\u{1FFF}'),
-    ('\u{2010}', '\u{201F}'),   // dashes and quotes
-    ('\u{2032}', '\u{2037}'),   // primes
-    ('\u{2070}', '\u{209F}'),   // Superscripts and Subscripts
-    ('\u{20D0}', '\u{20FF}'),   // Combining Diacritical Marks for Symbols
-    ('\u{2100}', '\u{218F}'),   // Letterlike Symbols, Number Forms
-    ('\u{2212}', '\u{2213}'),   // minus, minus-or-plus
-    ('\u{2460}', '\u{24FF}'),   // Enclosed Alphanumerics
-    ('\u{2C60}', '\u{2CFF}'),   // Latin Extended-C, Coptic
-    ('\u{2DE0}', '\u{2DFF}'),   // Cyrillic Extended-A
-    ('\u{A640}', '\u{A69F}'),   // Cyrillic Extended-B
-    ('\u{A720}', '\u{A7FF}'),   // Latin Extended-D
-    ('\u{AB30}', '\u{AB6F}'),   // Latin Extended-E
-    ('\u{AB70}', '\u{ABBF}'),   // Cherokee Supplement
-    ('\u{FB00}', '\u{FB17}'),   // Latin and Armenian ligatures
-    ('\u{FE20}', '\u{FE2F}'),   // Combining Half Marks
-    ('\u{FE50}', '\u{FE6F}'),   // Small Form Variants
-    ('\u{FF00}', '\u{FFEF}'),   // Halfwidth and Fullwidth Forms
-    ('\u{10780}', '\u{107BF}'), // Latin Extended-F
-    ('\u{1D400}', '\u{1D7FF}'), // Mathematical Alphanumeric Symbols
-    ('\u{1DF00}', '\u{1DFFF}'), // Latin Extended-G
-    ('\u{1E030}', '\u{1E08F}'), // Cyrillic Extended-D
-    ('\u{1F100}', '\u{1F1FF}'), // Enclosed Alphanumeric Supplement
+/// The characters a name to write may hold, besides ASCII lowercase letters, digits, `_`, `-`,
+/// `+` and `'`.
+pub const WRITABLE: &[(char, char)] = &[
+    ('\u{3005}', '\u{3005}'),   // ideographic iteration mark
+    ('\u{3041}', '\u{3096}'),   // hiragana
+    ('\u{309D}', '\u{309F}'),   // hiragana iteration marks, digraph
+    ('\u{30A1}', '\u{30FA}'),   // katakana
+    ('\u{30FC}', '\u{30FF}'),   // prolonged sound mark, katakana iteration marks, digraph
+    ('\u{3131}', '\u{3163}'),   // Hangul compatibility letters (U+3164, the filler, left out)
+    ('\u{3165}', '\u{318E}'),   // the rest of them
+    ('\u{3400}', '\u{4DBF}'),   // CJK Unified Ideographs Extension A
+    ('\u{4E00}', '\u{9FFF}'),   // CJK Unified Ideographs
+    ('\u{AC00}', '\u{D7A3}'),   // Hangul syllables
+    ('\u{20000}', '\u{2EBEF}'), // CJK Unified Ideographs Extensions B to F
+    ('\u{30000}', '\u{3134F}'), // CJK Unified Ideographs Extension G
 ];
 
-/// `c` is one of [`CONFUSABLE`].
-fn confusable(c: char) -> bool {
-    CONFUSABLE.iter().any(|(from, to)| (*from..=*to).contains(&c))
+/// `c` may be in a name to write.
+fn writable(c: char) -> bool {
+    matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '+' | '\'')
+        || WRITABLE.iter().any(|(from, to)| (*from..=*to).contains(&c))
 }
 
 impl EmojiName {
-    /// The script rule of a name to write: its base holds no character of [`CONFUSABLE`]. Only
-    /// half of what a write needs ([`sendable`]); the half a backend can check without the
-    /// workspace's emoji list.
+    /// The script rule of a name to write: its base holds only characters of the allowed set
+    /// (ASCII and [`WRITABLE`]). Only half of what a write needs ([`sendable`]); the half a
+    /// backend can check without the workspace's emoji list.
     pub fn write_safe(&self) -> bool {
-        !self.base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
 }
 

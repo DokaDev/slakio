@@ -319,6 +319,25 @@ fn a_reaction_named_with_look_alike_letters_is_refused_unsent() {
     });
 }
 
+/// The backend checks the names it writes by an allowed set of its own, not a list of what to
+/// refuse: a look-alike of a script no list names (Lisu, Canadian Syllabics), a blank, a capital
+/// or another script is refused before anything is sent.
+#[test]
+fn a_reaction_named_with_letters_outside_the_allowed_set_is_refused_unsent() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
+        let reads = r.fake.log().len();
+        for raw in ["t\u{A4EE}da", "\u{15C5}ok", "ta\u{2800}da", "Tada", "\u{0E01}\u{0E02}"] {
+            let name = EmojiName::parse(raw).unwrap();
+            let command = Command::React { conversation: r.channel.clone(), ts: r.ts, name, add: true };
+            let e = r.ask(command).await;
+            assert!(refused_unsent(&e, r.next), "{raw:?}: {e:?}");
+        }
+        assert_eq!(r.fake.log().len(), reads, "nothing was sent");
+    });
+}
+
 /// A message read again to settle a reaction: a conversation's alone by `conversations.history`,
 /// a reply with its thread by `conversations.replies`; each is answered with its page, and never
 /// cancels the page of its target on its way.
