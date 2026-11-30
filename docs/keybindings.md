@@ -353,8 +353,9 @@ Type `:` and the command, then `Enter`.
 | `:open` |  | Open a message's link (or :open &lt;url&gt;) |
 | `:download` |  | Download a file shared in a message |
 | `:reactions` |  | Show who reacted to a message |
-| `:react` |  | React to the selected message |
-| `:unreact` |  | Remove your reaction from the selected message |
+| `:react` |  | React to a message |
+| `:unreact` |  | Remove your reaction from a message |
+| `:undo` |  | Undo last reaction |
 | `:vsplit` | `:vs` | Split right (thread, else same) |
 | `:split` | `:sp` | Split below (thread, else same) |
 | `:zoom` |  | Zoom the pane, or show every pane again |

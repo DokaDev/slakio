@@ -846,8 +846,8 @@
 "set.no_value" = "Write :set {key}= and a value"
 
 # Reactions the user adds or removes (`:react`, `:unreact`, `u`, a chip clicked).
-"action.pane.react" = "React to the selected message"
-"action.pane.unreact" = "Remove your reaction from the selected message"
+"action.pane.react" = "React to a message"
+"action.pane.unreact" = "Remove your reaction from a message"
 "action.pane.undo_reaction" = "Undo last reaction"
 "palette.emoji_arg" = "<emoji>"
 "react.sent" = "Reacted with {emoji} · u undo"
