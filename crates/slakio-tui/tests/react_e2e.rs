@@ -85,6 +85,19 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// How long a test watches that nothing more happens (a write sent late, an echo counted twice).
+const WATCH: Duration = Duration::from_secs(3);
+
+/// `still` holds all through [`WATCH`] (checked as it goes): a send or a redraw that comes late
+/// is seen, and nothing waits for it to fail.
+fn holds_for_a_while(what: &str, still: impl Fn() -> bool) {
+    let end = Instant::now() + WATCH;
+    while Instant::now() < end {
+        assert!(still(), "{what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// A sloth chip with the count `n` on screen.
 fn chip(t: &str, n: u32) -> bool {
     t.lines().any(|l| l.split(SLOTH).nth(1).is_some_and(|r| r.trim_start().starts_with(&n.to_string())))
@@ -102,10 +115,10 @@ fn react_and_unreact_round_trip_against_the_fake() {
     run.type_bytes(b":unreact :sloth:\r");
     run.wait_for("removed", |t| t.contains("Removed your :sloth:") && !t.contains(SLOTH));
     assert_eq!(m.calls("reactions.remove"), 1);
-    // The echoes of both came over the socket: counted once, nothing more sent.
-    std::thread::sleep(Duration::from_millis(500));
-    assert!(!run.output().contains(SLOTH));
-    assert_eq!((m.calls("reactions.add"), m.calls("reactions.remove")), (1, 1));
+    // The echoes of both come over the socket: counted once, nothing more sent.
+    holds_for_a_while("no chip back, no write more", || {
+        !run.output().contains(SLOTH) && (m.calls("reactions.add"), m.calls("reactions.remove")) == (1, 1)
+    });
     run.quit();
 }
 
@@ -114,19 +127,25 @@ fn net_off_mid_write_shows_unknown() {
     let m = Machine::new("net-off");
     let Some(mut run) = m.start() else { return };
     m.open_deploys(&mut run);
-    m.fake.fail_next("reactions.add", Fault::Late(Duration::from_secs(3)));
+    // The write is answered only long after every wait below gives up: only switching the
+    // network off ends it, however slow the machine is.
+    m.fake.fail_next("reactions.add", Fault::Late(Duration::from_secs(120)));
     run.type_bytes(b":react sloth\r");
     wait_until("the write sent", || m.calls("reactions.add") == 1);
     run.wait_for("drawn at once", |t| chip(t, 1));
     run.type_bytes(b":net off\r");
     run.wait_for("not sure", |t| t.contains("Not sure the reaction was sent"));
     assert!(chip(&run.output(), 1), "the user's last word stays drawn");
-    // Nothing is sent again, nor read: the network is off.
+    // Nothing is sent again, nor read: the network is off. The gesture says so, then `r` and
+    // the help's key are handled in order (the help showing says `r` was).
     let asked = m.fake.log().len();
     run.type_bytes(b":react sloth\r");
-    run.type_bytes(b"r");
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(m.fake.log().len(), asked, "{:?}", m.fake.methods());
+    run.wait_for("the gesture refused", |t| t.contains("Network is off: nothing was sent"));
+    run.type_bytes(b"r?");
+    run.wait_for("r handled", |t| t.contains("Enter run · / search"));
+    holds_for_a_while("nothing sent nor read", || m.fake.log().len() == asked);
     assert_eq!(m.calls("reactions.add"), 1);
+    run.type_bytes(b"?");
+    run.wait_for("the help closed", |t| !t.contains("Enter run · / search"));
     run.quit();
 }
