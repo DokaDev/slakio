@@ -196,6 +196,13 @@ pub(crate) fn place(target: &Target) -> (&str, String) {
     }
 }
 
+/// The rows of the message at `?3` of conversation `?2` in workspace `?1`: in the conversation,
+/// and in any thread of it (`<conversation>:<thread>`, which sorts before `<conversation>;`), so
+/// the key narrows the search to those places.
+const REACTED_ROWS: &str = "SELECT conversation, reactions, reaction_users FROM messages
+     WHERE workspace = ?1 AND conversation >= ?2 AND conversation < ?2 || ';' AND ts = ?3
+         AND (conversation = ?2 OR substr(conversation, 1, length(?2) + 1) = ?2 || ':')";
+
 impl Store {
     /// Keep `page`, the answer to a request for the messages of its target older than `before`
     /// (the newest: `None`), seen at `now` (seconds since the Unix epoch). The writer only.
@@ -264,10 +271,7 @@ impl Store {
         }
         let tx = self.conn.transaction()?;
         let rows: Vec<(String, String, String)> = tx
-            .prepare(
-                "SELECT conversation, reactions, reaction_users FROM messages WHERE workspace = ?1 AND ts = ?3
-                     AND (conversation = ?2 OR substr(conversation, 1, length(?2) + 1) = ?2 || ':')",
-            )?
+            .prepare(REACTED_ROWS)?
             .query_map(params![ws, conversation, int(ts.0)?], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         for (place, kept, users) in rows {
