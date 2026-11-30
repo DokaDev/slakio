@@ -5,7 +5,8 @@
 //! unless it is for this backend's own workspace and a conversation read this session. A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
-//! `Failed(Busy)`. Pages of other targets never cancel each other: the panes of a layout opened
+//! `Failed(Busy)`; a catch-up, or a message read again to settle a reaction (`Reread`), never
+//! cancels nor is cancelled. Pages of other targets never cancel each other: the panes of a layout opened
 //! again ask for theirs at once, and each gets its own. They all go through the governor, which
 //! paces them. A newer search supersedes the one on its way the same way, and so does a newer
 //! page of Activity. When the UI is gone
@@ -170,7 +171,8 @@ fn opened(session: &Session, command: &Command) {
     if let Command::History { target, .. }
     | Command::Catchup { target, .. }
     | Command::Around { target, .. }
-    | Command::Dated { target, .. } = command
+    | Command::Dated { target, .. }
+    | Command::Reread { target, .. } = command
     {
         session.opened.lock().unwrap_or_else(PoisonError::into_inner).insert(target.conversation().clone());
     }
@@ -199,11 +201,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
         let dated = matches!(command, Command::Dated { .. });
         match command {
             Command::Boot => crate::boot::spawn(&mut tasks, client, ctx, (tx, id)),
-            Command::Catchup { target, limit } => {
-                let work =
-                    async move { catch_up(&client, &ctx, target, limit).await.map(|p| Event::History(Box::new(p))) };
-                spawn_once(&mut tasks, tx, id, work);
-            }
+            Command::Catchup { target, limit } => paged(&mut tasks, tx, id, catch_up(client, ctx, target, limit)),
+            Command::Reread { target, at } => paged(&mut tasks, tx, id, reread(client, ctx, target, at)),
             Command::History { target, before, limit } => {
                 if !supersede(in_flight.remove(&target), &end.tx).await {
                     return;
@@ -381,7 +380,8 @@ pub(crate) async fn named(
 /// background share of the request budget, so it never waits for, nor cancels, an open: a
 /// conversation's by `conversations.history` with no bound; a thread's by reading what is new in
 /// it ([`Threads`]: one request mostly, the whole thread again when it fits in one).
-async fn catch_up(client: &Client, ctx: &Session, target: Target, limit: u32) -> Result<Page, SlackError> {
+async fn catch_up(client: Arc<Client>, ctx: Arc<Session>, target: Target, limit: u32) -> Result<Page, SlackError> {
+    let (client, ctx) = (client.as_ref(), ctx.as_ref());
     let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let conversation = match &target {
         Target::Conversation { conversation, .. } => conversation,
@@ -402,6 +402,41 @@ async fn catch_up(client: &Client, ctx: &Session, target: Target, limit: u32) ->
     let complete = history.has_more == Some(false);
     let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
     let page = Page { target, messages, complete, users: Vec::new(), cut: false };
+    Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
+}
+
+/// Read page `work` (request `id`: a catch-up, or a message read again) on a task of its own,
+/// in the background: it never supersedes a page of its target, nor is superseded. Answered once.
+fn paged(
+    tasks: &mut JoinSet<()>,
+    tx: mpsc::Sender<Envelope>,
+    id: Generation,
+    work: impl std::future::Future<Output = Result<Page, SlackError>> + Send + 'static,
+) {
+    spawn_once(tasks, tx, id, async move { work.await.map(|p| Event::History(Box::new(p))) });
+}
+
+/// The message at `at` of `target` read again, in the background share: a conversation's by one
+/// `conversations.history` request for it alone; a thread's ([`Target::Thread`], for a reply) as
+/// a catch-up of it reads it (`conversations.replies`). The page is no word on what is newer.
+async fn reread(client: Arc<Client>, ctx: Arc<Session>, target: Target, at: Ts) -> Result<Page, SlackError> {
+    if matches!(target, Target::Thread { .. }) {
+        return catch_up(client, ctx, target, PAGE_MAX).await;
+    }
+    let (client, ctx) = (client.as_ref(), ctx.as_ref());
+    let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let (channel, at) = (target.conversation().as_str().to_string(), at.to_string());
+    let params = [
+        ("channel", channel.as_str()),
+        ("latest", &at),
+        ("inclusive", "true"),
+        ("limit", "1"),
+        ("ignore_replies", "true"),
+    ];
+    let history: wire::History =
+        client.call(&Call::form(Method::ConversationsHistory, &params), Priority::Background).await?;
+    let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
+    let page = Page { target, messages, complete: false, users: Vec::new(), cut: true };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
 }
 

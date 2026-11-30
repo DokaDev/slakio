@@ -38,7 +38,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         Command::History { target, .. }
         | Command::Catchup { target, .. }
         | Command::Around { target, .. }
-        | Command::Dated { target, .. } => Some(target.workspace()),
+        | Command::Dated { target, .. }
+        | Command::Reread { target, .. } => Some(target.workspace()),
         Command::Boot
         | Command::Save { .. }
         | Command::Search { .. }

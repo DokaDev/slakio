@@ -318,3 +318,24 @@ fn a_reaction_named_with_look_alike_letters_is_refused_unsent() {
         assert_eq!(r.fake.log().len(), reads, "nothing was sent");
     });
 }
+
+/// A message read again to settle a reaction: a conversation's alone by `conversations.history`,
+/// a reply with its thread by `conversations.replies`; each is answered with its page, and never
+/// cancels the page of its target on its way.
+#[test]
+fn a_message_is_read_again_alone_or_with_its_thread() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        let target = Target::Conversation { workspace: r.ws.clone(), conversation: r.channel.clone() };
+        let e = r.ask(Command::Reread { target, at: r.ts }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert_eq!(page.messages.iter().map(|m| m.ts).collect::<Vec<_>>(), [r.ts]);
+        assert_eq!(r.fake.methods(), ["conversations.history"]);
+        let (other, parent) = r.other.clone();
+        let thread = Target::Thread { workspace: r.ws.clone(), conversation: other, thread: parent };
+        let e = r.ask(Command::Reread { target: thread, at: parent }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert_eq!(page.messages.first().map(|m| m.ts), Some(parent));
+        assert_eq!(r.fake.methods().last().map(String::as_str), Some("conversations.replies"));
+    });
+}

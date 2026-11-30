@@ -112,6 +112,10 @@ pub enum Command {
     /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
     /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
     React { conversation: ConversationId, ts: Ts, name: crate::emoji_name::EmojiName, add: bool },
+    /// The message at `at` of `target` read again (a reply in its thread, `target` the thread),
+    /// to settle a reaction whose outcome is unknown: answered with [`Event::History`], read in
+    /// the background. Like a catch-up, it never waits for or supersedes a page of the target.
+    Reread { target: Target, at: Ts },
 }
 
 impl Command {
@@ -129,7 +133,8 @@ impl Command {
             | Command::Download { .. }
             | Command::Cancel { .. }
             | Command::Image { .. }
-            | Command::Emoji => false,
+            | Command::Emoji
+            | Command::Reread { .. } => false,
             Command::Save { .. } | Command::React { .. } => true,
         }
     }

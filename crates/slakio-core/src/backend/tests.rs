@@ -123,7 +123,8 @@ fn react(add: bool) -> Command {
 #[test]
 fn allows_is_exhaustive_and_denies_save_and_react_without_the_capability() {
     let mut commands = every_command();
-    commands.extend([react(true), react(false), Command::Emoji]);
+    let target = Target::Conversation { workspace: WorkspaceId::new("T1"), conversation: ConversationId::new("C1") };
+    commands.extend([react(true), react(false), Command::Emoji, Command::Reread { target, at: crate::model::Ts(1) }]);
     for (read_only, reactions) in [(true, false), (true, true), (false, false), (false, true)] {
         let caps = Capabilities { demo: false, read_only, reactions };
         for command in &commands {

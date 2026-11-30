@@ -57,6 +57,11 @@ impl Backend for DemoBackend {
             Command::History { target, before, limit } => self.page(target, before, limit),
             Command::Catchup { target, limit } => self.page(target, None, limit),
             Command::Around { target, at, limit } => self.around(target, at, limit),
+            // A reply is read again with its thread, any other message alone.
+            Command::Reread { target, at } => match target {
+                Target::Thread { .. } => self.page(target, None, crate::app::pane::PAGE),
+                Target::Conversation { .. } => self.around(target, at, 1),
+            },
             Command::Dated { target, at, limit } => self.dated(target, at, limit),
             Command::Search { query, page } => {
                 let ws = request.workspace.clone().unwrap_or_else(|| self.world.snapshot().workspaces[0].id.clone());
