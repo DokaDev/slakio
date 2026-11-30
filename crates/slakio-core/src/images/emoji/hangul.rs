@@ -43,7 +43,7 @@ pub fn compose_hangul(s: &str) -> Cow<'_, str> {
 
 /// The syllable `last` and `c` compose into, if they do: a leading consonant and a vowel, or a
 /// syllable without a trailing consonant and one.
-fn joined(last: char, c: char) -> Option<char> {
+pub(crate) fn joined(last: char, c: char) -> Option<char> {
     let (last, c) = (u32::from(last), u32::from(c));
     let l = last.wrapping_sub(L_FIRST);
     let v = c.wrapping_sub(V_FIRST);

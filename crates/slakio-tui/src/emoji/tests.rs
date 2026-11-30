@@ -38,9 +38,13 @@ fn emoji_are_two_cells_wide_as_one_grapheme() {
 
 #[test]
 fn every_name_slack_spells_otherwise_is_an_emoji() {
-    for (slack, gemoji) in ALIASES {
+    for (slack, gemoji) in slakio_core::emoji_name::SPELLED {
         assert!(emojis::get_by_shortcode(gemoji).is_some(), "{slack} -> {gemoji}");
         assert_eq!(get(slack), get(gemoji), "{slack}");
+    }
+    for (alias, kept) in slakio_core::emoji_name::ALIASES {
+        assert!(get(kept).is_some(), "{alias} -> {kept}");
+        assert_eq!(get(alias), get(kept), "{alias}");
     }
     assert_eq!(get("thinking_face"), Some("\u{1F914}"));
     assert_eq!(

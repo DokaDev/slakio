@@ -21,6 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod hangul;
 pub use hangul::compose_hangul;
+pub(crate) use hangul::joined;
 
 /// The most aliases followed from one name.
 pub const ALIAS_DEPTH: usize = 4;
@@ -43,11 +44,39 @@ pub const SHORTCODE_CHARS: usize = 64;
 /// The most bytes a shortcode has: 64 characters of a Latin name, about 33 of a Korean one.
 pub const SHORTCODE_BYTES: usize = 100;
 
-/// The format characters (Unicode's `Cf`: joiners, bidi controls, invisible operators, tags),
-/// the private-use planes, the conjoining Hangul jamo and fillers, and the lookalikes of ASCII
-/// letters and digits: refused, though some are letters.
-const REFUSED: &[(char, char)] = &[
+/// The format characters (Unicode 15.0's `Cf`: joiners, bidi controls, invisible operators,
+/// tags; the unassigned tag codes between them too): never part of a name ([`format`]).
+pub const FORMAT: &[(char, char)] = &[
     ('\u{00AD}', '\u{00AD}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{06DD}', '\u{06DD}'),
+    ('\u{070F}', '\u{070F}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08E2}', '\u{08E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E007F}'),
+];
+
+/// `c` is a format character ([`FORMAT`]).
+pub fn format(c: char) -> bool {
+    FORMAT.iter().any(|(from, to)| (*from..=*to).contains(&c))
+}
+
+/// The private-use planes, the conjoining Hangul jamo and fillers, and the lookalikes of ASCII
+/// letters and digits: refused, though some are letters (the format characters too, [`FORMAT`]).
+const REFUSED: &[(char, char)] = &[
     // Hangul jamo that conjoin into a syllable, and the Hangul fillers: a name built of them
     // looks like one of precomposed syllables (U+AC00 to U+D7A3), which stay letters.
     ('\u{1100}', '\u{11FF}'),
@@ -64,26 +93,7 @@ const REFUSED: &[(char, char)] = &[
     ('\u{FFA0}', '\u{FFEF}'),
     ('\u{1D400}', '\u{1D7FF}'),
     ('\u{1F130}', '\u{1F189}'),
-    ('\u{0600}', '\u{0605}'),
-    ('\u{061C}', '\u{061C}'),
-    ('\u{06DD}', '\u{06DD}'),
-    ('\u{070F}', '\u{070F}'),
-    ('\u{0890}', '\u{0891}'),
-    ('\u{08E2}', '\u{08E2}'),
-    ('\u{180E}', '\u{180E}'),
-    ('\u{200B}', '\u{200F}'),
-    ('\u{202A}', '\u{202E}'),
-    ('\u{2060}', '\u{2064}'),
-    ('\u{2066}', '\u{206F}'),
     ('\u{E000}', '\u{F8FF}'),
-    ('\u{FEFF}', '\u{FEFF}'),
-    ('\u{FFF9}', '\u{FFFB}'),
-    ('\u{110BD}', '\u{110BD}'),
-    ('\u{110CD}', '\u{110CD}'),
-    ('\u{13430}', '\u{1343F}'),
-    ('\u{1BCA0}', '\u{1BCA3}'),
-    ('\u{1D173}', '\u{1D17A}'),
-    ('\u{E0001}', '\u{E007F}'),
     ('\u{F0000}', '\u{10FFFF}'),
 ];
 
@@ -174,6 +184,7 @@ fn letter(c: char) -> bool {
     (DIGITS.iter().any(|(from, to)| (*from..=*to).contains(&c)) || (c.is_alphabetic() && !c.is_numeric()))
         && !c.is_control()
         && !c.is_whitespace()
+        && !format(c)
         && !REFUSED.iter().any(|(from, to)| (*from..=*to).contains(&c))
         && !joins(c)
 }
