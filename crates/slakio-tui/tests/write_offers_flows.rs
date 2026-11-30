@@ -1,5 +1,6 @@
 //! No write is offered while reactions may not be sent: the palette's `:react` and `:unreact`
-//! rows, and the help's rows of `u`, `:react`, `:unreact` and `:undo`, show only while they may.
+//! rows, and the help's rows of `u`, `:react`, `:unreact` and `:undo`, show only while they may;
+//! `:undo` typed whole then says why nothing is sent.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -54,6 +55,24 @@ fn the_palette_offers_react_and_unreact_only_while_writes_are_allowed() {
             let offered = s.d.app.palette_items().contains(&Item::React(add));
             assert_eq!(offered, off.is_none(), "case {k}: :{line}");
         }
+    }
+}
+
+#[test]
+fn undo_typed_while_writes_are_off_says_why_nothing_is_sent() {
+    let whys = [
+        "Not allowed here: only reactions can be changed",
+        "Reactions are off: :set reactions=on",
+        "Reactions are switched off for this run",
+        "Network is off: nothing was sent",
+    ];
+    for (k, (off, why)) in OFFS.into_iter().skip(1).zip(whys).enumerate() {
+        let mut s = booted(off);
+        typed(&mut s, "undo");
+        s.keys("enter");
+        let line = s.d.status_line();
+        assert!(line.contains(why), "case {k}: {line}");
+        assert!(s.d.app.palette_box().is_none(), "case {k}: the palette closed");
     }
 }
 
