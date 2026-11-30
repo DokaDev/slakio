@@ -169,6 +169,14 @@ impl App {
         }
     }
 
+    /// The user's reaction `name` on the message at `ts` of `target` is on its way: sent, its
+    /// answer not come.
+    pub fn reaction_sending(&self, target: &Target, ts: Ts, name: &str) -> bool {
+        let Some(name) = EmojiName::parse(name) else { return false };
+        let key = (target.workspace().clone(), target.conversation().clone(), ts, name);
+        matches!(self.reacting.marks.get(&key), Some(Mark::Pending { .. }))
+    }
+
     /// Why nothing is sent for `key` now, when its last reaction is on its way or not settled.
     fn busy(&self, key: &Key) -> Option<Label> {
         match self.reacting.marks.get(key)? {

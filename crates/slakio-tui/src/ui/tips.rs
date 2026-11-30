@@ -119,7 +119,7 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
 }
 
 /// What a click on the reaction chip at `spot` of pane `id` does, while reactions may be sent:
-/// adds the user's own, removes it, or nothing yet (the last one not settled).
+/// adds the user's own, removes it, or nothing yet (the last one on its way or not settled).
 fn click_hint(app: &App, id: PaneId, spot: &TipSpot) -> Option<String> {
     let Tip::Reaction(i) = spot.tip else { return None };
     if !app.writes_allowed() {
@@ -131,6 +131,8 @@ fn click_hint(app: &App, id: PaneId, spot: &TipSpot) -> Option<String> {
     let r = drawn.get(i)?;
     let label = if let Some(checking) = app.reaction_unsure(&pane.target, m.ts, r.name.as_str()) {
         if checking { Label::ReactTipUnsure } else { Label::ReactTipUnknown }
+    } else if app.reaction_sending(&pane.target, m.ts, r.name.as_str()) {
+        Label::ReactTipSending
     } else if r.mine {
         Label::ReactTipRemove
     } else {
