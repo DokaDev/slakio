@@ -339,3 +339,41 @@ fn a_message_is_read_again_alone_or_with_its_thread() {
         assert_eq!(r.fake.methods().last().map(String::as_str), Some("conversations.replies"));
     });
 }
+
+/// A reply is read again alone, by one `conversations.replies` from and to it, even when its
+/// thread is kept (read before): never served from what was kept.
+#[test]
+fn a_reply_is_read_again_alone_and_never_from_what_was_kept() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        let (other, parent) = r.other.clone();
+        let (replies, _) = World::new(7).thread(&other, parent, None, usize::MAX).unwrap();
+        let reply = replies.iter().map(|m| m.ts).find(|ts| *ts != parent).expect("a reply");
+        let thread = Target::Thread { workspace: r.ws.clone(), conversation: other.clone(), thread: parent };
+        r.read(thread.clone()).await;
+        let sent = r.fake.log().len();
+        let e = r.ask(Command::Reread { target: thread, at: reply }).await;
+        let Event::History(page) = &e.event else { panic!("{e:?}") };
+        assert!(page.messages.iter().any(|m| m.ts == reply && page.read_now(m.ts)), "{page:?}");
+        let log = r.fake.log();
+        let asked: Vec<&slakio_fake::Logged> =
+            log[sent..].iter().filter(|l| !l.method().starts_with("users.")).collect();
+        assert_eq!(asked.len(), 1, "one request: {:?}", log[sent..].iter().map(|l| l.method()).collect::<Vec<_>>());
+        assert_eq!(asked[0].method(), "conversations.replies");
+        // The method's own fields (not the token and the client's marks every request carries).
+        let mut fields: Vec<_> =
+            asked[0].fields().into_iter().filter(|(k, _)| *k != "token" && !k.starts_with("_x_")).collect();
+        fields.sort_unstable();
+        let (at, ts) = (reply.to_string(), parent.to_string());
+        let mut want = vec![
+            ("channel", other.as_str()),
+            ("inclusive", "true"),
+            ("latest", at.as_str()),
+            ("limit", "2"),
+            ("oldest", at.as_str()),
+            ("ts", ts.as_str()),
+        ];
+        want.sort_unstable();
+        assert_eq!(fields, want);
+    });
+}
