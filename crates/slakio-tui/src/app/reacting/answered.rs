@@ -100,7 +100,7 @@ impl App {
     /// no such read.
     pub(in crate::app) fn reread_answered(&mut self, id: Generation, page: &Page) -> Option<bool> {
         let (ws, conversation, ts) = self.reacting.rereads.remove(&id)?;
-        let Some(m) = page.messages.iter().find(|m| m.ts == ts) else { return Some(false) };
+        let Some(m) = page.messages.iter().find(|m| m.ts == ts && page.read_now(m.ts)) else { return Some(false) };
         let reactions: Vec<ShownReaction> = (m.reactions.iter())
             .map(|r| ShownReaction { name: r.name.line(), count: r.count, mine: r.mine, users: r.users.clone() })
             .collect();
@@ -128,11 +128,12 @@ impl App {
     }
 
     /// Page `id` arrived and a timeline took it (`took`): an unknown reaction on a message it
-    /// brings, marked before it was asked, is settled. `true` when one was.
+    /// brings read for it (not served from a kept copy), marked before it was asked, is settled.
+    /// `true` when one was.
     pub(in crate::app) fn settled_by_read(&mut self, id: Generation, page: &Page, took: bool) -> bool {
         let (ws, conversation) = (page.target.workspace(), page.target.conversation());
         let mut changed = false;
-        for m in page.messages.iter().filter(|_| took) {
+        for m in page.messages.iter().filter(|m| took && page.read_now(m.ts)) {
             changed |= self.settle(ws, conversation, m.ts, id);
         }
         changed

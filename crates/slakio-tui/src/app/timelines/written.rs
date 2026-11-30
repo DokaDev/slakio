@@ -54,12 +54,14 @@ impl Timeline {
     }
 
     /// Read `id` is answered with `shown` (`None`: the local cache's copy, from before any of
-    /// them): the confirmed reactions of the user's that came after it was asked are applied to
-    /// it again, in the order they came; those of a message it brings and was asked after them
-    /// are forgotten (it has them).
-    pub(super) fn rewrite(&mut self, id: Option<Generation>, shown: &mut [Shown]) {
+    /// them), its messages older than `cached_before` served from a copy kept from an earlier
+    /// read (as if from before them too): the confirmed reactions of the user's that came after
+    /// it was asked are applied to it again, in the order they came; those of a message it read
+    /// for it and was asked after them are forgotten (it has them).
+    pub(super) fn rewrite(&mut self, id: Option<Generation>, cached_before: Option<Ts>, shown: &mut [Shown]) {
         self.written.retain(|w| {
-            let before = id.is_none_or(|id| id <= w.after);
+            let kept = cached_before.is_some_and(|c| w.ts < c);
+            let before = kept || id.is_none_or(|id| id <= w.after);
             let Some(m) = shown.iter_mut().find(|m| m.ts == w.ts) else { return true };
             if before {
                 kept::react(&mut m.reactions, &w.name, (&w.me, true), w.add);
@@ -74,7 +76,7 @@ impl Timeline {
     pub fn reread(&mut self, id: Generation, ts: Ts, reactions: Vec<crate::app::pane::ShownReaction>) -> bool {
         let Some(i) = self.position(ts) else { return false };
         let mut one = [Shown { reactions, ..self.items[i].clone() }];
-        self.rewrite(Some(id), &mut one);
+        self.rewrite(Some(id), None, &mut one);
         let [m] = one;
         let changed = self.items[i].reactions != m.reactions;
         self.items[i] = m;

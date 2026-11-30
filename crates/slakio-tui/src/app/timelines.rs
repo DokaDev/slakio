@@ -101,7 +101,7 @@ impl Timeline {
     /// shown until it comes. Only into an empty timeline; it still waits.
     pub fn add_cached(&mut self, mut shown: Vec<Shown>) {
         if self.items.is_empty() {
-            self.rewrite(None, &mut shown);
+            self.rewrite(None, None, &mut shown);
             self.live_after = shown.last().map(|m| m.ts);
             self.items = shown;
             self.cached = true;
@@ -112,7 +112,7 @@ impl Timeline {
     /// them (an echo or a late page never doubles). How many were put there.
     pub fn add_page(&mut self, page: &Page, mut shown: Vec<Shown>) -> usize {
         self.reapply(self.pending, &mut shown);
-        self.rewrite(self.pending, &mut shown);
+        self.rewrite(self.pending, page.cached_before, &mut shown);
         self.pending = None;
         self.forget_kept();
         self.complete = page.complete;
@@ -256,7 +256,7 @@ impl Timeline {
     /// ever hidden. What came live meanwhile and is newer than the page stays after it.
     pub fn catch_up(&mut self, page: &Page, mut shown: Vec<Shown>) {
         self.reapply(self.catchup, &mut shown);
-        self.rewrite(self.catchup, &mut shown);
+        self.rewrite(self.catchup, page.cached_before, &mut shown);
         self.catchup = None;
         self.forget_kept();
         (self.recatch, self.catchup_fails) = (None, 0);
