@@ -171,7 +171,8 @@ pub enum Tip {
 }
 
 /// Something of a message as last drawn that has a tip, for the mouse: its row, its cells
-/// `[x0, x1)`, its message and what it is.
+/// `[x0, x1)`, its message and what it is; a reaction chip's emoji name as drawn (empty for
+/// anything else), so a chip whose emoji changed in place has moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TipSpot {
     pub y: u16,
@@ -179,6 +180,7 @@ pub struct TipSpot {
     pub x1: u16,
     pub ts: Ts,
     pub tip: Tip,
+    pub name: String,
 }
 
 #[derive(Clone, Debug)]

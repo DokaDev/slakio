@@ -87,7 +87,7 @@ impl App {
         let a = self.areas();
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
         let chip = self.chip_at(at);
-        self.chip_follow(m.kind, m.modifiers, chip, now);
+        self.chip_follow(m.kind, m.modifiers, chip.clone(), now);
         match m.kind {
             // A tab pressed follows the mouse along the bar until the button is let go.
             MouseEventKind::Drag(MouseButton::Left) if self.tab_drag.is_some() => self.tab_bar_mouse(m, false),

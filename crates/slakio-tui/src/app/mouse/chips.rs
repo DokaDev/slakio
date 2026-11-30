@@ -5,6 +5,8 @@
 //! message does). A press on a chip never starts a double click, and a second release on the same
 //! chip within [`DOUBLE_CLICK`] of the one before sends nothing.
 //!
+//! A chip is its emoji, not only its place: a release writes only on the emoji pressed, and only
+//! when the pane's chips have not changed since the press (an emoji, their order or their number).
 //! What may not be what was aimed at only selects too: a release within [`LINK_SETTLE`] of the
 //! pane's chips moving (a chip came or went, a count grew wider, the view moved), within
 //! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away; and where the
@@ -26,24 +28,27 @@ pub const FOCUS_SETTLE: Duration = Duration::from_millis(150);
 /// selects.
 pub const IDLE: Duration = Duration::from_secs(2);
 
-/// A reaction chip as last drawn: its pane, its message and its number among the message's
-/// reactions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A reaction chip as last drawn: its pane, its message, its number among the message's
+/// reactions and its emoji's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::app) struct Chip {
     pub pane: PaneId,
     pub ts: Ts,
     pub index: usize,
+    pub name: String,
 }
 
-/// A left-button press on a chip, not let go yet: `armed` when it may write on its release.
-#[derive(Clone, Copy, Debug)]
+/// A left-button press on a chip at `at`, not let go yet: `armed` when it may write on its
+/// release.
+#[derive(Clone, Debug)]
 struct Press {
     chip: Chip,
+    at: Instant,
     armed: bool,
 }
 
 /// The presses on chips, the terminal's focus and when the last input came.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(in crate::app) struct Clicks {
     press: Option<Press>,
     /// The last release on the chip pressed: when, and which.
@@ -68,7 +73,7 @@ impl App {
         let pane = self.work.pane(layout.id)?;
         pane.tips.borrow().iter().find_map(|s| match s.tip {
             Tip::Reaction(index) if s.y == at.y && (s.x0..s.x1).contains(&at.x) => {
-                Some(Chip { pane: layout.id, ts: s.ts, index })
+                Some(Chip { pane: layout.id, ts: s.ts, index, name: s.name.clone() })
             }
             _ => None,
         })
@@ -77,35 +82,40 @@ impl App {
     /// A mouse event over the main screen, `chip` the chip under it: a left press on it (no
     /// modifier) starts a press there, any other event but a release or a move within it ends one.
     pub(super) fn chip_follow(&mut self, kind: MouseEventKind, mods: KeyModifiers, chip: Option<Chip>, now: Instant) {
-        let settled = chip.is_some_and(|c| self.chips_settled(c.pane, now));
+        let settled = chip.as_ref().is_some_and(|c| self.chips_settled(c.pane, now));
         let c = &mut self.pointer.clicks;
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let fresh = c.focus_seen || c.input.is_some_and(|t| now.duration_since(t) <= IDLE);
-                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, armed: fresh && settled });
+                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed: fresh && settled });
             }
             MouseEventKind::Up(MouseButton::Left) => {}
-            MouseEventKind::Moved if c.press.is_some_and(|p| Some(p.chip) == chip) => {}
+            MouseEventKind::Moved if c.press.as_ref().is_some_and(|p| Some(&p.chip) == chip.as_ref()) => {}
             _ => c.press = None,
         }
     }
 
-    /// A left release over `chip` (`mods` held): the press on the same chip, armed and with
-    /// nothing in the way, toggles the user's own reaction there. `true` when the screen changed.
+    /// A left release over `chip` (`mods` held): the press on the same chip (the same emoji),
+    /// armed, with the pane's chips unchanged since and nothing in the way, toggles the user's
+    /// own reaction on that emoji. `true` when the screen changed.
     pub(super) fn chip_release(&mut self, mods: KeyModifiers, chip: Option<Chip>, now: Instant) -> bool {
         let Some(press) = self.pointer.clicks.press.take() else { return false };
-        if chip != Some(press.chip) {
+        if chip.as_ref() != Some(&press.chip) {
             return false;
         }
-        let last = self.pointer.clicks.released.replace((now, press.chip));
+        let last = self.pointer.clicks.released.replace((now, press.chip.clone()));
         let repeat = last.is_some_and(|(t, c)| c == press.chip && now.duration_since(t) <= DOUBLE_CLICK);
-        let c = self.pointer.clicks;
+        let c = &self.pointer.clicks;
         let focused = !c.away && c.gained.is_none_or(|t| now.duration_since(t) >= FOCUS_SETTLE);
-        if !press.armed || repeat || !mods.is_empty() || !focused || !self.chips_settled(press.chip.pane, now) {
+        let Chip { pane, ts, index, name } = press.chip;
+        // Drawn at the same moment as the press or later: the press was not armed then, or the
+        // chips changed under it.
+        let moved = self.work.pane(pane).and_then(|p| p.chips_moved.get()).is_some_and(|t| t >= press.at);
+        if !press.armed || repeat || !mods.is_empty() || !focused || moved || !self.chips_settled(pane, now) {
             return false;
         }
         // With reactions off a click on a chip only selects, as it always did.
-        self.writes_allowed() && self.toggle_reaction(press.chip.pane, press.chip.ts, press.chip.index, now)
+        self.writes_allowed() && self.toggle_reaction(pane, ts, (index, &name), now)
     }
 
     /// Pane `pane`'s chips have stayed where they are for [`LINK_SETTLE`].

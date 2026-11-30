@@ -274,17 +274,17 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
             for ((a, b, tag), first) in spots.into_iter().zip(firsts) {
                 let (x0, x1) = (x.saturating_add(a as u16), x.saturating_add(b as u16).min(row.right()));
                 let ts = tl.items[i].ts;
-                let tip = match tag {
+                let (tip, name) = match tag {
                     Tag::Link(link) => {
                         let urls = urls.get_or_insert_with(|| crate::app::links::links_of(&tl.items[i].body));
                         let url = urls.get(link).map(|u| u.0.clone()).unwrap_or_default();
                         links.push(LinkSpot { y, x0, x1, ts, link, first, url });
                         continue;
                     }
-                    Tag::Reaction(r) => Tip::Reaction(r),
-                    Tag::Emoji(name) => Tip::Emoji(name),
+                    Tag::Reaction(r, name) => (Tip::Reaction(r), name),
+                    Tag::Emoji(name) => (Tip::Emoji(name), String::new()),
                 };
-                tips.push(TipSpot { y, x0, x1, ts, tip });
+                tips.push(TipSpot { y, x0, x1, ts, tip, name });
             }
             y += 1;
         }

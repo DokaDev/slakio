@@ -108,13 +108,14 @@ impl App {
         Cow::Owned(list)
     }
 
-    /// The message at `ts` in pane `pane`, and its reaction drawn `chip`-th: the user's own
-    /// reaction on that emoji added (not theirs) or removed ([`App::react_to`]). `true` when
-    /// the screen changed.
-    pub fn toggle_reaction(&mut self, pane: PaneId, ts: Ts, chip: usize, now: Instant) -> bool {
+    /// The message at `ts` in pane `pane`, and its reaction drawn `chip`-th, which must still be
+    /// `name` (else nothing is sent): the user's own reaction on that emoji added (not theirs) or
+    /// removed ([`App::react_to`]). `true` when the screen changed.
+    pub fn toggle_reaction(&mut self, pane: PaneId, ts: Ts, (chip, name): (usize, &str), now: Instant) -> bool {
         let Some(p) = self.work.pane(pane) else { return false };
         let Some(m) = self.work.timeline(p).items.iter().find(|m| m.ts == ts) else { return false };
         let Some((name, mine)) = (self.drawn_reactions(&p.target, m).get(chip))
+            .filter(|r| r.name.as_str() == name)
             .and_then(|r| Some((EmojiName::parse(r.name.as_str())?, r.mine)))
         else {
             return false;

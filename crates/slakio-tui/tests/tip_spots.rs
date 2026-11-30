@@ -76,7 +76,10 @@ fn a_picture_emoji_s_spot_is_its_two_cells() {
     let (y, xs) = &rows[0];
     let emoji: Vec<TipSpot> = spots(&s).into_iter().filter(|t| matches!(t.tip, Tip::Emoji(_))).collect();
     let ts = emoji.first().map(|t| t.ts).expect("a spot");
-    assert_eq!(emoji, [TipSpot { y: *y, x0: xs[0], x1: xs[0] + 2, ts, tip: Tip::Emoji("party-blob".into()) }]);
+    assert_eq!(
+        emoji,
+        [TipSpot { y: *y, x0: xs[0], x1: xs[0] + 2, ts, tip: Tip::Emoji("party-blob".into()), name: String::new() }]
+    );
     assert_eq!(xs, &[xs[0], xs[0] + 1]);
 }
 

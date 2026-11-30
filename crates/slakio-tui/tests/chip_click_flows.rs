@@ -17,9 +17,10 @@ mod scripted;
 use pictures::{booted, open, reactions};
 use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
-use slakio_core::backend::{Command, Envelope, Event, FailKind, Reacted, Request, WriteOutcome};
+use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, Reacted, Request, WriteOutcome};
+use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
-use slakio_core::model::Reaction;
+use slakio_core::model::{Reaction, UserId};
 use slakio_core::sanitize::Remote;
 use slakio_tui::app::PaneKind;
 use slakio_tui::app::pane::{Tip, TipSpot};
@@ -121,6 +122,22 @@ fn answer_write(s: &mut Scripted, outcome: WriteOutcome) {
     s.b.push(Envelope { generation: r.id, event });
     s.pump();
     s.d.screen();
+}
+
+/// Slack's live word that someone else put on (`added`) or took off their `name` on "hello":
+/// pushed, for the next turn of the loop.
+fn live(s: &mut Scripted, name: &str, added: bool) {
+    let p = s.d.pane(PaneKind::Conversation).expect("a pane");
+    let (target, ts) = (p.target().clone(), p.messages()[1].ts);
+    let live = Live::Reaction {
+        workspace: target.workspace().clone(),
+        conversation: target.conversation().clone(),
+        ts,
+        name: EmojiName::parse(name).expect("a name"),
+        user: UserId::new("U0OTHER"),
+        added,
+    };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
 }
 
 #[test]
@@ -381,4 +398,71 @@ fn with_reactions_off_a_chip_click_sends_nothing() {
         assert_eq!(selected(&s), Some(1), "case {k}: the message selected");
         assert_eq!(s.d.status_line(), before, "case {k}: a click on a chip says nothing then");
     }
+}
+
+#[test]
+fn a_press_held_while_the_chip_under_it_changes_writes_nothing() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    // While the button is held, both who reacted with tada take it off: eyes slides under it.
+    live(&mut s, "tada", false);
+    live(&mut s, "tada", false);
+    s.pump();
+    s.d.screen();
+    assert_eq!(s.d.pane(PaneKind::Conversation).unwrap().tip_spots().len(), 1, "tada is gone");
+    assert_eq!((chip(&s, 0).x0, chip(&s, 0).y), (tada.x0, tada.y), "eyes where tada was");
+    // Let go long after the chips settled again.
+    s.d.now += LATER;
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    s.d.screen();
+    assert_eq!(writes(&s), [], "the user's own eyes is not taken off");
+    assert_eq!(selected(&s), Some(1), "the message selected");
+    // A plain click on eyes still writes.
+    wait(&mut s, LATER);
+    let eyes = chip(&s, 0);
+    click(&mut s, &eyes);
+    assert_eq!(writes(&s), [("eyes".to_string(), false)]);
+}
+
+#[test]
+fn chips_that_change_names_in_place_count_as_moved() {
+    let mut s = ready(true);
+    let (tada, eyes) = (chip(&s, 0), chip(&s, 1));
+    // In one turn of the loop tada goes and rocket comes: [tada, eyes] becomes [eyes, rocket],
+    // every chip as wide as before and drawn where one was.
+    live(&mut s, "tada", false);
+    live(&mut s, "tada", false);
+    live(&mut s, "rocket", true);
+    s.pump();
+    s.d.screen();
+    let at = |t: &TipSpot| (t.y, t.x0, t.x1);
+    assert_eq!((at(&chip(&s, 0)), at(&chip(&s, 1))), (at(&tada), at(&eyes)), "the same cells");
+    s.d.now += Duration::from_millis(100);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "a click on the old tada cell sends nothing");
+    assert_eq!(selected(&s), Some(1), "it selected its message");
+    // Settled: a click there takes the user's own eyes off.
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("eyes".to_string(), false)]);
+}
+
+#[test]
+fn a_press_held_over_frames_that_change_no_chip_still_writes() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    let before = s.d.pane(PaneKind::Conversation).unwrap().tip_spots();
+    // The press selects the message and the screen is drawn again before the release.
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    s.d.screen();
+    assert_eq!(s.d.pane(PaneKind::Conversation).unwrap().tip_spots(), before, "nothing moved");
+    s.d.now += Duration::from_millis(80);
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    assert_eq!(writes(&s), [("tada".to_string(), true)]);
 }

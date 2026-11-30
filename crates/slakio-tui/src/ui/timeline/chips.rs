@@ -20,12 +20,12 @@ use ratatui::text::Span;
 use slakio_core::model::Target;
 
 /// What a run of a message's rows shows, for the mouse: a link (its number among the
-/// message's links), a reaction chip (its number among the message's reactions), or a
-/// workspace's own emoji drawn as its picture (its name).
+/// message's links), a reaction chip (its number among the message's reactions, and its name),
+/// or a workspace's own emoji drawn as its picture (its name).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tag {
     Link(usize),
-    Reaction(usize),
+    Reaction(usize, String),
     Emoji(String),
 }
 
@@ -74,7 +74,7 @@ pub fn chips(app: &App, target: &Target, m: &Shown, w: usize) -> Vec<(Vec<Span<'
             used += 1;
         }
         line.extend(runs.into_iter().map(|(s, st)| Span::styled(s, st)));
-        spots.push((used, used + cw.min(w.max(1)), Tag::Reaction(i)));
+        spots.push((used, used + cw.min(w.max(1)), Tag::Reaction(i, name.to_string())));
         used += cw;
     }
     lines
