@@ -177,7 +177,10 @@ fn the_list_is_asked_once_then_the_picture_and_it_is_drawn_in_two_cells() {
     give_list(&mut s, lists(&asked)[0]);
     let asked = frame(&mut s);
     assert_eq!(pictures(&asked), [emoji(&ws, "party-blob")]);
-    assert!(s.d.screen().contains(":party-blob:"), "text until it comes");
+    // Until it comes: the box standing in for it, two cells like the picture, not its name.
+    let waiting = s.d.screen();
+    assert!(!waiting.contains(":party-blob:"), "no name while it comes:\n{waiting}");
+    assert!(waiting.contains(slakio_tui::ui::timeline::custom::STAND_IN), "its box while it comes:\n{waiting}");
     give_picture(&mut s, &asked[0]);
     assert!(s.d.app.images.take_graphics().starts_with("\x1b_Ga=T,U=1,f=100"), "sent once");
     let screen = s.d.screen();

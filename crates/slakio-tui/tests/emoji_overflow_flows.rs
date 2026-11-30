@@ -2,11 +2,14 @@
 //! ([`slakio_tui::images::Images::emoji_share`], 128 with no other picture on screen): the share
 //! is drawn as pictures and each one past it as a small box of two cells, never its `:name:`. The
 //! share does not move as the view goes away and back, nothing is fetched twice and the frames
-//! settle. Hovering a box tips its name; copying the message and searching for it use its text,
-//! `:name:` and all.
+//! settle. An emoji whose picture is on its way is the same box, and its picture comes in its
+//! place: nothing after it moves. Hovering a box tips its name; copying the message and searching
+//! for it use its text, `:name:` and all.
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "support/looks.rs"]
+mod looks;
 #[path = "support/pictures.rs"]
 mod pictures;
 #[path = "support/scripted.rs"]
@@ -217,4 +220,50 @@ fn copying_and_searching_use_the_message_s_text_names_and_all() {
     let screen = s.d.screen();
     let result = format!("found{last}here");
     assert!(screen.replace(' ', "").contains(&result), "the result's text names it:\n{screen}");
+}
+
+#[test]
+fn an_emoji_on_its_way_is_a_box_and_its_picture_comes_in_its_place() {
+    let mut s = booted(200, 50, true);
+    let text = format!(":{}: :{}: tail", name(0), name(1));
+    let ws = open(&mut s, vec![(text.as_str(), Vec::new())]);
+    give_list(&mut s, &ws);
+    // The pictures asked for, not given yet: each emoji a box, never its name.
+    let asked: Vec<Request> =
+        frame(&mut s).into_iter().filter(|r| matches!(r.command, Command::Image { .. })).collect();
+    assert_eq!(asked.len(), 2, "both asked");
+    let screen = s.d.screen();
+    assert!(!screen.contains(&format!(":{}:", name(0))), "on its way: no name drawn\n{screen}");
+    let waiting = boxes(&s);
+    assert_eq!(waiting.len(), 2, "a box each\n{screen}");
+    // Where "tail" starts: its cells, not the screen's text (a picture's cells are many marks).
+    let tail = |s: &Scripted| {
+        let buf = s.d.buffer();
+        let all = (0..buf.area.height).flat_map(|y| (0..buf.area.width.saturating_sub(4)).map(move |x| (x, y)));
+        let word = |&(x, y): &(u16, u16)| (0..4).map(|i| buf[(x + i, y)].symbol()).collect::<String>() == "tail";
+        all.into_iter().find(word).expect("the text")
+    };
+    let before = tail(&s);
+    asked.iter().for_each(|r| give(&mut s, r));
+    assert_eq!(settle(&mut s), 0, "nothing more asked");
+    s.d.screen();
+    assert!(boxes(&s).is_empty(), "the pictures came");
+    let buf = s.d.buffer();
+    for &(x, y) in &waiting {
+        let shown = slakio_tui::images::graphics::is_placeholder(buf[(x, y)].symbol());
+        assert!(shown, "({x}, {y}): the picture where its box was");
+    }
+    assert_eq!(tail(&s), before, "nothing after them moved");
+}
+
+/// In every theme of 24-bit colours the box's small square is seen on its box.
+#[test]
+fn the_box_is_seen_in_every_theme() {
+    for theme in looks::truecolor_themes() {
+        let look = theme.emoji_stand_in();
+        if let (Some(fg), Some(bg)) = (look.fg, look.bg) {
+            let k = looks::contrast(fg, bg);
+            assert!(k >= 1.5, "{}: the square {fg:?} on {bg:?} {k:.2}", theme.name);
+        }
+    }
 }
