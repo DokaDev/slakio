@@ -153,18 +153,8 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                                 cache.put_snapshot(s.clone());
                             }
                         }
-                        // A profile change is kept as it says the person is now, and the boot
-                        // answer kept for the sections carries it too (its names and photo).
                         slakio_core::backend::Live::People { workspace, users } if *workspace == front.workspace => {
-                            let users: Vec<_> = users.iter().filter(|u| u.workspace == front.workspace).cloned().collect();
-                            for u in last.iter_mut().flat_map(|s| s.users.iter_mut()) {
-                                if let Some(new) = users.iter().find(|n| n.id == u.id) {
-                                    (u.avatar, u.avatar_guessed) = new.changed_over(u.avatar.as_ref().map(|a| (a, u.avatar_guessed)));
-                                    (u.name, u.display_name) = (new.name.clone(), new.display_name.clone());
-                                    u.no_photo = new.no_photo;
-                                }
-                            }
-                            cache.put_people(users);
+                            keep_people(cache, last.as_mut(), &front.workspace, users);
                         }
                         r @ slakio_core::backend::Live::Reaction { workspace, .. } if *workspace == front.workspace => {
                             if let Some(r) = reacted(last.as_ref(), r) {
@@ -183,6 +173,25 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
             }
         }
     }
+}
+
+/// Keep a profile change of `users` as it says the people of `workspace` are now; the boot
+/// answer `last` kept for the sections carries it too (their names and photo).
+fn keep_people(
+    cache: &Cache,
+    last: Option<&mut slakio_core::backend::Snapshot>,
+    workspace: &WorkspaceId,
+    users: &[slakio_core::model::User],
+) {
+    let users: Vec<_> = users.iter().filter(|u| u.workspace == *workspace).cloned().collect();
+    for u in last.into_iter().flat_map(|s| s.users.iter_mut()) {
+        if let Some(new) = users.iter().find(|n| n.id == u.id) {
+            (u.avatar, u.avatar_guessed) = new.changed_over(u.avatar.as_ref().map(|a| (a, u.avatar_guessed)));
+            (u.name, u.display_name) = (new.name.clone(), new.display_name.clone());
+            u.no_photo = new.no_photo;
+        }
+    }
+    cache.put_people(users);
 }
 
 /// Reaction update `live`, to keep in its message's rows; the user's own told by the boot answer
