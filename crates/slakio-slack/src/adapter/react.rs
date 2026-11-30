@@ -7,7 +7,7 @@
 //! Before it is sent the adapter checks it is this backend's to send ([`unsendable`]): for the
 //! workspace its client is signed in to, on a conversation read this session (its page, a
 //! thread of it, a catch-up or a jump), so a reaction only ever lands where the user saw the
-//! message. Refused otherwise, and nothing is sent.
+//! message, and under a name with no look-alike letters. Refused otherwise, and nothing is sent.
 //!
 //! [`Command::React`]: slakio_core::backend::Command::React
 
@@ -26,7 +26,8 @@ use tokio::task::JoinSet;
 pub(super) type Asked = (ConversationId, Ts, EmojiName, bool);
 
 /// Why `request` must not be carried out by this backend (for the error log), if it must not:
-/// `caps` do not allow it; or it is a reaction for another workspace than the client's (or for
+/// `caps` do not allow it; or it is a reaction whose name fails the script rule
+/// ([`EmojiName::write_safe`]), for another workspace than the client's (or for
 /// none, or the client is not signed in yet), or on a conversation not read this session.
 pub(super) fn unsendable(
     caps: Capabilities,
@@ -37,7 +38,11 @@ pub(super) fn unsendable(
     if !caps.allows(&request.command) {
         return Some("");
     }
-    let Command::React { conversation, .. } = &request.command else { return None };
+    let Command::React { conversation, name, .. } = &request.command else { return None };
+    // The workspace's own list is the UI's to check; the script rule is checked here again.
+    if !name.write_safe() {
+        return Some("a name of look-alike letters");
+    }
     let team = client.team();
     if team.is_none() || request.workspace.as_ref().map(|w| w.as_str()) != team.as_deref() {
         return Some("not this backend's workspace");

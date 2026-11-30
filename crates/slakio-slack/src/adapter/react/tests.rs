@@ -280,3 +280,20 @@ fn a_client_not_signed_in_to_a_team_sends_no_reaction() {
         assert!(r.fake.log().is_empty(), "nothing was sent");
     });
 }
+
+#[test]
+fn a_reaction_named_with_look_alike_letters_is_refused_unsent() {
+    rt().block_on(async {
+        let mut r = Run::new(Some(REACTING)).await;
+        r.read_channel().await;
+        let reads = r.fake.log().len();
+        // `tada` with a Cyrillic a, `eyes` with a Greek epsilon, `+1` with a small plus.
+        for raw in ["t\u{0430}da", "\u{03B5}yes", "\u{FE62}1::skin-tone-2"] {
+            let name = EmojiName::parse(raw).unwrap();
+            let command = Command::React { conversation: r.channel.clone(), ts: r.ts, name, add: true };
+            let e = r.ask(command).await;
+            assert!(refused_unsent(&e, r.next), "{raw:?}: {e:?}");
+        }
+        assert_eq!(r.fake.log().len(), reads, "nothing was sent");
+    });
+}
