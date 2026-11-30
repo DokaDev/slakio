@@ -15,6 +15,7 @@
 //! dm_sort = "recent"       # the sidebar's DMs and apps newest first, or "alphabetical"
 //! network = "on"           # "off": nothing is sent to Slack at all (also SLAKIO_NETWORK=off)
 //! live = "on"              # "off": no live updates (their socket may show you as active)
+//! reactions = "on"         # "off": no reaction is sent (also SLAKIO_WRITES=off, for the run)
 //! cache = "on"             # "off": nothing is kept on disk between runs (every start fetches)
 //! cache_messages = 200     # the most messages kept a conversation (10 to 10000)
 //! cache_max_mb = 500       # the most megabytes the cache may use (10 to 100000)
@@ -77,6 +78,9 @@ pub struct Config {
     pub network: String,
     /// `off`: no live updates' socket is opened, the rest of the network stays ([`LIVE`]).
     pub live: String,
+    /// `off`: no reaction is added or removed ([`REACTIONS`]); `SLAKIO_WRITES=off` turns it off
+    /// for the run too.
+    pub reactions: String,
     /// `off`: nothing is read from or kept in the local cache ([`CACHE`]).
     pub cache: String,
     /// The most messages the cache keeps of a conversation ([`CACHE_MESSAGES`]).
@@ -120,6 +124,7 @@ impl Default for Config {
             dm_sort: "recent".to_string(),
             network: "on".to_string(),
             live: "on".to_string(),
+            reactions: "on".to_string(),
             cache: "on".to_string(),
             cache_messages: 200,
             cache_max_mb: 500,
@@ -179,6 +184,9 @@ pub const NETWORK: &[&str] = &["on", "off"];
 
 /// The values `live` takes.
 pub const LIVE: &[&str] = &["on", "off"];
+
+/// The values `reactions` takes.
+pub const REACTIONS: &[&str] = &["on", "off"];
 
 /// The values `cache` takes.
 pub const CACHE: &[&str] = &["on", "off"];
@@ -268,6 +276,7 @@ fn parse(text: &str) -> Result<Config, ConfigError> {
             "dm_sort" => cfg.dm_sort = one_of(item, SORTS).ok_or_else(|| bad(SORTS.join(", ")))?,
             "network" => cfg.network = one_of(item, NETWORK).ok_or_else(|| bad(NETWORK.join(", ")))?,
             "live" => cfg.live = one_of(item, LIVE).ok_or_else(|| bad(LIVE.join(", ")))?,
+            "reactions" => cfg.reactions = one_of(item, REACTIONS).ok_or_else(|| bad(REACTIONS.join(", ")))?,
             "cache" => cfg.cache = one_of(item, CACHE).ok_or_else(|| bad(CACHE.join(", ")))?,
             "images" => cfg.images = one_of(item, IMAGES).ok_or_else(|| bad(IMAGES.join(", ")))?,
             "animate" => cfg.animate = one_of(item, ANIMATE).ok_or_else(|| bad(ANIMATE.join(", ")))?,
