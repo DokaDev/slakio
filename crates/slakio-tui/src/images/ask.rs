@@ -74,8 +74,9 @@ impl Images {
     /// and emoji at once, each kind waiting only for its own; and none while the pictures on
     /// screen and those on their way fill the terminal's room; a failed one once its wait is
     /// over); what it only laid out is neither. A parked picture that would now fit may be
-    /// asked again. Then, everything wanted asked for, a photo ahead ([`super::ahead`]). `true`
-    /// when something was asked or looked for.
+    /// asked again. Then, everything wanted asked for, a photo ahead ([`super::ahead`]). The
+    /// next frame's emoji share is what the other pictures on screen leave
+    /// ([`Images::emoji_share`]). `true` when something was asked or looked for.
     pub fn ask(&mut self, requests: &mut Requests, now: Instant) -> bool {
         let mut screen = HashSet::new();
         for (key, _) in self.drawn.take().into_iter().filter(|d| d.1) {
@@ -88,6 +89,7 @@ impl Images {
         }
         self.moving(now);
         self.last_screen = std::mem::replace(&mut self.screen, screen);
+        self.others = self.screen.union(&self.last_screen).filter(|k| k.1 != Shape::Emoji).count();
         self.unpark();
         self.emoji_frame.take();
         let mut wanted: Vec<_> = self.wanted.take().into_iter().filter(|w| w.2).collect();

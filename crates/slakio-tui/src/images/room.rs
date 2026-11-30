@@ -1,13 +1,22 @@
 //! The terminal's room as the pictures on screen fill it: how many they are and their bytes
 //! ([`ENTRIES_MAX`], [`BYTES_CAP`]). Nothing more is asked for while they fill it, and a parked
-//! picture stays parked, whatever the screen, until it would fit.
+//! picture stays parked, whatever the screen, until it would fit. What the other pictures on
+//! screen leave of it is the frames' share of emoji ([`Images::emoji_share`]).
 
-use super::{BYTES_CAP, CHIP_PHOTO, ENTRIES_MAX, Entry, Images, Key};
+use super::{BYTES_CAP, CHIP_PHOTO, EMOJI_PER_FRAME, ENTRIES_MAX, Entry, Images, Key};
 
 impl Images {
     /// The pictures the terminal holds and their bytes.
     pub fn held(&self) -> (usize, usize) {
         (self.held.len(), self.bytes)
+    }
+
+    /// The most distinct emoji pictures a frame draws: what the other pictures the latest shown
+    /// frame and the one before it looked at leave of [`ENTRIES_MAX`], at most
+    /// [`EMOJI_PER_FRAME`]. It never counts the emoji held or on their way, so what it lets a
+    /// frame show never changes it.
+    pub fn emoji_share(&self) -> usize {
+        EMOJI_PER_FRAME.min(ENTRIES_MAX.saturating_sub(self.others))
     }
 
     /// The pictures whose failure is kept.
@@ -54,3 +63,6 @@ impl Images {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

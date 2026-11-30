@@ -2,7 +2,8 @@
 //! workspace's list is asked for once; then each emoji that is drawn is asked for as a picture
 //! and shown as two placeholder cells in the text and the reaction chips (a line never breaks
 //! inside one, and it takes two cells, not its name's); an alias of a standard emoji is that
-//! emoji. Pictures off, not here yet, failed, refused (another host, a cycle): `:name:` stays.
+//! emoji. Pictures off, not here yet, failed, refused (another host, a cycle): `:name:` stays;
+//! past a frame's share of pictures, a small box.
 //! Only what is shown asks for a picture; scrolled away or `:images off`, its cells are gone.
 
 #[path = "support/demo.rs"]
@@ -357,11 +358,14 @@ fn more_emoji_than_the_terminal_holds_ask_a_frame_s_share_once_each_and_the_rest
         }
         let distinct: std::collections::HashSet<&Source> = all.iter().collect();
         assert_eq!(distinct.len(), all.len(), "{last}: an emoji on screen was asked for again");
-        assert_eq!(all.len(), EMOJI_PER_FRAME, "{last}: a frame's share, no more");
+        let share = s.d.app.images.emoji_share();
+        assert_eq!(share, EMOJI_PER_FRAME, "{last}: no other picture shrinks the share");
+        assert_eq!(all.len(), share, "{last}: a frame's share, no more");
         assert!(frame(&mut s).is_empty(), "{last}: settled");
-        assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 2 * EMOJI_PER_FRAME, "{last}");
+        assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 2 * share, "{last}");
         let screen = s.d.screen();
-        assert!(screen.contains(&format!(":{last}:")), "{last}: past the share, text:\n{screen}");
+        assert!(!screen.contains(&format!(":{last}:")), "{last}: past the share, no name:\n{screen}");
+        assert!(screen.contains('\u{25AB}'), "{last}: past the share, a box:\n{screen}");
     }
 }
 
@@ -785,11 +789,13 @@ fn two_hundred_emoji_with_two_second_retries_ask_each_at_most_twice() {
     for a in &all {
         *times.entry(a).or_default() += 1;
     }
-    assert_eq!(times.len(), EMOJI_PER_FRAME, "a frame's share of them, no more");
+    let share = s.d.app.images.emoji_share();
+    assert_eq!(share, EMOJI_PER_FRAME, "no other picture shrinks the share");
+    assert_eq!(times.len(), share, "a frame's share of them, no more");
     assert!(times.values().all(|n| *n == 2), "each asked twice: refused, then again: {times:?}");
-    assert_eq!(all.len(), 2 * EMOJI_PER_FRAME);
+    assert_eq!(all.len(), 2 * share);
     assert!(frame(&mut s).is_empty(), "settled");
-    assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 2 * EMOJI_PER_FRAME, "a frame's share drawn");
+    assert_eq!(cells(&s).iter().map(|(_, xs)| xs.len()).sum::<usize>(), 2 * share, "a frame's share drawn");
 }
 
 /// Another workspace's emoji (synthetic): a Korean "thanks" and a wave, of team `TPARTNER`.
