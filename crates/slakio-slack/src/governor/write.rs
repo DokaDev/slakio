@@ -1,7 +1,7 @@
 //! Writes' own rails, beside the reads' and in front of them:
 //!
 //! * the **write lock** — [`super::WRITES_ENV`] `off`, or the run's write ceiling reached, locks
-//!   writes for the rest of the run ([`Governor::lock_writes`]); nothing unlocks them. It is
+//!   writes for the rest of the run ([`Governor::for_run`], [`Governor::lock_writes`]); nothing unlocks them. It is
 //!   looked at when a write is let through and again just before it is sent
 //!   ([`Governor::writes_open`]);
 //! * a **small budget for the whole process**, every workspace together: [`super::Limits::write_per_minute`],
@@ -17,7 +17,7 @@
 //! [`Governor::admit_write`] is the only way a write is let through: it takes a
 //! [`WriteMethod`], never a read's [`crate::method::Method`].
 
-use super::{Admitted, DEFAULT_PAUSE, Governor, HOUR, Kept, Lane, Priority, WINDOW};
+use super::{Admitted, Clock, DEFAULT_PAUSE, Governor, HOUR, Kept, Lane, Limits, Priority, WINDOW};
 use crate::error::SlackError;
 use crate::method::WriteMethod;
 use std::collections::VecDeque;
@@ -46,6 +46,16 @@ pub(super) struct WriteCounts {
 }
 
 impl Governor {
+    /// The governor of a run ([`Governor::new`]) as its switches say ([`super::switches`]):
+    /// `network`, and `writes` off locks writes from the start.
+    pub fn for_run(limits: Limits, clock: Box<dyn Clock>, (network, writes): (bool, bool)) -> Arc<Self> {
+        let governor = Self::new(limits, clock, network);
+        if !writes {
+            governor.lock_writes();
+        }
+        governor
+    }
+
     /// Lock writes for the rest of the run: none is let through or sent from now on. Nothing
     /// unlocks them (not the network switched on again, no setting).
     pub fn lock_writes(&self) {

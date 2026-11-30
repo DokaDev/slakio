@@ -210,6 +210,26 @@ fn slakio_writes_off_locks_writes_and_a_typo_is_an_error() {
     });
 }
 
+#[test]
+fn slakio_writes_off_in_the_environment_locks_the_run_s_governor() {
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| std::ffi::OsString::from(v))
+    };
+    rt().block_on(async {
+        let run =
+            |pairs| Governor::for_run(quick(), Box::new(FakeClock::default()), switches(env(pairs), "on").unwrap());
+        let off = run(&[("SLAKIO_WRITES", "off")]);
+        assert!(off.writes_locked() && off.is_on(), "writes locked, reads not");
+        assert_eq!(off.admit_write(&off.lane(), ADD).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(off.writes_sent(), 0);
+        let on = run(&[]);
+        assert!(!on.writes_locked());
+        assert!(on.admit_write(&on.lane(), ADD).await.is_ok());
+        let no_network = run(&[("SLAKIO_NETWORK", "off")]);
+        assert!(!no_network.is_on() && !no_network.writes_locked());
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn a_switch_that_is_not_text_is_an_error_not_unset() {

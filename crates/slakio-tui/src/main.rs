@@ -98,10 +98,7 @@ fn main() -> ExitCode {
         return signin::sign_out(&*store, workspaces.as_deref(), &i18n::I18n::new(lang), &paths, &which);
     }
     // One governor for the whole process: the sign-in check counts toward its cap too.
-    let governor = Governor::new(Limits::default(), Box::new(SystemClock::default()), network);
-    if !writes {
-        governor.lock_writes();
-    }
+    let governor = Governor::for_run(Limits::default(), Box::new(SystemClock::default()), (network, writes));
     signin::test_credentials(&*store, store_kind);
     let local = store::Local::new(&paths, &cfg);
     let mut wiring = Wiring {
