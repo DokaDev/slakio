@@ -120,6 +120,25 @@ fn the_notice_offers_u_only_while_u_can_undo() {
     assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
 }
 
+#[test]
+fn the_notice_drops_u_once_the_pane_or_its_conversation_changes() {
+    // Another pane took the keyboard: the words stay, `u` is no longer offered.
+    let mut s = reacted();
+    assert!(s.d.status_line().contains("· u undo"), "{}", s.d.status_line());
+    s.keys("v");
+    answer_all(&mut s);
+    let line = s.d.status_line();
+    assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
+    // The pane moved to another conversation.
+    let mut s = reacted();
+    s.keys("h");
+    s.d.list_cursor_on("general");
+    s.keys("enter");
+    answer_all(&mut s);
+    let line = s.d.status_line();
+    assert!(line.contains("Reacted with :rocket:") && !line.contains("u undo"), "{line}");
+}
+
 /// A reaction applied under one of the workspace's own names is not settled until its message is
 /// read again (Slack may keep it under another name), and `u` cannot undo it meanwhile: its
 /// notice does not offer `u`.

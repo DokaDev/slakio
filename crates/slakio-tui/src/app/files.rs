@@ -196,9 +196,11 @@ impl App {
     }
 
     /// What the status line's message slot shows at `now`: the notice showing, else while
-    /// downloads are on their way, their line (it stands until the last one ends).
+    /// downloads are on their way, their line (it stands until the last one ends). The words
+    /// that a reaction was applied offer `u` only while it undoes it.
     pub fn notice(&self, now: Instant) -> Option<Notice> {
-        self.status.notice(now).cloned().or_else(|| {
+        let notice = self.status.notice(now).cloned().map(|n| Notice { msg: self.undo_words(n.msg), ..n });
+        notice.or_else(|| {
             Some(Notice { msg: self.download_line()?, level: Level::Info, until: now + INFO_FOR, about: None })
         })
     }
