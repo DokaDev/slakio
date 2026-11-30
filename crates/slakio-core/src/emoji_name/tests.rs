@@ -61,6 +61,44 @@ fn emoji_name_parses_the_skin_tone_then_rejects_colons_spaces_cc_cf_and_symbols(
 }
 
 #[test]
+fn emoji_name_refuses_what_draws_nothing_or_looks_like_ascii() {
+    for bad in [
+        // Private use, a Hangul filler and stray conjoining jamo, lookalikes of ASCII.
+        "a\u{E000}b",
+        "a\u{F0000}b",
+        "a\u{3164}b",
+        "\u{3164}",
+        "\u{1100}",
+        "a\u{11B7}",
+        "\u{FF41}\u{FF42}",
+        "\u{24D0}",
+        "\u{1D41A}",
+        "\u{1F130}",
+        // The combining grapheme joiner and variation selectors.
+        "a\u{034F}b",
+        "a\u{FE00}",
+        "a\u{FE0F}b",
+        "\u{FE0F}",
+        // Only marks that join the character before them.
+        "\u{301}",
+        "\u{301}\u{302}\u{303}",
+        "\u{301}::skin-tone-2",
+    ] {
+        assert_eq!(name(bad), None, "{bad:?}");
+    }
+    // A mark after a letter, a Korean name of syllables and other scripts' letters stay names.
+    for good in ["e\u{301}x", "\u{D55C}\u{AE00}", "\u{3042}", "\u{0434}\u{0430}"] {
+        assert!(name(good).is_some(), "{good:?}");
+    }
+    // Every standard emoji's names stay names.
+    for e in emojis::iter() {
+        for code in e.shortcodes() {
+            assert!(name(code).is_some(), "{code}");
+        }
+    }
+}
+
+#[test]
 fn emoji_name_is_nfc_and_canonical_and_keeps_skin_tones_distinct() {
     // Composed: decomposed Hangul jamo, a letter and its accent.
     assert_eq!(name("\u{1100}\u{1161}\u{11B7}\u{1109}\u{1161}").as_deref(), Some("\u{AC10}\u{C0AC}"));

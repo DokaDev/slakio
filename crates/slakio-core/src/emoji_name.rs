@@ -5,7 +5,10 @@
 //!   the name (`+1::skin-tone-3` is never `+1`).
 //! * The rest, in Unicode's canonical composition ([`nfc`]), is 1 to [`BASE_BYTES`] bytes, with
 //!   no `:`, no blank, no control or format character (bidi controls, zero-width joiners,
-//!   [`crate::images::emoji::FORMAT`]) and none of `& = % ? # /`.
+//!   [`crate::images::emoji::FORMAT`]), none of what a shortcode never holds either (private
+//!   use, conjoining Hangul jamo and fillers, lookalikes of ASCII letters and digits), no
+//!   variation selector or combining grapheme joiner, and none of `& = % ? # /`; never only
+//!   marks that join the character before them.
 //! * A standard emoji's other names are the one Slack keeps ([`standard`]): `thumbsup` is
 //!   `+1`, `simple_smile` is `slightly_smiling_face`. Any other name (a workspace's own emoji)
 //!   is kept as it is.
@@ -29,6 +32,20 @@ const RAW_BYTES: usize = 3 * BASE_BYTES;
 /// something in a request's form body or address.
 const SYMBOLS: [char; 6] = ['&', '=', '%', '?', '#', '/'];
 
+/// `c` never stands in a name: a `:`, a blank, a control or format character, what a shortcode
+/// never holds ([`crate::images::emoji::refused`]), a variation selector or the combining
+/// grapheme joiner (both draw nothing), or one of [`SYMBOLS`].
+fn refused(c: char) -> bool {
+    c == ':'
+        || c.is_whitespace()
+        || c.is_control()
+        || crate::images::emoji::format(c)
+        || crate::images::emoji::refused(c)
+        || ('\u{FE00}'..='\u{FE0F}').contains(&c)
+        || c == '\u{034F}'
+        || SYMBOLS.contains(&c)
+}
+
 /// A checked, canonical emoji name (no colons around it): its base and its skin tone, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EmojiName {
@@ -49,10 +66,8 @@ impl EmojiName {
             return None;
         }
         let base = nfc(base);
-        let refused = |c: char| {
-            c == ':' || c.is_whitespace() || c.is_control() || crate::images::emoji::format(c) || SYMBOLS.contains(&c)
-        };
-        if base.is_empty() || base.len() > BASE_BYTES || base.chars().any(refused) {
+        let marks_only = base.chars().all(crate::images::emoji::joins);
+        if base.is_empty() || base.len() > BASE_BYTES || base.chars().any(refused) || marks_only {
             return None;
         }
         let base = standard(&base).and_then(standard::slack_name).unwrap_or(base.as_ref());

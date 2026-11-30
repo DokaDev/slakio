@@ -185,12 +185,18 @@ fn letter(c: char) -> bool {
         && !c.is_control()
         && !c.is_whitespace()
         && !format(c)
-        && !REFUSED.iter().any(|(from, to)| (*from..=*to).contains(&c))
+        && !refused(c)
         && !joins(c)
 }
 
+/// `c` is one of [`REFUSED`]: private use, conjoining Hangul jamo and fillers, a lookalike of an
+/// ASCII letter or digit.
+pub(crate) fn refused(c: char) -> bool {
+    REFUSED.iter().any(|(from, to)| (*from..=*to).contains(&c))
+}
+
 /// `c` is a mark that joins the character before it: after `a`, the two stay one cluster.
-fn joins(c: char) -> bool {
+pub(crate) fn joins(c: char) -> bool {
     let mut buf = [0u8; 5];
     buf[0] = b'a';
     let n = 1 + c.encode_utf8(&mut buf[1..]).len();
