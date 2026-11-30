@@ -13,9 +13,11 @@ use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_core::backend::{
     BackendHandle, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live, Request,
+    WriteOutcome,
 };
+use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
-use slakio_core::model::{Target, WorkspaceId};
+use slakio_core::model::{Target, Ts, WorkspaceId};
 use slakio_tui::action::{Action, AppAction};
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::app::signin::SignIn;
@@ -350,6 +352,37 @@ fn requests_the_replaced_backend_had_not_answered_are_answered_once_as_failed_fo
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0].generation, Generation(7));
         assert!(matches!(&got[0].event, Answer::Failed { kind: FailKind::Network, .. }), "{got:?}");
+    });
+}
+
+#[test]
+fn a_reaction_cut_off_by_signing_in_again_is_answered_as_unknown_never_failed() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: false, reactions: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let Target::Conversation { conversation, .. } = target_a("general") else { unreachable!() };
+        let name = EmojiName::parse("eyes").unwrap();
+        let react = Command::React { conversation: conversation.clone(), ts: Ts(1), name: name.clone(), add: true };
+        handle.send(Request { id: Generation(9), workspace: Some(ia.clone()), command: react }).unwrap();
+        // On its way: the old backend has it, and never answers.
+        tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
+        let (fresh, _fresh_end) = BackendHandle::pair(caps, 16);
+        assert!(replace.put(&ia, fresh));
+        let mut got = Vec::new();
+        while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(300), handle.rx.recv()).await {
+            got.push(e);
+        }
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].generation, Generation(9));
+        let Answer::Reacted(r) = &got[0].event else { panic!("a write is answered as one: {got:?}") };
+        assert!(matches!(r.outcome, WriteOutcome::Unknown { .. }), "the bytes may have left: {r:?}");
+        assert_eq!(
+            (r.request, &r.conversation, r.ts, &r.name, r.add),
+            (Generation(9), &conversation, Ts(1), &name, true)
+        );
     });
 }
 

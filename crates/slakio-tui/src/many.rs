@@ -10,13 +10,15 @@
 //! refuses it for a read-only one. One workspace's backend can be replaced while the others run
 //! on ([`Replace`]): signed in again, only that workspace starts over. Every request the old
 //! backend had not answered then is answered once, as failed for the network (asking again may
-//! help), and nothing more of the old backend is handed up.
+//! help), a write as [`Event::Reacted`] with an unknown outcome (it may have left), and nothing
+//! more of the old backend is handed up.
 
 use slakio_core::backend::{
-    BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Request, refused,
+    BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Reacted, Request, WriteOutcome,
+    refused,
 };
 use slakio_core::model::WorkspaceId;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -70,12 +72,34 @@ struct Served {
     asked: Arc<Mutex<Asked>>,
 }
 
-/// A backend's requests not answered yet; `replaced` once another backend is in its place
-/// (nothing more of it is handed up then).
+/// A backend's requests not answered yet, each with its command when it is a write (answered
+/// as one if it is cut off); `replaced` once another backend is in its place (nothing more of it
+/// is handed up then).
 #[derive(Default)]
 struct Asked {
-    ids: BTreeSet<Generation>,
+    ids: BTreeMap<Generation, Option<Command>>,
     replaced: bool,
+}
+
+/// The answer to request `id` (`write`, its command if it is a write) when its backend is
+/// replaced before answering: a write may have left, so its outcome is unknown; any other
+/// request failed for the network (asking again may help).
+fn cut_off(id: Generation, write: Option<Command>) -> Envelope {
+    const WHY: &str = "signed in again";
+    match write {
+        Some(Command::React { conversation, ts, name, add }) => Envelope {
+            generation: id,
+            event: Event::Reacted(Box::new(Reacted {
+                request: id,
+                conversation,
+                ts,
+                name,
+                add,
+                outcome: WriteOutcome::Unknown { kind: FailKind::Network, detail: WHY.to_string() },
+            })),
+        },
+        _ => Envelope::failed(id, FailKind::Network, WHY),
+    }
 }
 
 /// The answer that ends request `generation`'s wait (not one of the cache's, given first, nor
@@ -104,8 +128,8 @@ impl Replace {
     }
 
     /// Serve `ws` with `backend` from now on, the one before dropped (its requests end, its late
-    /// answers are not handed up; each it had not answered is answered as failed for the
-    /// network, once). `false`, and nothing changes, when `ws` is not served.
+    /// answers are not handed up; each it had not answered is answered once, as failed for the
+    /// network, a write as unknown). `false`, and nothing changes, when `ws` is not served.
     pub fn put(&self, ws: &WorkspaceId, backend: BackendHandle) -> bool {
         let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(s) = served.iter_mut().find(|s| &s.ws == ws) else { return false };
@@ -120,8 +144,8 @@ impl Replace {
         (s.backend, s.answers, s.asked) = (backend, answers, asked);
         let up = self.up.clone();
         tokio::spawn(async move {
-            for id in unanswered {
-                if up.send(Envelope::failed(id, FailKind::Network, "signed in again")).await.is_err() {
+            for (id, write) in unanswered {
+                if up.send(cut_off(id, write)).await.is_err() {
                     return;
                 }
             }
@@ -148,7 +172,7 @@ fn forward(
             if a.replaced {
                 return;
             }
-            if !ends(&envelope.event) || a.ids.remove(&envelope.generation) {
+            if !ends(&envelope.event) || a.ids.remove(&envelope.generation).is_some() {
                 room.send(envelope);
             }
         }
@@ -184,7 +208,8 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
                     Some(s) => {
                         let id = request.id;
                         let mut asked = s.asked.lock().unwrap_or_else(PoisonError::into_inner);
-                        asked.ids.insert(id);
+                        let write = matches!(request.command, Command::React { .. }).then(|| request.command.clone());
+                        asked.ids.insert(id, write);
                         while asked.ids.len() > ASKED_MAX {
                             asked.ids.pop_first();
                         }
