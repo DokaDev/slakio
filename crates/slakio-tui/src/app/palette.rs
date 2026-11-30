@@ -431,9 +431,9 @@ impl App {
             // A theme file named whole wins over a built-in theme its name matches in part.
             _ if theme_arg(&text).is_some_and(|n| self.theme_file_there(n)) => self.theme_typed(&text, now),
             _ if self.exact_set(&text) => self.run_set(text, now),
-            // `:react` or `:unreact` typed whole while no reaction may be sent: not offered, but
-            // run, it says why nothing is sent.
-            _ if react::of_line(&text).is_some() && self.backend.is_some() && !self.writes_allowed() => {
+            // `:react`, `:unreact` or `:undo` typed whole while no reaction may be sent: not
+            // offered, but run, it says why nothing is sent.
+            _ if react::sends(&text) && self.backend.is_some() && !self.writes_allowed() => {
                 self.cmdline.close();
                 self.warn(self.writes_off_why(), now);
             }

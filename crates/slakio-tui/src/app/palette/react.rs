@@ -3,7 +3,7 @@
 //! only while one may be sent.
 
 use super::{App, Row};
-use crate::action::{Action, PaneAction};
+use crate::action::{Action, PaneAction, REGISTRY};
 use slakio_core::i18n::Label;
 
 /// The undo of the last reaction ([`App::undo_reaction`]).
@@ -17,6 +17,12 @@ pub(super) fn of_line(line: &str) -> Option<bool> {
         "unreact" => Some(false),
         _ => None,
     }
+}
+
+/// `line` sends a reaction when run: `:react` or `:unreact` with a space after it, or a command
+/// of the undo typed whole.
+pub(super) fn sends(line: &str) -> bool {
+    of_line(line).is_some() || REGISTRY.iter().any(|s| s.action == UNDO && s.commands.contains(&line.trim()))
 }
 
 /// What follows `:react` or `:unreact` in `line`.
