@@ -494,6 +494,22 @@ fn a_chip_tip_stops_saying_checking_once_the_read_failed() {
 }
 
 #[test]
+fn a_reread_refused_for_the_sign_in_signs_the_workspace_out() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let ws = s.d.app.model.workspaces()[0].id.clone();
+    click(&mut s, &tada);
+    answer_write(&mut s, WriteOutcome::Unknown { kind: FailKind::Network, detail: "timed out".to_string() });
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::Reread { .. })).expect("a read held");
+    s.b.log.push(s.b.held[i].clone());
+    s.b.fail(i, FailKind::Auth);
+    assert!(s.pump(), "drawn again");
+    assert!(s.d.app.signed_out_in(&ws), "signed out as for any other request");
+    let said = s.d.app.i18n.label(Label::SignedOut).to_string();
+    assert!(s.d.status_line().contains(&said), "{}", s.d.status_line());
+}
+
+#[test]
 fn a_key_after_focus_lost_counts_as_the_focus_back() {
     // The terminal said it lost the focus and never says it got it back (some multiplexers).
     let mut s = ready(true);

@@ -330,8 +330,15 @@ impl App {
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
         // A read asked to settle a reaction: what it was to settle stays so, nothing said (its
-        // tip drawn again, no longer checking).
-        if let Some((_, changed)) = self.reread_failed(id) {
+        // tip drawn again, no longer checking); refused for the sign-in, its workspace is signed
+        // out as for any other request.
+        if let Some((ws, changed)) = self.reread_failed(id) {
+            if kind == FailKind::Auth && self.model.is_fresh(&ws) {
+                let fault = Fault::other(format!("{kind:?}: {}", log_safe(detail)));
+                self.effects.push(Effect::Record { context: "backend", fault });
+                self.signed_out(ws, now);
+                return true;
+            }
             return changed;
         }
         self.jump_answered(id, Some(&kind));
