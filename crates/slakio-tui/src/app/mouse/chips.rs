@@ -9,9 +9,10 @@
 //! when the pane's chips have not changed since the press (an emoji, their order or their number).
 //! What may not be what was aimed at only selects too: a release within [`LINK_SETTLE`] of the
 //! pane's chips moving (a chip came or went, a count grew wider, the view moved), within
-//! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away; and where the
-//! terminal never says when it gets or loses the focus, the first press after [`IDLE`] without
-//! any input (the click that brought the window forward).
+//! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away (until it says it
+//! got it back, or a key or a paste comes: only the window with the focus gets those); and where
+//! the terminal never says when it gets or loses the focus, the first press after [`IDLE`]
+//! without any input (the click that brought the window forward).
 
 use super::LINK_SETTLE;
 use crate::app::pane::Tip;
@@ -136,12 +137,13 @@ impl App {
     }
 
     /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
-    /// but the mouse ends a press on a chip.
+    /// but the mouse ends a press on a chip, and says the terminal has the focus (one that never
+    /// says it got it back would else keep chip clicks from writing for the rest of the run).
     pub(in crate::app) fn input_seen(&mut self, mouse: bool, now: Instant) {
         let c = &mut self.pointer.clicks;
         c.input = Some(now);
         if !mouse {
-            c.press = None;
+            (c.press, c.away) = (None, false);
         }
     }
 }

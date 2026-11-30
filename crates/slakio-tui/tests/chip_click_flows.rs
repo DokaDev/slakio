@@ -492,3 +492,19 @@ fn a_chip_tip_stops_saying_checking_once_the_read_failed() {
     let screen = tip(&mut s, &tada);
     assert!(screen.contains(&ko(Label::ReactTipUnknown)) && !screen.contains(&ko(Label::ReactTipUnsure)), "{screen}");
 }
+
+#[test]
+fn a_key_after_focus_lost_counts_as_the_focus_back() {
+    // The terminal said it lost the focus and never says it got it back (some multiplexers).
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    s.d.app.handle_event(Term::FocusLost, s.d.now);
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "away: only selects");
+    // A key typed is the terminal's: it has the focus.
+    s.keys("esc");
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "chip clicks write again");
+}
