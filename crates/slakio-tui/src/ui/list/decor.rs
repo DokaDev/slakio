@@ -1,7 +1,8 @@
 //! What follows a DM's name in the list: on the user's own DM, `you` (muted, as Slack writes
 //! it), then (after an app's or another organization's tag) the peer's status emoji. A standard emoji is its glyph; one of the workspace's own
 //! is its picture's placeholder cells once the terminal holds it (their colour says which
-//! picture, so nothing restyles them), else `:name:`. A status past its end is not shown. Short
+//! picture, so nothing restyles them), a small box of two cells until then (on its way, or past
+//! the frame's share of emoji pictures), else `:name:`. A status past its end is not shown. Short
 //! of room, the status goes first, then `you`, then the name is cut with `…`.
 //!
 //! ```text
