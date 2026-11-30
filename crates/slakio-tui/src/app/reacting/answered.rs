@@ -116,17 +116,19 @@ impl App {
     }
 
     /// A read asked to settle a reaction failed: what it was to settle stays as it is (no longer
-    /// checking), and it is not asked again by itself. `false` when `id` is no such read.
-    pub(in crate::app) fn reread_failed(&mut self, id: Generation) -> bool {
-        let Some((ws, conversation, ts)) = self.reacting.rereads.remove(&id) else { return false };
+    /// checking), and it is not asked again by itself. Its workspace, and `true` when a mark
+    /// changed; `None` when `id` is no such read.
+    pub(in crate::app) fn reread_failed(&mut self, id: Generation) -> Option<(WorkspaceId, bool)> {
+        let (ws, conversation, ts) = self.reacting.rereads.remove(&id)?;
+        let mut changed = false;
         for ((w, c, t, _), mark) in &mut self.reacting.marks {
             if let Mark::Unknown { checking, .. } = mark
                 && (w, c, *t) == (&ws, &conversation, ts)
             {
-                *checking = false;
+                changed |= std::mem::replace(checking, false);
             }
         }
-        true
+        Some((ws, changed))
     }
 
     /// Page `id` arrived and a timeline took it (`took`): an unknown reaction on a message it

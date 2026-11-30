@@ -483,7 +483,7 @@ fn a_chip_tip_stops_saying_checking_once_the_read_failed() {
     let i = s.b.held.iter().position(|r| matches!(r.command, Command::Reread { .. })).expect("a read held");
     s.b.log.push(s.b.held[i].clone());
     s.b.fail(i, FailKind::Network);
-    s.pump();
+    assert!(s.pump(), "drawn again at once");
     s.d.screen();
     let screen = tip(&mut s, &tada);
     assert!(screen.contains("Not sure it was sent"), "{screen}");

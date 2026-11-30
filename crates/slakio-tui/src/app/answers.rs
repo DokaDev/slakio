@@ -329,9 +329,10 @@ impl App {
     /// Request `id` failed: whatever waited for it stops waiting, the status line says why and
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
-        // A read asked to settle a reaction: what it was to settle stays so, nothing said.
-        if self.reread_failed(id) {
-            return false;
+        // A read asked to settle a reaction: what it was to settle stays so, nothing said (its
+        // tip drawn again, no longer checking).
+        if let Some((_, changed)) = self.reread_failed(id) {
+            return changed;
         }
         self.jump_answered(id, Some(&kind));
         // A picture that failed says so on its card (never in the status line or the log).
