@@ -325,6 +325,18 @@ fn a_reaction_frame_on_a_file_or_without_item_ts_is_ignored() {
 }
 
 #[test]
+fn a_reaction_frame_on_an_implausible_channel_is_ignored() {
+    for channel in ["C1:1700000000.000100", "C 1", "C<script>", "C\u{202E}1", "C/../1", &"C".repeat(33)] {
+        let v = reaction_frame("reaction_added", json!({"item.channel": channel}));
+        assert_eq!(of(&v), Frame::Other, "{v}");
+    }
+    for channel in ["C0000000001", "D0123ABCD", "G1", &"C".repeat(32)] {
+        let v = reaction_frame("reaction_added", json!({"item.channel": channel}));
+        assert!(matches!(of(&v), Frame::Reaction { .. }), "{v}");
+    }
+}
+
+#[test]
 fn an_alias_in_a_frame_is_matched_by_its_canonical_name() {
     let name = |raw: &str| match of(&reaction_frame("reaction_added", json!({"reaction": raw}))) {
         Frame::Reaction { name, .. } => name,

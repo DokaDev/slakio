@@ -18,7 +18,7 @@ use serde_json::Value;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::images::emoji::{CHANGED_MAX, Change, SHORTCODE_BYTES, compose_hangul, shortcode};
 use slakio_core::images::{ADDRESS_MAX, emoji_address};
-use slakio_core::model::{Message, Ts, UserId};
+use slakio_core::model::{ConversationId, Message, Ts, UserId};
 
 /// One frame of the socket, as the client acts on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,7 +184,7 @@ fn emoji(v: &Value) -> Frame {
 }
 
 /// A reaction added or removed (`user`, `reaction`, and the `item` it is on): only one on a
-/// message (`item.type` `message`, with its `channel` and `ts`) whose name is an [`EmojiName`]
+/// message (`item.type` `message`, with its `channel`, a plausible id, and `ts`) whose name is an [`EmojiName`]
 /// (read as its canonical name) by someone whose id is plausible. A file's or a file comment's
 /// is none. Who wrote the message (`item_user`) and when the event happened (`event_ts`) are not
 /// read.
@@ -193,7 +193,7 @@ fn reaction(v: &Value, added: bool) -> Option<Frame> {
     if str_of(item, "type") != Some("message") {
         return None;
     }
-    let conversation = str_of(item, "channel").filter(|c| !c.is_empty())?.to_string();
+    let conversation = str_of(item, "channel").filter(|c| ConversationId::plausible(c))?.to_string();
     let ts = ts_of(item, "ts")?;
     let user = str_of(v, "user").filter(|u| UserId::plausible(u))?;
     let name = EmojiName::parse(str_of(v, "reaction")?)?;
