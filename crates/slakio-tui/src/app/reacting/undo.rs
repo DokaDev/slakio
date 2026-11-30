@@ -62,6 +62,21 @@ impl App {
         self.work.timeline(p).items.iter().any(|m| m.ts == u.key.2)
     }
 
+    /// Notice `msg` as the status line shows it: the words that the last reaction was applied
+    /// drop their `u` once `u` would not undo it (another pane active, or its pane no longer
+    /// holding its message).
+    pub(in crate::app) fn undo_words(&self, msg: Msg) -> Msg {
+        let Some(u) = self.reacting.undo.as_ref().filter(|u| u.msg == msg) else { return msg };
+        if self.work.active() == Some(u.pane) && self.undo_held(u) {
+            return msg;
+        }
+        match msg {
+            Msg::ReactSent { emoji } => Msg::ReactSentOnly { emoji },
+            Msg::ReactRemoved { emoji } => Msg::ReactRemovedOnly { emoji },
+            other => other,
+        }
+    }
+
     /// The palette offers to undo the last reaction applied.
     pub(crate) fn undo_offered(&self) -> bool {
         self.reacting.undo.is_some()
