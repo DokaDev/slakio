@@ -23,9 +23,10 @@
 //! it looked at: when every picture held is on screen, a list photo makes room for a timeline
 //! picture, and otherwise the new picture is not sent and waits, parked, until it fits beside
 //! those on screen. While the pictures on screen (their count or their bytes) fill the
-//! terminal's room, nothing more is asked for ([`room`]). A frame draws at most
-//! [`EMOJI_PER_FRAME`] distinct emoji pictures ([`Images::look_emoji`]), counting only what it
-//! shows ([`Images::not_shown`]); the rest stay text. The timeline's pictures are asked for
+//! terminal's room, nothing more is asked for ([`room`]). A frame draws at most its share of
+//! distinct emoji pictures ([`Images::emoji_share`]: what the other pictures on screen leave
+//! free, up to [`EMOJI_PER_FRAME`]; [`Images::look_emoji`]), counting only what it shows
+//! ([`Images::not_shown`]); the rest are a small box each. The timeline's pictures are asked for
 //! before the list's photos, which yield their room to them. A picture that failed says why on
 //! its card (too large, unreadable, not loaded); one that failed for the network or the request
 //! budget is asked again when it is drawn again, a preview after [`RETRY_AFTER`] ([`RETRY_SOON`]
@@ -66,26 +67,27 @@ pub const IN_FLIGHT_MAX: usize = 4;
 /// The most profile photos and emoji (from the picture hosts, with nothing of the session) asked
 /// for or being decoded at once: what the backend lets through to those hosts at once.
 pub const CDN_IN_FLIGHT_MAX: usize = 12;
-/// The most pictures the terminal holds for slakio. Why 160 (and [`EMOJI_PER_FRAME`] 96): a busy
+/// The most pictures the terminal holds for slakio. Why 160 (and [`EMOJI_PER_FRAME`] 128): a busy
 /// channel's screen shows about 80 distinct emoji of the workspace's own, beside about 20
 /// profile photos, a few previews, the list's DM photos and a tip's large emoji (one entry
 /// while it shows). The count is not what bounds the terminal's memory, [`BYTES_CAP`] is: an
 /// emoji is sent as a PNG of two cells (18 by 18 pixels at a 9 by 18 cell: under 2 KB however
 /// detailed, its raw pixels being 1.3 KB; a tip's 54 by 54, under 16 KB; a GIF's frames at most
-/// [`frames::FRAMES_MAX`] such, about 85 KB), so 96 still ones are well under 1 MB of the 24 MB
-/// and 96 moving ones about 8 MB, and the terminals that draw these pictures (kitty
+/// [`frames::FRAMES_MAX`] such, about 85 KB), so 128 still ones are well under 1 MB of the 24 MB
+/// and 128 moving ones about 11 MB, and the terminals that draw these pictures (kitty
 /// and Ghostty, [`detect`]; no iTerm or sixel path here) keep 320 MB of picture data per screen
 /// by default. Past the count the least recently drawn goes first, never one on screen (this
-/// frame's or the one before's): with the emoji share at most 96 of 160, 64 entries stay for
-/// photos, previews and the tip, more than the 32 left before, so a screen of 80 emoji and its
-/// photos neither parks nor evicts what it shows.
+/// frame's or the one before's): the emoji share is what the other pictures on screen leave of
+/// 160, at most 128, so at least 32 entries always stay for photos, previews and the tip, and a
+/// screen of emoji and its photos neither parks nor evicts what it shows.
 pub const ENTRIES_MAX: usize = 160;
-/// The most distinct emoji pictures one frame draws (the others stay `:name:`): about 80 on a
-/// busy screen fit, and well below [`ENTRIES_MAX`], so emoji never fill the terminal's room
-/// alone ([`ENTRIES_MAX`] says why these numbers).
-pub const EMOJI_PER_FRAME: usize = 96;
-// The emoji share and a tip's emoji leave at least the 32 entries other pictures had before.
-const _: () = assert!(ENTRIES_MAX - EMOJI_PER_FRAME > 32);
+/// The most distinct emoji pictures one frame draws (the others are a small box each): the
+/// share a frame gets when no other picture is on screen ([`Images::emoji_share`]), below
+/// [`ENTRIES_MAX`] so emoji never fill the terminal's room alone ([`ENTRIES_MAX`] says why
+/// these numbers).
+pub const EMOJI_PER_FRAME: usize = ENTRIES_MAX - 32;
+// The emoji share and a tip's emoji leave at least 32 entries for the other pictures.
+const _: () = assert!(ENTRIES_MAX - EMOJI_PER_FRAME >= 32);
 /// The most bytes (PNG, as sent) of the pictures the terminal holds for slakio.
 pub const BYTES_CAP: usize = 24 * 1024 * 1024;
 /// How long a picture that failed for the network or the request budget waits to be asked again.
@@ -258,8 +260,11 @@ pub struct Images {
     screen: HashSet<Key>,
     last_screen: HashSet<Key>,
     /// The distinct emoji pictures the frame being drawn looked at for what it shows (at most
-    /// [`EMOJI_PER_FRAME`]).
+    /// [`Images::emoji_share`]).
     emoji_frame: RefCell<EmojiShare>,
+    /// The distinct pictures other than emoji the latest shown frame and the one before it
+    /// looked at ([`Images::emoji_share`]).
+    others: usize,
     last_id: u32,
     /// The highest picture id ever sent.
     pub highest: u32,
@@ -315,6 +320,7 @@ impl Images {
             self.screen.clear();
             self.last_screen.clear();
             self.emoji_frame.take();
+            self.others = 0;
             self.anims.forget();
             // Looks not handed over yet are not run; the emptying of the disk always is.
             self.lookups.retain(|j| j.empty);
@@ -418,29 +424,35 @@ impl Images {
         }
     }
 
+    /// [`Images::look_emoji_in_share`], past the share [`Look::Pending`] too.
+    pub fn look_emoji(&self, ws: &WorkspaceId, address: &str) -> Look {
+        self.look_emoji_in_share(ws, address).unwrap_or(Look::Pending)
+    }
+
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing in two cells
-    /// ([`Images::look_as`]); past [`EMOJI_PER_FRAME`] distinct ones in a frame, not looked at
-    /// ([`Look::Pending`]: its name stays text). A frame lays a message out once, so its width
+    /// ([`Images::look_as`]); past [`Images::emoji_share`] distinct ones in a frame, not looked
+    /// at (`None`: a small box stands in for it). A frame lays a message out once, so its width
     /// and its drawing agree. A message only laid out gives its part of the share back
     /// ([`Images::not_shown`]).
-    pub fn look_emoji(&self, ws: &WorkspaceId, address: &str) -> Look {
+    pub fn look_emoji_in_share(&self, ws: &WorkspaceId, address: &str) -> Option<Look> {
         if !self.on {
-            return Look::Pending;
+            return Some(Look::Pending);
         }
         let key = (Source::Emoji(address.to_string()), Shape::Emoji);
         {
             let mut share = self.emoji_frame.borrow_mut();
             let EmojiShare { live, looks } = &mut *share;
-            if !live.contains_key(&key) && live.len() >= EMOJI_PER_FRAME {
+            let most = self.emoji_share();
+            if !live.contains_key(&key) && live.len() >= most {
                 if self.diag.on() {
-                    note::once(&self.diag, &key, Stage::Skipped, "share", &[("share", EMOJI_PER_FRAME.to_string())]);
+                    note::once(&self.diag, &key, Stage::Skipped, "share", &[("share", most.to_string())]);
                 }
-                return Look::Pending;
+                return None;
             }
             *live.entry(key.clone()).or_default() += 1;
             looks.push((key.clone(), true));
         }
-        self.look_as(ws, &key.0, key.1)
+        Some(self.look_as(ws, &key.0, key.1))
     }
 
     /// What the emoji picture at `address` (of workspace `ws`) is for drawing large in a tip
@@ -470,7 +482,7 @@ impl Images {
     /// What was noted between `from` and `to` was laid out, not shown (a message measured off
     /// screen): it is neither asked for nor counted as drawn, a workspace's own emoji list it
     /// would want is not asked for because of it, and the emoji it looked at no longer count
-    /// toward the frame's [`EMOJI_PER_FRAME`] (unless what is shown looked at them too).
+    /// toward the frame's [`Images::emoji_share`] (unless what is shown looked at them too).
     pub fn not_shown(&self, from: Mark, to: Mark) {
         self.customs.not_shown(from.2, to.2);
         let mut share = self.emoji_frame.borrow_mut();

@@ -376,10 +376,16 @@ timeline's pictures are asked before the list's photos, at most `IN_FLIGHT_MAX` 
 `CDN_IN_FLIGHT_MAX` (12) photos and emoji at once, and none while the pictures on screen and
 those on their way fill the room. A photo or an emoji that failed for a while is asked again
 after 2, 5, then 15 seconds (`images::backoff`; a 429's own wait when longer), a preview after
-a minute; a passing failure of one shape leaves the other free. A frame draws at most
-`EMOJI_PER_FRAME` (32) distinct emoji pictures, counted in the order it lays them out; a
-message only measured to place the view gives its part back (`Images::not_shown`) and is laid
-out again if it is shown after all, so only what is shown counts. The rest stay `:name:`.
+a minute; a passing failure of one shape leaves the other free. A frame draws at most its
+share of distinct emoji pictures (`Images::emoji_share`): what the other pictures the last two
+shown frames looked at leave of `ENTRIES_MAX` (160), at most `EMOJI_PER_FRAME` (128), so at
+least 32 entries always stay for photos, previews and a tip's emoji. The share never counts the
+emoji held or on their way, so what it lets a frame show never changes it; by bytes, 128 moving
+emoji are about 11 MB, under `BYTES_CAP` (24 MB). They are counted in the order the frame lays
+them out; a message only measured to place the view gives its part back (`Images::not_shown`)
+and is laid out again if it is shown after all, so only what is shown counts. The rest are a
+dim small square in a box of two cells, their name in their tip; copying and searching use the
+message's text, `:name:` and all.
 
 **Downloads** (`download.rs`, `http/fetch.rs`): a file a message shares is downloaded only
 when the user asks (`Command::Download`), at most two at once a workspace. Only an address

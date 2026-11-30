@@ -77,6 +77,15 @@ impl Theme {
         ChipLook { body, count, cap: cap(Some(chip)) }
     }
 
+    /// What stands in for a workspace's own emoji past a frame's share of pictures: a dim small
+    /// square in a box of the reaction chip's colour where that colour is RGB, else dim alone.
+    pub fn emoji_stand_in(&self) -> Style {
+        match self.reaction_chip(false).body.bg {
+            Some(chip @ Color::Rgb(..)) => self.faint().bg(chip),
+            _ => self.faint(),
+        }
+    }
+
     /// Paint the reaction chip under the pointer, the cells `xs` of row `y` already drawn, so it
     /// reads as something to click: with 24-bit colour the chip's colour (its cells', its caps')
     /// becomes [`Theme::chip_hover`] on the row around it (the background of a cell next to it:
