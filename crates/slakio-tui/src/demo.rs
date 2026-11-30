@@ -3,13 +3,16 @@
 //! binary's wiring is the one place that names it. A file downloaded is saved with invented
 //! bytes ([`slakio_world::files::content`], at most [`DEMO_FILE_MAX`] of them), as the real
 //! backend saves one, at once (there is nothing to cancel), in the folder the app names (the
-//! binary gives the demo a temporary one).
+//! binary gives the demo a temporary one). A reaction added or removed changes the invented
+//! world in memory only: every page answered after it shows the user's own reaction as asked.
 
 use slakio_core::backend::{
     ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Hit, Notice, NoticeKind,
-    Page, Request, SEARCH_PAGE,
+    Page, Reacted, Request, SEARCH_PAGE, WriteOutcome,
 };
-use slakio_core::model::{Target, Ts, WorkspaceId};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::{ConversationId, Message, Reaction, Target, Ts, WorkspaceId};
+use slakio_core::sanitize::Remote;
 use slakio_world::World;
 use std::collections::VecDeque;
 
@@ -19,6 +22,9 @@ pub const DEMO_FILE_MAX: u64 = 4 * 1024 * 1024;
 pub struct DemoBackend {
     world: World,
     ready: VecDeque<Envelope>,
+    /// The user's own reactions changed in this run: added (`true`) or removed, the last word
+    /// per message and name, in the order asked.
+    reacted: Vec<(ConversationId, Ts, EmojiName, bool)>,
 }
 
 /// The demo's world for a run whose clock reads `now`: the demo world, its statuses that end
@@ -32,13 +38,13 @@ pub fn world(now: Ts) -> World {
 
 impl DemoBackend {
     pub fn new(world: World) -> Self {
-        Self { world, ready: VecDeque::new() }
+        Self { world, ready: VecDeque::new(), reacted: Vec::new() }
     }
 }
 
 impl Backend for DemoBackend {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: false, reactions: false }
+        Capabilities { demo: true, read_only: false, reactions: true }
     }
 
     fn send(&mut self, request: Request) {
@@ -93,17 +99,31 @@ impl Backend for DemoBackend {
             }
             // Every download is answered as it is asked for: none is still on its way.
             Command::Cancel { request } => Event::Cancelled { request, stopping: false },
-            // The demo has no reactions to write (its capabilities say so): refused, as a write.
-            Command::React { .. } => {
-                let refused = slakio_core::backend::refused(&request, FailKind::ReadOnly, "demo");
-                self.ready.push_back(refused);
-                return;
+            // Kept in memory: nothing is sent anywhere.
+            Command::React { conversation, ts, name, add } => {
+                let known = self.world.snapshot().conversations.iter().any(|c| c.id == conversation);
+                let outcome = if known {
+                    self.reacted.retain(|(c, t, n, _)| (c, t, n) != (&conversation, &ts, &name));
+                    self.reacted.push((conversation.clone(), ts, name.clone(), add));
+                    WriteOutcome::Applied
+                } else {
+                    let kind = FailKind::Api { code: "channel_not_found".to_string() };
+                    WriteOutcome::Refused { kind, detail: "demo reaction".to_string() }
+                };
+                Event::Reacted(Box::new(Reacted { request: request.id, conversation, ts, name, add, outcome }))
             }
             // A change that does not apply changes nothing; the answer is the list as it is.
             Command::Save { item, change } => {
                 self.world.change_saved(&item, change);
                 Event::Saved { items: self.world.saved().to_vec(), taken: self.world.snapshot().taken }
             }
+        };
+        let event = match event {
+            Event::History(mut page) => {
+                self.own_reactions(page.target.conversation(), &mut page.messages);
+                Event::History(page)
+            }
+            other => other,
         };
         self.ready.push_back(Envelope { generation: request.id, event });
     }
@@ -139,6 +159,20 @@ fn save(
 }
 
 impl DemoBackend {
+    /// The user's own reactions changed in this run, put on `messages` of `conversation` (by
+    /// `mine`: one already there is not counted twice).
+    fn own_reactions(&self, conversation: &ConversationId, messages: &mut [Message]) {
+        let snapshot = self.world.snapshot();
+        let ws = snapshot.conversations.iter().find(|c| c.id == *conversation).map(|c| &c.workspace);
+        let Some(me) = ws.and_then(|ws| self.world.me(ws)) else { return };
+        for (c, ts, name, add) in &self.reacted {
+            for m in messages.iter_mut().filter(|m| c == conversation && m.ts == *ts) {
+                let new = |count, mine, users| Reaction { name: Remote::new(name.as_str()), count, mine, users };
+                slakio_core::model::react(&mut m.reactions, name, (me, true), *add, new);
+            }
+        }
+    }
+
     /// Up to `limit` messages of `target` older than `before` (the newest when `None`).
     fn page(&self, target: Target, before: Option<Ts>, limit: u32) -> Event {
         let limit = limit as usize;
