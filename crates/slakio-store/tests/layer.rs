@@ -17,6 +17,14 @@ use std::time::Duration;
 
 const CAPS: Capabilities = Capabilities { demo: false, read_only: true };
 
+/// The layer waits for the cache as long as it takes: what these runs check is what the cache
+/// answers and that it comes before the request is handed on, which the layer guarantees only
+/// for an answer within its wait. With the usual waits a busy machine (a prune queued ahead of
+/// the read) could take longer and the request go on without it, as it should
+/// (`a_busy_cache_never_holds_a_request_back` checks that). A cache that never answers still
+/// fails the test, by the bounded wait for the request that would then never come.
+const PATIENT: layer::Waits = layer::Waits { boot: Duration::MAX, page: Duration::MAX };
+
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("slakio-layer-{}-{tag}", std::process::id())).join("cache");
     let _ = std::fs::remove_dir_all(&dir);
@@ -40,7 +48,7 @@ async fn run(dir: &Path, workspace: &WorkspaceId, caps: Caps, reader: bool) -> R
     let cache =
         Cache::start(store, caps, system_clock(), Box::new(move |f| log.lock().unwrap().push(f.to_string()))).unwrap();
     let (inner, backend) = BackendHandle::pair(CAPS, 64);
-    let ui = layer::serve(inner, cache.clone(), workspace.clone(), layer::Waits::default(), Box::new(|_| {}));
+    let ui = layer::serve(inner, cache.clone(), workspace.clone(), PATIENT, Box::new(|_| {}));
     Run { ui, backend, cache, faults }
 }
 
@@ -379,7 +387,7 @@ async fn a_busy_cache_never_holds_a_request_back() {
 /// A second front, for workspace `workspace`, on the same cache as `r`.
 fn second_front(r: &Run, workspace: &WorkspaceId) -> (BackendHandle, BackendEnd) {
     let (inner, backend) = BackendHandle::pair(CAPS, 64);
-    let ui = layer::serve(inner, r.cache.clone(), workspace.clone(), layer::Waits::default(), Box::new(|_| {}));
+    let ui = layer::serve(inner, r.cache.clone(), workspace.clone(), PATIENT, Box::new(|_| {}));
     (ui, backend)
 }
 
