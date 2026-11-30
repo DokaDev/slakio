@@ -192,7 +192,7 @@ fn slakio_writes_off_locks_writes_and_a_typo_is_an_error() {
     }
     // Both switches read together; either one not understood is an error.
     let env = |pairs: &'static [(&'static str, &'static str)]| {
-        move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_string())
+        move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| std::ffi::OsString::from(v))
     };
     assert_eq!(switches(env(&[]), "on"), Ok((true, true)));
     assert_eq!(switches(env(&[("SLAKIO_WRITES", "off")]), "on"), Ok((true, false)));
@@ -208,4 +208,16 @@ fn slakio_writes_off_locks_writes_and_a_typo_is_an_error() {
         assert!(g.switch(true));
         assert_eq!(g.admit_write(&g.lane(), ADD).await.unwrap_err(), WRITES_LOCKED);
     });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_switch_that_is_not_text_is_an_error_not_unset() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    for name in ["SLAKIO_WRITES", "SLAKIO_NETWORK"] {
+        let env = |k: &str| (k == name).then(|| OsString::from_vec(b"of\xfff".to_vec()));
+        let e = switches(env, "on").unwrap_err();
+        assert!(e.contains(name) && e.contains("not text"), "{e}");
+    }
 }
