@@ -6,10 +6,11 @@
 //! (`<name>.slack.com`) and the edge cache's — over TLS (rustls, the OS's certificate verifier,
 //! HTTP/2 when the server offers it as browsers use it, else HTTP/1.1); and, for the tests' fake
 //! Slack, a loopback address over plain HTTP. The host of every request is checked again here,
-//! where the socket opens. The live updates' socket opens here too, to the realtime host only
+//! where the socket opens, and so is its path: it must name an allowed method ([`allowed`]). The live updates' socket opens here too, to the realtime host only
 //! ([`socket`]); a file's download goes to Slack's file host only ([`fetch`]).
 
 use crate::error::SlackError;
+use crate::method::{Method, WriteMethod};
 use crate::request::{EDGE_HOST, Endpoints, Opening, Prepared, SOCKET_HOST, Server, workspace_host};
 use crate::response::Raw;
 use bytes::Bytes;
@@ -50,19 +51,44 @@ async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, Slac
             if !addr.ip().is_loopback() {
                 return Err(ONLY_LOCAL);
             }
-            let Some(path) = request.url.strip_prefix(&format!("http://{addr}")) else { return Err(ONLY_LOCAL) };
+            let Some(path) = request.url().strip_prefix(&format!("http://{addr}")) else { return Err(ONLY_LOCAL) };
+            allowed(path, true, true)?;
             let stream = TcpStream::connect(addr).await.map_err(|_| net("could not connect"))?;
             http1(TokioIo::new(stream), &addr.to_string(), path, request).await
         }
         Server::Slack { api_host } => {
-            let (host, path) = split(&request.url).ok_or(ONLY_SLACK)?;
+            let (host, path) = split(request.url()).ok_or(ONLY_SLACK)?;
             if !(host == api_host && workspace_host(host) || host == EDGE_HOST) {
                 return Err(ONLY_SLACK);
             }
+            allowed(path, host == api_host, host == EDGE_HOST)?;
             let tcp = TcpStream::connect((host, 443)).await.map_err(|_| net("could not connect"))?;
             over_tls(tcp, host, config()?, path, request).await
         }
     }
+}
+
+/// `path` (with its query) names an allowed method of its host: `/api/<name>`, `<name>` a read
+/// that is not the edge cache's or a write, on the workspace's own API host (`api`); or
+/// `/cache/<team>/<name>`, `<name>` an edge read, on the edge cache's (`edge`). Anything else
+/// (another name, one spelled otherwise, a longer path) is refused before anything is connected:
+/// whatever built the request, only the allowlist leaves.
+fn allowed(path: &str, api: bool, edge: bool) -> Result<(), SlackError> {
+    let path = path.split_once('?').map_or(path, |(p, _)| p);
+    let listed = |name: &str, on_edge: bool| {
+        Method::ALL.iter().any(|m| m.edge() == on_edge && m.name() == name)
+            || !on_edge && WriteMethod::ALL.iter().any(|w| w.name() == name)
+    };
+    let ok = match (path.strip_prefix("/api/"), path.strip_prefix("/cache/")) {
+        (Some(name), _) => api && listed(name, false),
+        (_, Some(rest)) => {
+            edge && rest.split_once('/').is_some_and(|(team, name)| {
+                !team.is_empty() && team.bytes().all(|b| b.is_ascii_alphanumeric()) && listed(name, true)
+            })
+        }
+        _ => false,
+    };
+    if ok { Ok(()) } else { Err(SlackError::NotAllowed { method: path.chars().take(64).collect() }) }
 }
 
 /// An open socket of the live updates.
@@ -223,13 +249,13 @@ fn build(uri: &str, host: Option<&str>, request: &Prepared) -> Result<hyper::Req
     if let Some(host) = host {
         builder = builder.header("Host", host);
     }
-    for (name, value) in &request.headers {
+    for (name, value) in request.headers() {
         builder = builder.header(*name, value);
         if *name == "Content-Type" {
-            builder = builder.header("Content-Length", request.body.len());
+            builder = builder.header("Content-Length", request.body().len());
         }
     }
-    builder.body(Full::new(Bytes::from(request.body.clone()))).map_err(|_| net("bad request"))
+    builder.body(Full::new(Bytes::from(request.body().to_string()))).map_err(|_| net("bad request"))
 }
 
 async fn http1<IO>(io: TokioIo<IO>, host: &str, path: &str, request: &Prepared) -> Result<Raw, SlackError>

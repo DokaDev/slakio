@@ -324,3 +324,35 @@ fn several_links_are_picked_by_their_letters_and_clicked_and_refused_ones_get_no
         run.quit();
     }
 }
+
+/// A reaction someone adds to the newest message of the open conversation shows on its chip at
+/// once, and goes when they take it back, with no history read for it (synthetic ids).
+#[test]
+fn a_pushed_reaction_shows_on_the_chip_without_a_read() {
+    use slakio_fake::frames::{reaction_added, reaction_removed};
+    const SLOTH: &str = "\u{1F9A5}";
+    for size in [(120, 40), (80, 24)] {
+        let m = Machine::new(&format!("reaction-{}x{}", size.0, size.1));
+        let Some(mut run) = m.start(size, &[]) else { return };
+        run.wait_for("the list", |t| t.contains("deploys"));
+        run.wait_for("live updates on", |t| t.contains("Live updates on"));
+        click(&mut run, "deploys");
+        wait_until("the channel opened", || m.calls("conversations.view") >= 1);
+        page_in(&run, Lang::En);
+        let (c, who) = (m.channel("deploys"), m.other());
+        let id = slakio_core::model::ConversationId::new(c.clone());
+        let (messages, _) = m.world.history(&id, None, 1);
+        let newest = messages.last().expect("a message").ts.to_string();
+        assert!(!run.output().contains(SLOTH), "no such reaction before");
+        let reads = || ["conversations.history", "conversations.replies", "conversations.view"].map(|x| m.calls(x));
+        let before = reads();
+        m.fake.push(&reaction_added(&who, "sloth", &c, &newest));
+        let chip = |t: &str| t.lines().any(|l| l.split(SLOTH).nth(1).is_some_and(|r| r.trim_start().starts_with('1')));
+        run.wait_for("the chip", chip);
+        m.fake.push(&reaction_removed(&who, "sloth", &c, &newest));
+        run.wait_for("the chip gone", |t| !t.contains(SLOTH));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(reads(), before, "no history read for it");
+        run.quit();
+    }
+}

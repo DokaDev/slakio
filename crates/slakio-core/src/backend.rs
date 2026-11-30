@@ -8,7 +8,7 @@
 
 use crate::model::{
     Conversation, ConversationId, File, FileId, Message, SavedId, SavedItem, Section, SectionId, Target, Ts, User,
-    Workspace, WorkspaceId,
+    UserId, Workspace, WorkspaceId,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,7 +16,9 @@ use tokio::sync::mpsc;
 
 mod activity;
 mod sections;
+mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
+pub use write::{Reacted, WriteOutcome, refused};
 
 /// Which request an event answers. The UI bumps it for every new request of the same kind and
 /// drops events of an older one.
@@ -40,6 +42,10 @@ pub struct Capabilities {
     /// Nothing can be changed: a [`Command::Save`] is answered with [`FailKind::ReadOnly`], and
     /// the UI offers no change.
     pub read_only: bool,
+    /// Reactions can be added and removed ([`Command::React`]); without it, one is refused
+    /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that changes
+    /// nothing else may still react.
+    pub reactions: bool,
 }
 
 /// A command, with the id its answers carry and the workspace it is about (`None`: every one).
@@ -102,6 +108,10 @@ pub enum Command {
     /// The request's workspace's own emoji (Slack's `emoji.list`), read in the background:
     /// answered with [`Event::Emoji`].
     Emoji,
+    /// Add (`add`) or remove the user's own reaction `name` on the message at `ts` of
+    /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
+    /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
+    React { conversation: ConversationId, ts: Ts, name: crate::emoji_name::EmojiName, add: bool },
 }
 
 impl Command {
@@ -120,7 +130,7 @@ impl Command {
             | Command::Cancel { .. }
             | Command::Image { .. }
             | Command::Emoji => false,
-            Command::Save { .. } => true,
+            Command::Save { .. } | Command::React { .. } => true,
         }
     }
 }
@@ -307,6 +317,9 @@ pub enum Event {
         emoji: Vec<(String, crate::images::emoji::Custom)>,
         truncated: bool,
     },
+    /// How a [`Command::React`] ended ([`Reacted`]). A write's only answer: it is never
+    /// [`Event::Failed`], so nothing that asks again after a failure ever sees it.
+    Reacted(Box<Reacted>),
 }
 
 /// What a backend's live updates tell of a workspace.
@@ -328,6 +341,17 @@ pub enum Live {
     },
     /// The message at `ts` was deleted (a reply under `thread`, when Slack said).
     Deleted { workspace: WorkspaceId, conversation: ConversationId, thread: Option<Ts>, ts: Ts },
+    /// `user` added (`added`) or removed reaction `name` on the message at `ts` (a reply too:
+    /// the frame does not say which thread), applied where the message is loaded
+    /// ([`crate::model::react`]). `workspace` is the socket's, never one the frame names.
+    Reaction {
+        workspace: WorkspaceId,
+        conversation: ConversationId,
+        ts: Ts,
+        name: crate::emoji_name::EmojiName,
+        user: UserId,
+        added: bool,
+    },
     /// The conversation was read elsewhere (another client): its counts now.
     Marked { workspace: WorkspaceId, conversation: ConversationId, unread: u32, mentions: u32 },
     /// The live updates of `workspace` started, or stopped.
@@ -435,9 +459,9 @@ impl Envelope {
 }
 
 /// What a read-only backend answers instead of carrying out `request`: a change is refused before
-/// anything is sent anywhere. `None` for a request that changes nothing.
+/// anything is sent anywhere ([`refused`]). `None` for a request that changes nothing.
 pub fn refuse_change(request: &Request) -> Option<Envelope> {
-    request.command.changes().then(|| Envelope::failed(request.id, FailKind::ReadOnly, ""))
+    request.command.changes().then(|| refused(request, FailKind::ReadOnly, ""))
 }
 
 /// A source of workspace data that answers in turn (the demo, tests): the binary runs it behind
@@ -476,19 +500,16 @@ impl BackendHandle {
         (Self { capabilities, tx: req_tx, rx: ev_rx }, BackendEnd { rx: req_rx, tx: ev_tx })
     }
 
-    /// Hand `request` to the backend without waiting. A change to a read-only backend never
-    /// reaches it, and a backend that is gone or has no room answers here and now: the request
-    /// failed ([`Envelope::failed`]), it is never lost.
+    /// Hand `request` to the backend without waiting. A command the backend does not allow
+    /// ([`Capabilities::allows`]) never reaches it, and a backend that is gone or has no room
+    /// answers here and now: the request was refused ([`refused`]), it is never lost.
     pub fn send(&self, request: Request) -> Result<(), Envelope> {
-        if self.capabilities.read_only
-            && let Some(refused) = refuse_change(&request)
-        {
-            return Err(refused);
+        if !self.capabilities.allows(&request.command) {
+            return Err(refused(&request, FailKind::ReadOnly, ""));
         }
-        let id = request.id;
         self.tx.try_send(request).map_err(|e| match e {
-            mpsc::error::TrySendError::Full(_) => Envelope::failed(id, FailKind::Busy, "backend queue full"),
-            mpsc::error::TrySendError::Closed(_) => Envelope::failed(id, FailKind::Offline, "backend gone"),
+            mpsc::error::TrySendError::Full(r) => refused(&r, FailKind::Busy, "backend queue full"),
+            mpsc::error::TrySendError::Closed(r) => refused(&r, FailKind::Offline, "backend gone"),
         })
     }
 }

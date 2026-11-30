@@ -2,10 +2,11 @@
 //! `goodbye`, a message posted, changed or deleted, a conversation read elsewhere, a person's
 //! profile changed (`user_change`, `user_profile_changed`: the record they carry, nothing asked)
 //! — and that the sidebar's sections changed (`channel_section_*`, `channel_sections_channels_*`:
-//! only the event's type), and that the workspace's own emoji changed (`emoji_changed`, [`emoji`])
-//! — and nothing else (presence, typing, reactions and the rest are left unread for now). A frame that cannot
-//! be read, or that lacks what it needs (a channel, a timestamp, the counts), is left out:
-//! unknown is not zero.
+//! only the event's type), that the workspace's own emoji changed (`emoji_changed`, [`emoji`]),
+//! and that someone added or removed a reaction on a message (`reaction_added`,
+//! `reaction_removed`, [`reaction`]) — and nothing else (presence, typing and the rest are left
+//! unread for now). A frame that cannot be read, or that lacks what it needs (a channel, a
+//! timestamp, the counts), is left out: unknown is not zero.
 //!
 //! Derived from gammons/slk (MIT, Copyright (c) 2026 Grant Ammons): the event names, which
 //! message subtypes are a new message, an edit or a deletion, the `*_marked` fields, and the
@@ -14,9 +15,10 @@
 use crate::messages::{Bots, read};
 use crate::wire;
 use serde_json::Value;
+use slakio_core::emoji_name::EmojiName;
 use slakio_core::images::emoji::{CHANGED_MAX, Change, SHORTCODE_BYTES, compose_hangul, shortcode};
 use slakio_core::images::{ADDRESS_MAX, emoji_address};
-use slakio_core::model::{Message, Ts, UserId};
+use slakio_core::model::{ConversationId, Message, Ts, UserId};
 
 /// One frame of the socket, as the client acts on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,15 @@ pub(crate) enum Frame {
     Sections,
     /// The workspace's own emoji changed.
     Emoji(Change),
+    /// `user` added (`added`) or removed reaction `name` on the message at `ts` in
+    /// `conversation`.
+    Reaction {
+        conversation: String,
+        ts: Ts,
+        name: EmojiName,
+        user: UserId,
+        added: bool,
+    },
     /// Anything else.
     Other,
 }
@@ -73,6 +84,9 @@ pub(crate) fn frame(text: &str, me: Option<&UserId>) -> Frame {
             | "channel_sections_channels_removed",
         ) => Frame::Sections,
         Some("emoji_changed") => emoji(&v),
+        Some(kind @ ("reaction_added" | "reaction_removed")) => {
+            reaction(&v, kind == "reaction_added").unwrap_or(Frame::Other)
+        }
         _ => Frame::Other,
     }
 }
@@ -167,6 +181,23 @@ fn emoji(v: &Value) -> Frame {
         _ => Change::Unread,
     };
     Frame::Emoji(change)
+}
+
+/// A reaction added or removed (`user`, `reaction`, and the `item` it is on): only one on a
+/// message (`item.type` `message`, with its `channel`, a plausible id, and `ts`) whose name is an [`EmojiName`]
+/// (read as its canonical name) by someone whose id is plausible. A file's or a file comment's
+/// is none. Who wrote the message (`item_user`) and when the event happened (`event_ts`) are not
+/// read.
+fn reaction(v: &Value, added: bool) -> Option<Frame> {
+    let item = v.get("item")?;
+    if str_of(item, "type") != Some("message") {
+        return None;
+    }
+    let conversation = str_of(item, "channel").filter(|c| ConversationId::plausible(c))?.to_string();
+    let ts = ts_of(item, "ts")?;
+    let user = str_of(v, "user").filter(|u| UserId::plausible(u))?;
+    let name = EmojiName::parse(str_of(v, "reaction")?)?;
+    Some(Frame::Reaction { conversation, ts, name, user: UserId::new(user), added })
 }
 
 fn marked(v: &Value) -> Option<Frame> {

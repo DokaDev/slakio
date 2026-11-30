@@ -13,9 +13,11 @@ use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_core::backend::{
     BackendHandle, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live, Request,
+    WriteOutcome,
 };
+use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
-use slakio_core::model::{Target, WorkspaceId};
+use slakio_core::model::{Target, Ts, WorkspaceId};
 use slakio_tui::action::{Action, AppAction};
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::app::signin::SignIn;
@@ -48,7 +50,7 @@ fn ids() -> (WorkspaceId, WorkspaceId) {
 /// counts the requests it is handed (`asked`) and, once `gone`, refuses each for the sign-in.
 fn revocable(gone: Arc<AtomicBool>, asked: Arc<AtomicUsize>) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false }, 16);
+    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false, reactions: false }, 16);
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -266,7 +268,7 @@ fn holding(
     hold: fn(&Command) -> bool,
 ) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false }, 16);
+    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: false, reactions: false }, 16);
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -325,7 +327,7 @@ fn again_as(user: String) -> [SignedIn; 1] {
 fn requests_the_replaced_backend_had_not_answered_are_answered_once_as_failed_for_the_network() {
     rt().block_on(async {
         let (ia, ib) = ids();
-        let caps = Capabilities { demo: false, read_only: false };
+        let caps = Capabilities { demo: false, read_only: false, reactions: false };
         let (old, mut old_end) = BackendHandle::pair(caps, 16);
         let (b, _b_end) = BackendHandle::pair(caps, 16);
         let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
@@ -350,6 +352,37 @@ fn requests_the_replaced_backend_had_not_answered_are_answered_once_as_failed_fo
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0].generation, Generation(7));
         assert!(matches!(&got[0].event, Answer::Failed { kind: FailKind::Network, .. }), "{got:?}");
+    });
+}
+
+#[test]
+fn a_reaction_cut_off_by_signing_in_again_is_answered_as_unknown_never_failed() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: false, reactions: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let Target::Conversation { conversation, .. } = target_a("general") else { unreachable!() };
+        let name = EmojiName::parse("eyes").unwrap();
+        let react = Command::React { conversation: conversation.clone(), ts: Ts(1), name: name.clone(), add: true };
+        handle.send(Request { id: Generation(9), workspace: Some(ia.clone()), command: react }).unwrap();
+        // On its way: the old backend has it, and never answers.
+        tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
+        let (fresh, _fresh_end) = BackendHandle::pair(caps, 16);
+        assert!(replace.put(&ia, fresh));
+        let mut got = Vec::new();
+        while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(300), handle.rx.recv()).await {
+            got.push(e);
+        }
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].generation, Generation(9));
+        let Answer::Reacted(r) = &got[0].event else { panic!("a write is answered as one: {got:?}") };
+        assert!(matches!(r.outcome, WriteOutcome::Unknown { .. }), "the bytes may have left: {r:?}");
+        assert_eq!(
+            (r.request, &r.conversation, r.ts, &r.name, r.add),
+            (Generation(9), &conversation, Ts(1), &name, true)
+        );
     });
 }
 
@@ -489,7 +522,7 @@ fn a_change_refused_for_the_sign_in_marks_the_workspace_signed_out() {
 fn a_workspace_refused_at_the_start_while_shown_from_the_cache_says_run_slakio_login() {
     rt().block_on(async {
         let (ia, ib) = ids();
-        let caps = Capabilities { demo: false, read_only: false };
+        let caps = Capabilities { demo: false, read_only: false, reactions: false };
         // A's backend: the cache's boot first, then Slack refuses the sign-in.
         let (a, mut a_end) = BackendHandle::pair(caps, 16);
         let cached = World::demo().snapshot().only(&ia);
@@ -508,5 +541,39 @@ fn a_workspace_refused_at_the_start_while_shown_from_the_cache_says_run_slakio_l
         let status = t.d.status_line();
         assert!(status.contains("A company: signed out, run slakio login"), "{status}");
         assert!(!status.contains(&t.label(Label::StatusSignedOut)), "{status}");
+    });
+}
+
+#[test]
+fn a_write_is_never_forgotten_by_the_asked_cap() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: false, reactions: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, _replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let Target::Conversation { conversation, .. } = target_a("general") else { unreachable!() };
+        let name = EmojiName::parse("eyes").unwrap();
+        let react = Command::React { conversation: conversation.clone(), ts: Ts(1), name: name.clone(), add: true };
+        handle.send(Request { id: Generation(1), workspace: Some(ia.clone()), command: react }).unwrap();
+        let wait = Duration::from_secs(2);
+        tokio::time::timeout(wait, old_end.rx.recv()).await.unwrap().unwrap();
+        // More reads than are remembered, none answered (a backend may drop them).
+        for id in 2..1200 {
+            handle.send(Request { id: Generation(id), workspace: Some(ia.clone()), command: Command::Boot }).unwrap();
+            tokio::time::timeout(wait, old_end.rx.recv()).await.unwrap().unwrap();
+        }
+        let applied = slakio_core::backend::Reacted {
+            request: Generation(1),
+            conversation,
+            ts: Ts(1),
+            name,
+            add: true,
+            outcome: WriteOutcome::Applied,
+        };
+        let answer = Envelope { generation: Generation(1), event: Answer::Reacted(Box::new(applied)) };
+        old_end.tx.send(answer.clone()).await.unwrap();
+        let got = tokio::time::timeout(wait, handle.rx.recv()).await.expect("the write's answer handed up").unwrap();
+        assert_eq!(got, answer);
     });
 }

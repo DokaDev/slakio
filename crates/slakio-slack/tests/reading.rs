@@ -675,3 +675,21 @@ fn a_reaction_keeps_who_reacted_fifty_at_most_and_mine_from_all() {
         assert_eq!((rs[2].count, ids(2)), (9, vec!["UKEEP".to_string(), "UDUP2".into()]));
     });
 }
+
+#[test]
+fn a_message_keeps_sixty_four_reactions_at_most() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.boot().await;
+        let target = r.target("deploys");
+        let reactions: Vec<_> =
+            (0..100).map(|i| json!({"name": format!("r{i}"), "count": 1, "users": ["UONE"]})).collect();
+        let message = json!({"type": "message", "ts": "1700000900.000000", "user": "UDEMOA001", "text": "hi",
+            "reactions": reactions});
+        r.fake.fail_next("conversations.history", Fault::Answer(json!({"ok": true, "messages": [message]})));
+        let p = r.page(&target, Some(Ts(1_700_001_000_000_000))).await;
+        let names: Vec<String> = p.messages[0].reactions.iter().map(|x| x.name.unsanitized().to_string()).collect();
+        let want: Vec<String> = (0..64).map(|i| format!("r{i}")).collect();
+        assert_eq!(names, want, "the first sixty-four, in order");
+    });
+}

@@ -973,3 +973,84 @@ fn signed_out_the_live_updates_end_every_task() {
         drop(fake);
     });
 }
+
+/// A reaction pushed by someone in a conversation, as the docs shape it, read as the live update
+/// and nothing asked of Slack (synthetic ids).
+async fn pushed_reaction(r: &mut Run, frame: &serde_json::Value) -> Live {
+    let asked = r.fake.log().len();
+    r.fake.push(frame);
+    let live = r.live().await;
+    assert_eq!(r.fake.log().len(), asked, "nothing asked of Slack");
+    live
+}
+
+#[test]
+fn a_reaction_added_frame_becomes_a_live_reaction() {
+    use slakio_fake::frames::reaction_added;
+    rt().block_on(async {
+        let mut r = Run::new(QUICK).await;
+        r.boot().await;
+        r.connected().await;
+        let (c, who) = (r.channel("general"), r.other());
+        let live = pushed_reaction(&mut r, &reaction_added(&who, "eyes", &c, "1900000000.000100")).await;
+        assert_eq!(
+            live,
+            Live::Reaction {
+                workspace: r.ws().id.clone(),
+                conversation: slakio_core::model::ConversationId::new(c),
+                ts: Ts(1_900_000_000_000_100),
+                name: slakio_core::emoji_name::EmojiName::parse("eyes").unwrap(),
+                user: slakio_core::model::UserId::new(who),
+                added: true,
+            }
+        );
+    });
+}
+
+#[test]
+fn a_reaction_removed_frame_becomes_a_live_reaction() {
+    use slakio_fake::frames::reaction_removed;
+    rt().block_on(async {
+        let mut r = Run::new(QUICK).await;
+        r.boot().await;
+        r.connected().await;
+        let (c, who) = (r.channel("general"), r.other());
+        let frame = reaction_removed(&who, "tada::skin-tone-2", &c, "1900000000.000100");
+        let Live::Reaction { workspace, conversation, ts, name, user, added } = pushed_reaction(&mut r, &frame).await
+        else {
+            panic!("a reaction")
+        };
+        assert_eq!((workspace, conversation.as_str(), ts), (r.ws().id.clone(), c.as_str(), Ts(1_900_000_000_000_100)));
+        assert_eq!(
+            (name.as_str(), name.skin_tone(), user.as_str(), added),
+            ("tada::skin-tone-2", Some(2), who.as_str(), false)
+        );
+        // One on a file is not read: nothing is pushed for it.
+        let mut file = reaction_removed(&who, "eyes", &c, "1900000000.000100");
+        file["item"] = json!({"type": "file", "file": "F0000000001"});
+        r.fake.push(&file);
+        r.quiet(Duration::from_millis(300)).await;
+    });
+}
+
+#[test]
+fn a_live_reaction_takes_its_workspace_from_the_socket_not_the_frame() {
+    use slakio_fake::frames::reaction_added;
+    rt().block_on(async {
+        let governor = Governor::new(Limits::default(), Box::new(FakeClock::default()), true);
+        let mut r = Run::team(1, QUICK, governor).await;
+        r.boot().await;
+        r.connected().await;
+        let own = r.ws().id.clone();
+        let other = r.world.snapshot().workspaces[0].id.to_string();
+        assert_ne!(own.as_str(), other);
+        let (c, who) = (r.channel("general"), r.other());
+        let mut frame = reaction_added(&who, "eyes", &c, "1900000000.000100");
+        for key in ["team", "user_team", "item_user_team", "source_team"] {
+            frame[key] = json!(other);
+        }
+        frame["item"]["team"] = json!(other);
+        let Live::Reaction { workspace, .. } = pushed_reaction(&mut r, &frame).await else { panic!("a reaction") };
+        assert_eq!(workspace, own, "the socket's workspace, never the one the frame names");
+    });
+}

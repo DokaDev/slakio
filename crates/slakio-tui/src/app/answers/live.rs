@@ -61,6 +61,12 @@ impl App {
                 let at = Place { workspace: &workspace, conversation: &conversation, thread, broadcast: false };
                 self.work.on_live_deleted(at, ts)
             }
+            // Wherever the message is loaded; the user's own by whether they reacted already.
+            Live::Reaction { workspace, conversation, ts, name, user, added } => {
+                let me = self.model.me(&workspace) == Some(&user);
+                let at = Place { workspace: &workspace, conversation: &conversation, thread: None, broadcast: false };
+                self.work.on_live_reaction(at, ts, &name, (&user, me), added)
+            }
             Live::Marked { workspace, conversation, unread, mentions } => {
                 self.model.mark(&workspace, &conversation, unread, mentions)
             }

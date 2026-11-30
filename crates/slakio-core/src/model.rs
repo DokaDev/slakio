@@ -71,6 +71,13 @@ string_id!(
     /// A channel, DM or group DM.
     ConversationId
 );
+impl ConversationId {
+    /// Whether `s` can be a channel's, DM's or group DM's id as Slack gives it: 1 to 32 ASCII
+    /// letters and digits (never a thread's `conversation:ts`).
+    pub fn plausible(s: &str) -> bool {
+        (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+    }
+}
 string_id!(
     /// A sidebar section of one workspace.
     SectionId
@@ -335,6 +342,13 @@ pub struct Reaction {
 
 /// The most people a [`Reaction`] names.
 pub const REACTION_USERS_MAX: usize = 50;
+
+/// The most reactions (names) a message keeps: the first ones read, and a live one of a new name
+/// only while there is room ([`react`]).
+pub const REACTIONS_MAX: usize = 64;
+
+mod reacted;
+pub use reacted::{Tally, react};
 
 /// The replies of a thread, as its parent message shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

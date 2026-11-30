@@ -7,6 +7,9 @@
 //! an edited message is replaced. A conversation's time of last use (`seen`) is what ages it out
 //! ([`crate::prune`]).
 //!
+//! A reaction added or removed live changes the kept rows of its message in place
+//! ([`Store::put_reaction`]), as it changes the screen's copy.
+//!
 //! A thread is kept the same way, as a place of its own named `<conversation>:<thread>` (its
 //! own message's time, as Slack spells it; a Slack id has no `:`, so no conversation is named
 //! so): its pages, its time of last use and the caps are its own.
@@ -16,7 +19,8 @@ use crate::db::Store;
 use crate::snapshot::{put_user, user};
 use rusqlite::{Row, params};
 use slakio_core::backend::Page;
-use slakio_core::model::{File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::{File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId, react};
 use slakio_core::sanitize::Remote;
 
 fn reactions(rs: &[Reaction]) -> String {
@@ -192,6 +196,13 @@ pub(crate) fn place(target: &Target) -> (&str, String) {
     }
 }
 
+/// The rows of the message at `?3` of conversation `?2` in workspace `?1`: in the conversation,
+/// and in any thread of it (`<conversation>:<thread>`, which sorts before `<conversation>;`), so
+/// the key narrows the search to those places.
+const REACTED_ROWS: &str = "SELECT conversation, reactions, reaction_users FROM messages
+     WHERE workspace = ?1 AND conversation >= ?2 AND conversation < ?2 || ';' AND ts = ?3
+         AND (conversation = ?2 OR substr(conversation, 1, length(?2) + 1) = ?2 || ':')";
+
 impl Store {
     /// Keep `page`, the answer to a request for the messages of its target older than `before`
     /// (the newest: `None`), seen at `now` (seconds since the Unix epoch). The writer only.
@@ -240,6 +251,41 @@ impl Store {
              ON CONFLICT (workspace, conversation) DO UPDATE SET at = MAX(at, ?3)",
             params![ws, conv, int(now)?],
         )?;
+        tx.commit()
+    }
+
+    /// `user` (the user themself when `me`) added (`added`) or removed reaction `name` on the
+    /// message at `ts` of `conversation` in workspace `ws`: each row kept of it (in the
+    /// conversation, and in any thread of it) changes as the screen's copy does
+    /// ([`slakio_core::model::react`]); a message not kept is left. The writer only.
+    pub fn put_reaction(
+        &mut self,
+        (ws, conversation): (&str, &str),
+        ts: Ts,
+        name: &EmojiName,
+        (user, me): (&UserId, bool),
+        added: bool,
+    ) -> rusqlite::Result<()> {
+        if self.read_only() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        let rows: Vec<(String, String, String)> = tx
+            .prepare(REACTED_ROWS)?
+            .query_map(params![ws, conversation, int(ts.0)?], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        for (place, kept, users) in rows {
+            let mut rs = unreactions(&kept)?;
+            with_users(&mut rs, &users);
+            let new = |count, mine, users| Reaction { name: Remote::new(name.as_str()), count, mine, users };
+            if react(&mut rs, name, (user, me), added, new) {
+                tx.execute(
+                    "UPDATE messages SET reactions = ?4, reaction_users = ?5
+                     WHERE workspace = ?1 AND conversation = ?2 AND ts = ?3",
+                    params![ws, place, int(ts.0)?, reactions(&rs), reaction_users(&rs)],
+                )?;
+            }
+        }
         tx.commit()
     }
 

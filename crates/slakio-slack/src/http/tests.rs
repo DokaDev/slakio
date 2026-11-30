@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn prepared(url: &str) -> Prepared {
-    Prepared { url: url.to_string(), headers: vec![("Content-Type", "text/plain".to_string())], body: "x".to_string() }
+    Prepared::forged(url)
 }
 
 fn rt() -> tokio::runtime::Runtime {
@@ -131,5 +131,67 @@ fn the_live_updates_reach_the_realtime_host_only() {
         let local = Endpoints::local("127.0.0.1:9".parse().unwrap()).unwrap();
         let other = socket(&local, &opening("ws://127.0.0.2:9/?token=x")).await;
         assert!(matches!(other, Err(e) if e == ONLY_LOCAL));
+    });
+}
+
+#[test]
+fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting() {
+    rt().block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let local = Endpoints::local(addr).unwrap();
+        for path in [
+            "/api/chat.postMessage",
+            "/api/reactions.add/../x",
+            "/api/reactions%2Eadd",
+            "/api/Reactions.add",
+            "/api//reactions.add",
+            "/api/reactions.add/",
+            "/api/reactions.add#x",
+            "/api/channels/info",
+            "/api/",
+            "/cache/T1/reactions.add",
+            "/cache/T1/../channels/info",
+            "/cache//channels/info",
+            "/x/api/client.counts",
+        ] {
+            // Bounded: a path let through would connect and wait for an answer that never comes.
+            let e = tokio::time::timeout(
+                Duration::from_secs(2),
+                exchange(&local, &prepared(&format!("http://{addr}{path}?_x_num_retries=0"))),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{path}: let through, it connected"));
+            assert!(matches!(e, Err(SlackError::NotAllowed { .. })), "{path}: {e:?}");
+        }
+        // Nothing was connected.
+        let accepted = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(accepted.is_err(), "no connection was opened");
+        // On Slack's hosts, by the same check (no test ever opens a socket to one): a write on
+        // the edge cache's host, or anything there but an edge read, is refused.
+        for (path, api, edge) in [
+            ("/api/chat.postMessage?a=b", true, false),
+            ("/api/reactions.add", false, true),
+            ("/cache/T1/reactions.remove", false, true),
+            ("/cache/T1/channels/info", true, false),
+            (concat!("/api/", "users", "/info"), true, false),
+            ("/api/reactions.add/../x", true, false),
+        ] {
+            assert!(matches!(allowed(path, api, edge), Err(SlackError::NotAllowed { .. })), "{path}");
+        }
+        for (path, api, edge) in [
+            ("/api/reactions.add?_x_id=1", true, false),
+            ("/api/reactions.remove", true, false),
+            ("/api/client.counts", true, false),
+            (concat!("/cache/T1/", "users", "/info?fp=6e"), false, true),
+        ] {
+            assert_eq!(allowed(path, api, edge), Ok(()), "{path}");
+        }
+        // An allowed path does connect.
+        let accept = tokio::spawn(async move { listener.accept().await.is_ok() });
+        let write = prepared(&format!("http://{addr}/api/reactions.add?_x_num_retries=0"));
+        let _ = tokio::time::timeout(Duration::from_secs(2), exchange(&local, &write)).await;
+        let accepted = tokio::time::timeout(Duration::from_secs(2), accept).await;
+        assert!(accepted.expect("connected in time").unwrap(), "the allowlist goes through");
     });
 }

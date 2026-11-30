@@ -82,6 +82,7 @@ impl Governor {
             lanes: std::sync::Mutex::default(),
             cdn_limits: cdn,
             cdn_slots: Arc::new(Semaphore::new(cdn.in_flight.max(1))),
+            writes_locked: std::sync::atomic::AtomicBool::new(false),
         })
     }
 

@@ -2458,6 +2458,7 @@ dependencies = [
 name = "slakio-core"
 version = "0.0.33"
 dependencies = [
+ "emojis",
  "libc",
  "proptest",
  "ring",

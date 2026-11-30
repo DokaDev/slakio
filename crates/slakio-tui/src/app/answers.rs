@@ -220,8 +220,8 @@ impl App {
             Event::Live(live) => self.on_live(*live, now),
             Event::Progress { file, got, total } => self.on_progress(id, &file, got, total),
             Event::Downloaded { path, unmarked, .. } => self.on_downloaded(id, path, unmarked, now),
-            // A download stopped answers for itself.
-            Event::Cancelled { .. } => false,
+            // A download stopped answers for itself; nothing asks to write a reaction yet.
+            Event::Cancelled { .. } | Event::Reacted(_) => false,
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             Event::Image { bytes } => {

@@ -292,3 +292,17 @@ fn a_notice_of_an_unknown_kind_is_a_written_message_not_damage() {
     assert_eq!(unsystem("9:x"), None, "not packed");
     assert_eq!(unsystem(&system(Some(&System::Pinned))), Some(System::Pinned));
 }
+
+#[test]
+fn a_live_reaction_looks_only_through_its_conversation_s_places() {
+    let store = writer("msg-reacted-plan");
+    let plan: Vec<String> = store
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {REACTED_ROWS}"))
+        .unwrap()
+        .query_map(params!["T1", "C1", 1], |r| r.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(plan.iter().any(|p| p.contains("conversation>?") && p.contains("conversation<?")), "{plan:?}");
+}

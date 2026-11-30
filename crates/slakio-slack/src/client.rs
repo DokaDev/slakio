@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod write;
+pub use write::WriteOutcome;
+
 #[derive(Debug)]
 pub struct Client {
     credentials: Credentials,

@@ -1,6 +1,7 @@
 //! The Slack backend behind a [`BackendHandle`]: a task that owns the [`BackendEnd`], reads the
 //! UI's requests and answers each one exactly once (its event, or `Failed`), never with
-//! silence. A change is refused before anything is sent (the backend is read-only). A newer
+//! silence. A command its capabilities do not allow is refused before anything is sent: a save
+//! always (the backend is read-only), a reaction unless it may react ([`react`]). A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
 //! `Failed(Busy)`. Pages of other targets never cancel each other: the panes of a layout opened
@@ -35,7 +36,7 @@ use crate::request::Call;
 use crate::threads::Threads;
 use crate::wire;
 use slakio_core::backend::{
-    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, Generation, Page, Request, refuse_change,
+    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Page, Request, refused,
 };
 use slakio_core::model::{ConversationId, Message, Target, Ts, UserId};
 use std::collections::HashMap;
@@ -68,14 +69,21 @@ pub const PICTURES_MAX: usize = 16;
 /// whatever the UI asks: one more is answered `Failed(Busy)`.
 pub const PREVIEWS_MAX: usize = 4;
 
-/// What the backend can do: read, never change.
-pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true };
+/// What the backend can do: read, never change, and never react.
+pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+
+mod react;
 
 /// Run the backend of `client` on a task of its own (inside a Tokio runtime), without live
 /// updates: it answers requests only.
 pub fn serve(client: Client) -> BackendHandle {
-    let (handle, end) = BackendHandle::pair(CAPABILITIES, BOUND);
-    tokio::spawn(run(Arc::new(client), end, Arc::default()));
+    serve_as(client, CAPABILITIES)
+}
+
+/// [`serve`], doing what `caps` allows.
+fn serve_as(client: Client, caps: Capabilities) -> BackendHandle {
+    let (handle, end) = BackendHandle::pair(caps, BOUND);
+    tokio::spawn(run(Arc::new(client), end, Arc::default(), caps));
     handle
 }
 
@@ -87,7 +95,7 @@ pub fn serve_live(client: Client, realtime: crate::live::Realtime) -> BackendHan
     let live = tokio::spawn(crate::live::run(Arc::clone(&client), Arc::clone(&session), end.tx.clone(), realtime));
     // Once the UI drops the handle (or puts another sign-in's in its place), the socket goes too.
     tokio::spawn(async move {
-        run(client, end, session).await;
+        run(client, end, session, CAPABILITIES).await;
         live.abort();
     });
     handle
@@ -166,7 +174,7 @@ fn opened(session: &Session, command: &Command) {
     }
 }
 
-async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>) {
+async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, caps: Capabilities) {
     let mut tasks = JoinSet::new();
     let mut in_flight: HashMap<Target, InFlight> = HashMap::new();
     // The search on its way: a newer one (another query, another page) supersedes it.
@@ -177,8 +185,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>) {
     let (mut downloading, mut pictures): (Vec<Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
     while let Some(request) = end.rx.recv().await {
         while tasks.try_join_next().is_some() {}
-        if let Some(refused) = refuse_change(&request) {
-            if end.tx.send(refused).await.is_err() {
+        if !caps.allows(&request.command) {
+            if end.tx.send(refused(&request, FailKind::ReadOnly, "")).await.is_err() {
                 return;
             }
             continue;
@@ -238,10 +246,12 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>) {
                     return;
                 }
             }
-            // A change never gets here (refused above); answered all the same.
+            Command::React { conversation, ts, name, add } => {
+                react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add));
+            }
+            // Nothing here saves: refused before anything is sent, whatever the capabilities say.
             Command::Save { .. } => {
-                let refused = Envelope::failed(id, slakio_core::backend::FailKind::ReadOnly, "");
-                if end.tx.send(refused).await.is_err() {
+                if end.tx.send(Envelope::failed(id, FailKind::ReadOnly, "")).await.is_err() {
                     return;
                 }
             }

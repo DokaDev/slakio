@@ -48,7 +48,7 @@ pub fn decode<T: DeserializeOwned>(raw: &Raw) -> Result<T, SlackError> {
 }
 
 /// Slack's error `code`, as the transport tells it apart.
-fn api_error(code: String) -> SlackError {
+pub(crate) fn api_error(code: String) -> SlackError {
     // A code is Slack's word, but it reaches the error log: kept only when it is one (short,
     // `snake_case`), never what else a server put there.
     let plain = code.len() <= 64 && code.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');

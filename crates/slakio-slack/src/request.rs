@@ -8,8 +8,10 @@
 //! ([`Method::reason`], [`Method::sends_mode`]).
 
 use crate::error::SlackError;
-use crate::method::Method;
+use crate::method::{Method, WriteMethod};
 use serde_json::{Map, Value};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::{ConversationId, Ts};
 use slakio_core::secret::Credentials;
 use std::net::SocketAddr;
 
@@ -244,15 +246,83 @@ impl Call {
     }
 }
 
-/// A request ready to send: everything the wire carries, in order. Crate-private: a request
-/// leaves only through [`crate::Client`], past the allowlist and the governor. Its `Debug`
-/// print leaves out the body (the token) and the cookie.
+/// What a request is: a read of an allowed [`Method`], or one of the few writes
+/// ([`WriteMethod`]). A [`Prepared`] is built from one of these, and from nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wire {
+    Read(Method),
+    Write(WriteMethod),
+}
+
+impl Wire {
+    fn name(self) -> &'static str {
+        match self {
+            Wire::Read(m) => m.name(),
+            Wire::Write(w) => w.name(),
+        }
+    }
+
+    fn edge(self) -> bool {
+        matches!(self, Wire::Read(m) if m.edge())
+    }
+
+    /// A write sends no `_x_reason`: a read's would misdescribe it.
+    fn reason(self) -> Option<&'static str> {
+        match self {
+            Wire::Read(m) => m.reason(),
+            Wire::Write(_) => None,
+        }
+    }
+
+    fn sends_mode(self) -> bool {
+        matches!(self, Wire::Read(m) if m.sends_mode())
+    }
+}
+
+/// A write: what it changes, by typed ids only (the conversation, the message's timestamp, a
+/// checked emoji name). Built by [`WriteCall::react`] and [`WriteCall::unreact`] alone, sent by
+/// the client's write alone. Its `Debug` print names the method and nothing else.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct WriteCall {
+    method: WriteMethod,
+    channel: ConversationId,
+    timestamp: Ts,
+    name: EmojiName,
+}
+
+impl WriteCall {
+    /// Add the user's reaction `name` to the message at `ts` in `channel` (a reply by its own
+    /// `ts`, in the same channel).
+    pub(crate) fn react(channel: &ConversationId, ts: Ts, name: &EmojiName) -> Self {
+        Self { method: WriteMethod::ReactionsAdd, channel: channel.clone(), timestamp: ts, name: name.clone() }
+    }
+
+    /// Remove the user's reaction `name` from the message at `ts` in `channel`.
+    pub(crate) fn unreact(channel: &ConversationId, ts: Ts, name: &EmojiName) -> Self {
+        Self { method: WriteMethod::ReactionsRemove, channel: channel.clone(), timestamp: ts, name: name.clone() }
+    }
+
+    pub(crate) fn method(&self) -> WriteMethod {
+        self.method
+    }
+}
+
+impl std::fmt::Debug for WriteCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WriteCall").field("method", &self.method.name()).finish_non_exhaustive()
+    }
+}
+
+/// A request ready to send: everything the wire carries, in order. Crate-private, with private
+/// fields and one constructor ([`Prepared::new`], from a [`Wire`]): a request leaves only
+/// through [`crate::Client`], past the allowlist and the governor. Its `Debug` print leaves out
+/// the body (the token) and the cookie.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Prepared {
-    pub(crate) url: String,
+    url: String,
     /// In the order sent.
-    pub(crate) headers: Vec<(&'static str, String)>,
-    pub(crate) body: String,
+    headers: Vec<(&'static str, String)>,
+    body: String,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -295,6 +365,16 @@ pub(crate) fn browser_headers(os: Os) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// Who a request is built for, and when: the credentials, the session's envelope, the server,
+/// the time (milliseconds since the Unix epoch) and the system the headers claim.
+pub(crate) struct At<'a> {
+    pub(crate) credentials: &'a Credentials,
+    pub(crate) session: &'a Session,
+    pub(crate) endpoints: &'a Endpoints,
+    pub(crate) now_ms: u64,
+    pub(crate) os: Os,
+}
+
 /// Build `call` for `credentials`, at `now_ms` (milliseconds since the Unix epoch).
 pub(crate) fn prepare(
     call: &Call,
@@ -305,145 +385,120 @@ pub(crate) fn prepare(
     ids: &mut dyn Ids,
     os: Os,
 ) -> Result<Prepared, SlackError> {
-    let method = call.method;
-    let mut query: Vec<(&str, String)> = Vec::new();
-    let signed_in = session.team.is_some();
-    let url = if method.edge() {
-        let Some(team) = &session.team else {
-            return Err(SlackError::Offline { why: "the edge cache needs a signed-in workspace" });
+    let at = At { credentials, session, endpoints, now_ms, os };
+    let form: Vec<(&str, &str)> = call.form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    Prepared::new(Wire::Read(call.method), &form, &call.json, &at, ids)
+}
+
+/// Build write `call`: on the workspace's own API host only, and only once signed in to a team.
+pub(crate) fn prepare_write(call: &WriteCall, at: &At<'_>, ids: &mut dyn Ids) -> Result<Prepared, SlackError> {
+    let timestamp = call.timestamp.to_string();
+    let form = [("channel", call.channel.as_str()), ("timestamp", timestamp.as_str()), ("name", call.name.as_str())];
+    Prepared::new(Wire::Write(call.method), &form, &Map::new(), at, ids)
+}
+
+impl Prepared {
+    /// The one way a request is built: from what it is (`wire`) and its own parameters (`form`
+    /// in the order sent, or `json` for the edge cache).
+    fn new(
+        wire: Wire,
+        form: &[(&str, &str)],
+        json: &Map<String, Value>,
+        at: &At<'_>,
+        ids: &mut dyn Ids,
+    ) -> Result<Self, SlackError> {
+        let (credentials, session, endpoints) = (at.credentials, at.session, at.endpoints);
+        if matches!(wire, Wire::Write(_)) && session.team.is_none() {
+            return Err(SlackError::Offline { why: "a write needs a signed-in workspace" });
+        }
+        let mut query: Vec<(&str, String)> = Vec::new();
+        let signed_in = session.team.is_some();
+        let url = if wire.edge() {
+            let Some(team) = &session.team else {
+                return Err(SlackError::Offline { why: "the edge cache needs a signed-in workspace" });
+            };
+            query.push(("_x_app_name", "client".to_string()));
+            format!("{}/cache/{}/{}", endpoints.edge, encode(team), wire.name())
+        } else {
+            let prefix = if signed_in { session.client_id.as_str() } else { "noversion" };
+            query.push(("_x_id", format!("{prefix}-{}.{:03}", at.now_ms / 1000, at.now_ms % 1000)));
+            if let Some(team) = &session.team {
+                query.push(("_x_csid", session.session_id.clone()));
+                query.push(("slack_route", team.clone()));
+            }
+            query.push(("_x_version_ts", session.version_ts.clone()));
+            query.push(("_x_foreground", "true".to_string()));
+            query.push(("_x_frontend_build_type", "current".to_string()));
+            query.push(("_x_desktop_ia", "4".to_string()));
+            query.push(("_x_gantry", "true".to_string()));
+            format!("{}{}", endpoints.api, wire.name())
         };
-        query.push(("_x_app_name", "client".to_string()));
-        format!("{}/cache/{}/{}", endpoints.edge, encode(team), method.name())
-    } else {
-        let prefix = if signed_in { session.client_id.as_str() } else { "noversion" };
-        query.push(("_x_id", format!("{prefix}-{}.{:03}", now_ms / 1000, now_ms % 1000)));
-        if let Some(team) = &session.team {
-            query.push(("_x_csid", session.session_id.clone()));
-            query.push(("slack_route", team.clone()));
+        if signed_in {
+            query.push(("_x_b3_traceid", ids.hex(16)));
+            query.push(("_x_b3_spanid", ids.hex(8)));
+            query.push(("_x_b3_sampled", "1".to_string()));
         }
-        query.push(("_x_version_ts", session.version_ts.clone()));
-        query.push(("_x_foreground", "true".to_string()));
-        query.push(("_x_frontend_build_type", "current".to_string()));
-        query.push(("_x_desktop_ia", "4".to_string()));
-        query.push(("_x_gantry", "true".to_string()));
-        format!("{}{}", endpoints.api, method.name())
-    };
-    if signed_in {
-        query.push(("_x_b3_traceid", ids.hex(16)));
-        query.push(("_x_b3_spanid", ids.hex(8)));
-        query.push(("_x_b3_sampled", "1".to_string()));
+        query.push(("fp", "6e".to_string()));
+        query.push(("_x_num_retries", "0".to_string()));
+        let url = format!("{url}?{}", pairs(query.iter().map(|(k, v)| (*k, v.as_str()))));
+
+        let (content_type, body) = if wire.edge() {
+            // The edge cache takes JSON as text, keys sorted, without any `_x_*` field.
+            let mut body = json.clone();
+            body.insert("token".to_string(), Value::String(credentials.token().to_string()));
+            let sorted: std::collections::BTreeMap<_, _> = body.into_iter().collect();
+            ("text/plain;charset=UTF-8", serde_json::to_string(&sorted).unwrap_or_default())
+        } else {
+            // The token first, then the call's own parameters, then the client's trailing fields.
+            let mut fields: Vec<(&str, &str)> = vec![("token", credentials.token())];
+            fields.extend(form.iter().copied());
+            if let Some(reason) = wire.reason() {
+                fields.push(("_x_reason", reason));
+            }
+            if wire.sends_mode() {
+                fields.push(("_x_mode", "online"));
+            }
+            fields.push(("_x_sonic", "true"));
+            fields.push(("_x_app_name", "client"));
+            ("application/x-www-form-urlencoded", pairs(fields.into_iter()))
+        };
+        let mut headers = browser_headers(at.os);
+        headers.push(("Content-Type", content_type.to_string()));
+        let cookie = match credentials.cookie_ds() {
+            Some(ds) => format!("d={}; d-s={ds}", credentials.cookie()),
+            None => format!("d={}", credentials.cookie()),
+        };
+        headers.push(("Cookie", cookie));
+        Ok(Self { url, headers, body })
     }
-    query.push(("fp", "6e".to_string()));
-    query.push(("_x_num_retries", "0".to_string()));
-    let url = format!("{url}?{}", pairs(query.iter().map(|(k, v)| (*k, v.as_str()))));
 
-    let (content_type, body) = if method.edge() {
-        // The edge cache takes JSON as text, keys sorted, without any `_x_*` field.
-        let mut body = call.json.clone();
-        body.insert("token".to_string(), Value::String(credentials.token().to_string()));
-        let sorted: std::collections::BTreeMap<_, _> = body.into_iter().collect();
-        ("text/plain;charset=UTF-8", serde_json::to_string(&sorted).unwrap_or_default())
-    } else {
-        // The token first, then the call's own parameters, then the client's trailing fields.
-        let mut fields: Vec<(&str, &str)> = vec![("token", credentials.token())];
-        fields.extend(call.form.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-        if let Some(reason) = method.reason() {
-            fields.push(("_x_reason", reason));
-        }
-        if method.sends_mode() {
-            fields.push(("_x_mode", "online"));
-        }
-        fields.push(("_x_sonic", "true"));
-        fields.push(("_x_app_name", "client"));
-        ("application/x-www-form-urlencoded", pairs(fields.into_iter()))
-    };
-    let mut headers = browser_headers(os);
-    headers.push(("Content-Type", content_type.to_string()));
-    let cookie = match credentials.cookie_ds() {
-        Some(ds) => format!("d={}; d-s={ds}", credentials.cookie()),
-        None => format!("d={}", credentials.cookie()),
-    };
-    headers.push(("Cookie", cookie));
-    Ok(Prepared { url, headers, body })
-}
-
-/// The opening request of the live updates' socket: its address (the token in it, as the web
-/// client sends it) and headers in order (the browser's smaller set for a socket: no `Accept`,
-/// no `Sec-Fetch-*`, no client hints, no `Priority`), the `Host` left to the wire. Its `Debug`
-/// print leaves out the address's query and the cookie.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Opening {
-    pub(crate) url: String,
-    pub(crate) headers: Vec<(&'static str, String)>,
-    /// `Sec-WebSocket-Key`, whose digest the server must answer with.
-    pub(crate) key: String,
-}
-
-impl std::fmt::Debug for Opening {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let url = self.url.split('?').next().unwrap_or_default();
-        let headers: Vec<&str> = self.headers.iter().map(|(n, _)| *n).collect();
-        f.debug_struct("Opening").field("url", &url).field("headers", &headers).finish_non_exhaustive()
+    /// The address, with its query.
+    pub(crate) fn url(&self) -> &str {
+        &self.url
     }
-}
 
-/// The opening request of the live updates of a signed-in `session` (it needs the team).
-///
-/// Derived from gammons/slk (MIT, Copyright (c) 2026 Grant Ammons): the address's parameters
-/// and `start_args`, key for key as the official client sends them, and the socket's header set.
-pub(crate) fn opening(
-    credentials: &Credentials,
-    session: &Session,
-    endpoints: &Endpoints,
-    ids: &mut dyn Ids,
-    os: Os,
-) -> Result<Opening, SlackError> {
-    let Some(team) = &session.team else {
-        return Err(SlackError::Offline { why: "live updates need a signed-in workspace" });
-    };
-    let start_args = format!(
-        "?agent=client&org_wide_aware=true&agent_version={}&eac_cache_ts=true&cache_ts=0&name_tagging=true&only_self_subteams=true&connect_only=true&ms_latest=true",
-        session.version_ts
-    );
-    let gateway = format!("{team}-1");
-    let query = [
-        ("token", credentials.token()),
-        ("sync_desync", "1"),
-        ("slack_client", "desktop"),
-        ("start_args", start_args.as_str()),
-        ("no_query_on_subscribe", "1"),
-        ("flannel", "3"),
-        ("lazy_channels", "1"),
-        ("gateway_server", gateway.as_str()),
-        ("batch_presence_aware", "1"),
-    ];
-    let url = format!("{}?{}", endpoints.socket, pairs(query.into_iter()));
-    let key = crate::live::socket::base64(&hex_bytes(&ids.hex(16)));
-    let cookie = match credentials.cookie_ds() {
-        Some(ds) => format!("d={}; d-s={ds}", credentials.cookie()),
-        None => format!("d={}", credentials.cookie()),
-    };
-    let headers = vec![
-        ("Connection", "Upgrade".to_string()),
-        ("Pragma", "no-cache".to_string()),
-        ("Cache-Control", "no-cache".to_string()),
-        ("User-Agent", os.user_agent()),
-        ("Upgrade", "websocket".to_string()),
-        ("Origin", "https://app.slack.com".to_string()),
-        ("Sec-WebSocket-Version", "13".to_string()),
-        ("Accept-Language", "en-US,en;q=0.9".to_string()),
-        ("Cookie", cookie),
-        ("Sec-WebSocket-Key", key.clone()),
-    ];
-    Ok(Opening { url, headers, key })
-}
+    /// The headers, in the order sent.
+    pub(crate) fn headers(&self) -> &[(&'static str, String)] {
+        &self.headers
+    }
 
-/// The bytes of lowercase hex `s` (pairs of digits; anything else is left out).
-fn hex_bytes(s: &str) -> Vec<u8> {
-    s.as_bytes()
-        .chunks(2)
-        .filter_map(|p| std::str::from_utf8(p).ok().and_then(|h| u8::from_str_radix(h, 16).ok()))
-        .collect()
+    pub(crate) fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// A request built as any other, then sent to `url` instead: what the wire's own check must
+    /// refuse (tests only).
+    #[cfg(test)]
+    pub(crate) fn forged(url: &str) -> Self {
+        let (credentials, endpoints) = (Credentials::new("t", "c"), Endpoints::local(([127, 0, 0, 1], 9).into()));
+        let session = Session::new(&mut RandomIds::default());
+        let endpoints = endpoints.expect("a loopback address");
+        let at = At { credentials: &credentials, session: &session, endpoints: &endpoints, now_ms: 0, os: Os::Mac };
+        let mut forged = Self::new(Wire::Read(Method::ClientCounts), &[], &Map::new(), &at, &mut RandomIds::default())
+            .expect("a read before sign-in is built");
+        forged.url = url.to_string();
+        forged
+    }
 }
 
 /// `k=v&k=v`, form-encoded.
@@ -464,6 +519,9 @@ pub(crate) fn encode(s: &str) -> String {
     }
     out
 }
+
+mod opening;
+pub(crate) use opening::{Opening, opening};
 
 #[cfg(test)]
 mod tests;

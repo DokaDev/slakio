@@ -12,8 +12,9 @@
 use crate::db::{Store, fault, is_corrupt};
 use crate::prune::{Caps, Pruned};
 use slakio_core::backend::{Page, Snapshot};
+use slakio_core::emoji_name::EmojiName;
 use slakio_core::fault::Fault;
-use slakio_core::model::{Target, Ts, User, WorkspaceId};
+use slakio_core::model::{ConversationId, Target, Ts, User, UserId, WorkspaceId};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{mpsc, oneshot};
@@ -48,6 +49,7 @@ enum Job {
         writer: Writer,
     },
     PutPeople(Vec<User>, Writer),
+    PutReaction(Box<Reacted>, Writer),
     Prune {
         protect: HashSet<Target>,
         reply: Option<oneshot::Sender<Pruned>>,
@@ -60,6 +62,20 @@ enum Job {
         reply: std::sync::mpsc::Sender<Result<bool, Fault>>,
     },
     Flush(std::sync::mpsc::Sender<()>),
+}
+
+/// A reaction added or removed live, to keep in the rows of its message
+/// ([`Store::put_reaction`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reacted {
+    pub workspace: WorkspaceId,
+    pub conversation: ConversationId,
+    pub ts: Ts,
+    pub name: EmojiName,
+    pub user: UserId,
+    /// `user` is the user themself.
+    pub me: bool,
+    pub added: bool,
 }
 
 /// Who a write is from: the sign-in (team, user) whose part it is for, when it is one's
@@ -128,6 +144,11 @@ impl Cache {
     /// Keep `users` as a live profile change says they are now ([`Store::put_people`]).
     pub fn put_people(&self, users: Vec<User>) {
         let _ = self.tx.send(Job::PutPeople(users, self.writer.clone()));
+    }
+
+    /// Keep a reaction added or removed live in the rows of its message.
+    pub fn put_reaction(&self, reacted: Reacted) {
+        let _ = self.tx.send(Job::PutReaction(Box::new(reacted), self.writer.clone()));
     }
 
     /// Keep `target` from pruning for the life of the process (a pane may show it).
@@ -206,7 +227,10 @@ fn run(
                 let _ = reply.send(got);
             }
             // A replaced sign-in's late answer: its part is another's now.
-            Job::PutSnapshot(_, Some(w)) | Job::PutPage { writer: Some(w), .. } | Job::PutPeople(_, Some(w))
+            Job::PutSnapshot(_, Some(w))
+            | Job::PutPage { writer: Some(w), .. }
+            | Job::PutPeople(_, Some(w))
+            | Job::PutReaction(_, Some(w))
                 if !store.owned_by(&w.0, &w.1) => {}
             Job::PutSnapshot(s, _) => {
                 if let Err(e) = store.put_snapshot(&s) {
@@ -220,6 +244,12 @@ fn run(
             }
             Job::PutPeople(users, _) => {
                 if let Err(e) = store.put_people(&users) {
+                    failed(&mut store, &e);
+                }
+            }
+            Job::PutReaction(r, _) => {
+                let at = (r.workspace.as_str(), r.conversation.as_str());
+                if let Err(e) = store.put_reaction(at, r.ts, &r.name, (&r.user, r.me), r.added) {
                     failed(&mut store, &e);
                 }
             }

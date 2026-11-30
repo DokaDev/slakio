@@ -76,21 +76,7 @@ pub struct Work {
 /// The draft of a target that has none yet.
 static NO_DRAFT: Composer = Composer::EMPTY;
 /// The timeline of a target that has none yet.
-static EMPTY: Timeline = Timeline {
-    items: Vec::new(),
-    complete: false,
-    pending: None,
-    failed: None,
-    cached: false,
-    cut: false,
-    queued: false,
-    retry_at: None,
-    paged: false,
-    catchup: None,
-    live_after: None,
-    recatch: None,
-    catchup_fails: 0,
-};
+static EMPTY: Timeline = Timeline::EMPTY;
 
 /// `m` as drawn in a pane of `model`.
 fn shown(model: &Model, target: &Target, m: &Message) -> Shown {

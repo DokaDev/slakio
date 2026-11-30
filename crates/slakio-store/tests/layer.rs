@@ -15,7 +15,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const CAPS: Capabilities = Capabilities { demo: false, read_only: true };
+const CAPS: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+
+/// The layer waits for the cache as long as it takes: what these runs check is what the cache
+/// answers and that it comes before the request is handed on, which the layer guarantees only
+/// for an answer within its wait. With the usual waits a busy machine (a prune queued ahead of
+/// the read) could take longer and the request go on without it, as it should
+/// (`a_busy_cache_never_holds_a_request_back` checks that). A cache that never answers still
+/// fails the test, by the bounded wait for the request that would then never come.
+const PATIENT: layer::Waits = layer::Waits { boot: Duration::MAX, page: Duration::MAX };
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("slakio-layer-{}-{tag}", std::process::id())).join("cache");
@@ -40,7 +48,7 @@ async fn run(dir: &Path, workspace: &WorkspaceId, caps: Caps, reader: bool) -> R
     let cache =
         Cache::start(store, caps, system_clock(), Box::new(move |f| log.lock().unwrap().push(f.to_string()))).unwrap();
     let (inner, backend) = BackendHandle::pair(CAPS, 64);
-    let ui = layer::serve(inner, cache.clone(), workspace.clone(), layer::Waits::default(), Box::new(|_| {}));
+    let ui = layer::serve(inner, cache.clone(), workspace.clone(), PATIENT, Box::new(|_| {}));
     Run { ui, backend, cache, faults }
 }
 
@@ -379,7 +387,7 @@ async fn a_busy_cache_never_holds_a_request_back() {
 /// A second front, for workspace `workspace`, on the same cache as `r`.
 fn second_front(r: &Run, workspace: &WorkspaceId) -> (BackendHandle, BackendEnd) {
     let (inner, backend) = BackendHandle::pair(CAPS, 64);
-    let ui = layer::serve(inner, r.cache.clone(), workspace.clone(), layer::Waits::default(), Box::new(|_| {}));
+    let ui = layer::serve(inner, r.cache.clone(), workspace.clone(), PATIENT, Box::new(|_| {}));
     (ui, backend)
 }
 
@@ -762,4 +770,249 @@ async fn a_live_rename_outlasts_a_sections_update_and_a_restart() {
     let u = back.users.iter().find(|u| u.id == renamed.id).unwrap();
     assert_eq!((&u.name, &u.display_name), (&renamed.name, &renamed.display_name), "the live rename, not the boot's");
     r.no_faults();
+}
+
+/// A reaction added and removed live (someone else's, the user's own, one on a reply) changes the
+/// kept rows of its message, in the conversation and in its thread, as the screen's copy changes;
+/// one of another workspace, or on a message not kept, changes nothing.
+#[tokio::test]
+async fn a_live_reaction_is_kept_in_the_cached_row() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let (ws, me) = (s.workspaces[0].id.clone(), s.workspaces[0].me.clone());
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    assert!(newest.reactions.iter().all(|x| x.name.unsanitized() != "+1"), "no such reaction before");
+    // The thread of the newest message, kept with it.
+    let thread = Target::Thread { workspace: ws.clone(), conversation: conv.conversation().clone(), thread: newest.ts };
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, history(&thread, None));
+    let req = r.backend_next().await;
+    let replies =
+        Page { target: thread.clone(), messages: vec![newest.clone()], complete: true, users: Vec::new(), cut: false };
+    r.answer(req.id, Event::History(Box::new(replies))).await;
+    r.ui_next().await;
+    r.ask(2, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let name = EmojiName::parse("thumbsup").unwrap();
+    let other = UserId::new("UOTHER0001");
+    let live = |user: &UserId, added: bool, workspace: &WorkspaceId, ts: Ts| Live::Reaction {
+        workspace: workspace.clone(),
+        conversation: conv.conversation().clone(),
+        ts,
+        name: name.clone(),
+        user: user.clone(),
+        added,
+    };
+    let foreign = WorkspaceId::new("TFOREIGN01");
+    for l in [
+        live(&other, true, &ws, newest.ts),
+        live(&me, true, &ws, newest.ts),
+        live(&me, true, &ws, newest.ts),
+        live(&other, true, &foreign, newest.ts),
+        live(&other, true, &ws, Ts(newest.ts.0 + 7)),
+    ] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l.clone()))).await;
+        assert_eq!(r.ui_next().await.event, Event::Live(Box::new(l)), "handed on as it came");
+    }
+    r.settled().await;
+    r.no_faults();
+    drop(r);
+    let kept = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "+1").map(|x| (x.count, x.mine, x.users.clone()))
+    };
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    for (id, t) in [(3, &conv), (4, &thread)] {
+        r.ask(id, history(t, None));
+        r.backend_next().await;
+        let Event::CachedHistory(p) = r.ui_next().await.event else { panic!("cached") };
+        let (count, mine, users) = kept(&p).expect("the reaction kept");
+        assert_eq!((count, mine), (2, true), "{t:?}: the other and the user, once");
+        assert!(users.contains(&other) && users.contains(&me), "{users:?}");
+    }
+    drop(r);
+    // Removed again: gone from the kept row.
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(5, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    for l in [live(&other, false, &ws, newest.ts), live(&me, false, &ws, newest.ts)] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l))).await;
+        r.ui_next().await;
+    }
+    r.settled().await;
+    r.ask(6, history(&conv, None));
+    r.backend_next().await;
+    let Event::CachedHistory(p) = r.ui_next().await.event else { panic!("cached") };
+    assert_eq!(kept(&p), None, "the last one removed: the reaction is gone");
+    r.no_faults();
+}
+
+/// A live reaction that came while a page of its conversation was on its way stays in the kept
+/// rows when that page lands without it (Slack read the page before the reaction), and the user's
+/// own counts once though the page has it already; a page asked after the reaction is the truth.
+#[tokio::test]
+async fn a_live_reaction_survives_a_page_issued_before_it() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction-race"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let (ws, me) = (s.workspaces[0].id.clone(), s.workspaces[0].me.clone());
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let name = EmojiName::parse("eyes").unwrap();
+    let live = |user: &UserId, added: bool| Live::Reaction {
+        workspace: ws.clone(),
+        conversation: conv.conversation().clone(),
+        ts: newest.ts,
+        name: name.clone(),
+        user: user.clone(),
+        added,
+    };
+    let other = UserId::new("UOTHER0001");
+    // The page is asked for, then the reactions come, then the page lands without the other's.
+    r.ask(2, history(&conv, None));
+    let req = r.backend_next().await;
+    assert!(matches!(r.ui_next().await.event, Event::CachedHistory(_)));
+    for l in [live(&other, true), live(&me, true)] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(l))).await;
+        r.ui_next().await;
+    }
+    let mut answer = page(&w, &conv, None);
+    let mine = slakio_core::model::Reaction {
+        name: slakio_core::sanitize::Remote::new("eyes"),
+        count: 1,
+        mine: true,
+        users: vec![me.clone()],
+    };
+    answer.messages.last_mut().unwrap().reactions.push(mine);
+    r.answer(req.id, Event::History(Box::new(answer.clone()))).await;
+    assert_eq!(r.ui_next().await.event, Event::History(Box::new(answer.clone())), "handed on as it came");
+    r.settled().await;
+    let eyes = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "eyes").map(|x| (x.count, x.mine, x.users.clone()))
+    };
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    let (count, mine, users) = eyes(&kept).expect("the live reaction kept over the page");
+    assert_eq!((count, mine), (2, true), "the other and the user, once");
+    assert!(users.contains(&other) && users.contains(&me), "{users:?}");
+    // A page asked after them is the truth: the other's was taken back meanwhile.
+    r.ask(3, history(&conv, None));
+    let req = r.backend_next().await;
+    r.ui_next().await;
+    r.answer(req.id, Event::History(Box::new(answer.clone()))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), Some((1, true, vec![me.clone()])), "the page asked after the reaction");
+    r.no_faults();
+}
+
+/// With two pages of one conversation on their way, a live reaction that came between the two
+/// asks is applied again only to the page asked before it, by the order they were asked: the
+/// page asked after it lands first and is the truth, though the reaction came before it landed.
+#[tokio::test]
+async fn a_live_reaction_is_applied_again_only_to_the_page_asked_before_it() {
+    use slakio_core::backend::Live;
+    use slakio_core::emoji_name::EmojiName;
+    use slakio_core::model::UserId;
+    let (dir, w) = (scratch("reaction-two-pages"), world());
+    first_run(&dir, &w).await;
+    let s = snapshot(&w);
+    let ws = s.workspaces[0].id.clone();
+    let conv = target(&w, "general");
+    let newest = page(&w, &conv, None).messages.last().unwrap().clone();
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    let req = r.backend_next().await;
+    r.answer(req.id, Event::Booted(Box::new(s.clone()))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+    let other = UserId::new("UOTHER0001");
+    let live = Live::Reaction {
+        workspace: ws.clone(),
+        conversation: conv.conversation().clone(),
+        ts: newest.ts,
+        name: EmojiName::parse("eyes").unwrap(),
+        user: other.clone(),
+        added: true,
+    };
+    // The first page is asked, then the reaction comes, then the second page is asked.
+    r.ask(2, history(&conv, None));
+    let first = r.backend_next().await;
+    r.ui_next().await;
+    r.answer(Generation::PUSHED, Event::Live(Box::new(live))).await;
+    r.ui_next().await;
+    r.ask(3, history(&conv, None));
+    let second = r.backend_next().await;
+    r.ui_next().await;
+    // The second lands first, without the reaction (taken back before Slack read it).
+    let answer = page(&w, &conv, None);
+    r.answer(second.id, Event::History(Box::new(answer.clone()))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let eyes = |p: &Page| {
+        let m = p.messages.iter().find(|m| m.ts == newest.ts).unwrap();
+        m.reactions.iter().find(|x| x.name.unsanitized() == "eyes").map(|x| (x.count, x.users.clone()))
+    };
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), None, "the page asked after the reaction is the truth");
+    // The first lands last: it was asked before the reaction, so it gets it again.
+    r.answer(first.id, Event::History(Box::new(answer))).await;
+    r.ui_next().await;
+    r.settled().await;
+    let kept = r.cache.newest(conv.clone(), 28).await.unwrap();
+    assert_eq!(eyes(&kept), Some((1, vec![other])), "the page asked before the reaction");
+    r.no_faults();
+}
+
+/// The first prune of a run waits for the first page the backend answers: the newest page read
+/// for the first conversation opened after the boot is answered at once, even while a prune
+/// would hold the cache's thread (here its clock does not answer until the test lets go).
+#[tokio::test]
+async fn a_newest_page_read_is_not_held_behind_the_first_prune() {
+    let (dir, w) = (scratch("first-prune"), world());
+    first_run(&dir, &w).await;
+    let ws = snapshot(&w).workspaces[0].id.clone();
+    let store = open(&dir, false).await;
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let clock = Box::new(move || {
+        let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(20));
+        0
+    });
+    let cache = Cache::start(store, Caps::default(), clock, Box::new(|_| {})).unwrap();
+    let (inner, mut backend) = BackendHandle::pair(CAPS, 64);
+    let waits = layer::Waits { boot: Duration::MAX, page: Duration::from_secs(5) };
+    let mut ui = layer::serve(inner, cache.clone(), ws.clone(), waits, Box::new(|_| {}));
+    ui.send(Request { id: Generation(1), workspace: None, command: Command::Boot }).unwrap();
+    let req = tokio::time::timeout(Duration::from_secs(5), backend.rx.recv()).await.unwrap().unwrap();
+    backend.tx.send(Envelope { generation: req.id, event: Event::Booted(Box::new(snapshot(&w))) }).await.unwrap();
+    async fn next(ui: &mut BackendHandle) -> Event {
+        tokio::time::timeout(Duration::from_secs(10), ui.rx.recv()).await.expect("an answer").unwrap().event
+    }
+    while !matches!(next(&mut ui).await, Event::Booted(_)) {}
+    let t = target(&w, "general");
+    ui.send(Request { id: Generation(2), workspace: None, command: history(&t, None) }).unwrap();
+    let started = std::time::Instant::now();
+    let first = next(&mut ui).await;
+    assert!(matches!(first, Event::CachedHistory(_)), "the cached page, not behind a prune: {first:?}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    let _ = release.send(());
+    drop(release);
 }

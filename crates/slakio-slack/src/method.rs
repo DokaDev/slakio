@@ -1,6 +1,8 @@
-//! The methods slakio may call, and nothing else: read-only ones only. A request is built from
-//! a [`Method`], so a method that is not listed here cannot be asked for; a name that comes in
-//! as text ([`Method::parse`]) is refused before anything is sent, counted or opened.
+//! The methods slakio may call, and nothing else. A read is built from a [`Method`], so a method
+//! that is not listed here cannot be asked for; a name that comes in as text ([`Method::parse`])
+//! is refused before anything is sent, counted or opened. The few methods that change something
+//! ([`WriteMethod`]) are a type of their own: none of them can be named as text, and one is sent
+//! only through the client's write, built from typed ids.
 //!
 //! None of these changes anything in Slack, and none lists a whole directory (`users.list`,
 //! `conversations.list`): what the client knows is looked up by id, in batches. The one search
@@ -125,6 +127,30 @@ impl Method {
     /// `_x_reason` has one.
     pub(crate) fn sends_mode(self) -> bool {
         self.reason().is_some() && !matches!(self, Method::ClientUserBoot | Method::ClientShouldReload)
+    }
+}
+
+/// A method that changes something in Slack: only these may ever be sent, and only through the
+/// client's write ([`crate::request::WriteCall`]). There is no way from text to one of them: no
+/// keymap, command, link or setting names a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WriteMethod {
+    /// Add the user's own reaction to a message.
+    ReactionsAdd,
+    /// Remove the user's own reaction from a message.
+    ReactionsRemove,
+}
+
+impl WriteMethod {
+    /// Every write that may be sent.
+    pub const ALL: &[WriteMethod] = &[WriteMethod::ReactionsAdd, WriteMethod::ReactionsRemove];
+
+    /// The method's name: the last part of its URL.
+    pub fn name(self) -> &'static str {
+        match self {
+            WriteMethod::ReactionsAdd => "reactions.add",
+            WriteMethod::ReactionsRemove => "reactions.remove",
+        }
     }
 }
 

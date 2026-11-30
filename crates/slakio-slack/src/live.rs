@@ -452,12 +452,24 @@ async fn connection(
             }
             // Patched in place by the UI, through the same checks as the list: nothing asked.
             Frame::Emoji(change) => Live::Emoji { workspace: ws.clone(), change },
+            f @ Frame::Reaction { .. } => {
+                let Some(live) = reacted(ws, f) else { continue };
+                live
+            }
             Frame::Hello | Frame::Other => continue,
         };
         if out.send((live, who)).await.is_err() {
             return End::Stop;
         }
     }
+}
+
+/// Reaction frame `f` as the UI's update, of the socket's own workspace `ws` whatever the frame
+/// says.
+fn reacted(ws: &WorkspaceId, f: Frame) -> Option<Live> {
+    let Frame::Reaction { conversation, ts, name, user, added } = f else { return None };
+    let conversation = ConversationId::new(conversation);
+    Some(Live::Reaction { workspace: ws.clone(), conversation, ts, name, user, added })
 }
 
 /// Message frame `f` as the UI's update, and its author when they should be named first (`me`:
