@@ -172,7 +172,7 @@ fn limit(request: &Logged, key: &str) -> usize {
     field(request, key).and_then(|v| v.parse().ok()).unwrap_or(28).min(1000)
 }
 
-fn ts_of(v: &str) -> Option<Ts> {
+pub(crate) fn ts_of(v: &str) -> Option<Ts> {
     let (s, m) = v.split_once('.')?;
     Some(Ts(s.parse::<u64>().ok()? * 1_000_000 + m.parse::<u64>().ok()?))
 }

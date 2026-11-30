@@ -15,15 +15,21 @@
 //! (`/files-pri/…`, [`FILES`] for their faults), the bytes [`slakio_world::files::content`]
 //! makes, so a download is tested end to end.
 //!
+//! It answers the two reaction writes, `reactions.add` and `reactions.remove` ([`reactions`]),
+//! as the public docs describe them: it keeps the change, and pushes its frame to the open
+//! sockets ([`FakeSlack::set_reaction_echo`]).
+//!
 //! A session token can be revoked ([`FakeSlack::revoke`]), as when the user signs out of the
 //! workspace elsewhere: every request carrying it is answered `invalid_auth` (and still logged),
 //! a socket opened with it is refused `401`.
 
 pub mod frames;
+pub mod reactions;
 mod shapes;
 mod sidebar;
 mod socket;
 
+pub use reactions::Echo;
 pub use socket::ClientFrame;
 
 use slakio_world::World;
@@ -144,6 +150,9 @@ struct Shared {
     client_frames: Vec<ClientFrame>,
     /// Session tokens no longer accepted.
     revoked: Vec<String>,
+    /// The reactions the writes changed, and when their frames are pushed.
+    written: reactions::Written,
+    echo: Echo,
 }
 
 impl Shared {
@@ -295,6 +304,12 @@ impl FakeSlack {
         s.sockets.retain(|t| t.send(push.clone()).is_ok());
     }
 
+    /// When a reaction write's frame reaches the open sockets (right after it is answered,
+    /// unless told otherwise).
+    pub fn set_reaction_echo(&self, echo: Echo) {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner).echo = echo;
+    }
+
     /// Answer the next picture of `kind` ([`Logged::picture_kind`]) with `fault`, before any
     /// fault queued for every picture ([`PICTURES`]).
     pub fn fail_next_picture(&self, kind: &str, fault: Fault) {
@@ -362,9 +377,18 @@ async fn serve(mut stream: TcpStream, world: Arc<World>, team: usize, shared: Ar
         None | Some(Fault::Pass | Fault::Late(_)) => {
             let mut answer = if paged && logged.method() == "users.channelSections.list" {
                 sidebar::paged(&world, team, &logged)
+            } else if let Some(written) = reactions::answer(&world, team, &logged, &shared) {
+                written
             } else {
                 shapes::answer(&world, team, &logged)
             };
+            reactions::show(
+                &world,
+                team,
+                &shared.lock().unwrap_or_else(PoisonError::into_inner).written,
+                &logged,
+                &mut answer,
+            );
             if no_own_photo && let Some(p) = answer.pointer_mut("/self/profile").and_then(|p| p.as_object_mut()) {
                 p.retain(|k, _| !k.starts_with("image_") && k != "is_custom_image");
             }
