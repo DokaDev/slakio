@@ -131,20 +131,17 @@ impl Theme {
         }
     }
 
-    /// Paint a thread's "N replies" row under the pointer, `row` already drawn (selected, hovered
-    /// or plain): with 24-bit colour its cells take the colour a reaction chip takes under the
-    /// pointer on that row ([`Theme::chip_hover`] of the chip's colour, the row's background
-    /// read from its gutter); without one they are reversed, or no longer reversed where a
-    /// selection drawn without colour already reversed them. A picture's cell stays as it is.
+    /// Paint the pill of a thread's "N replies" row under the pointer, the cells `row` already
+    /// drawn (selected, hovered or plain): with 24-bit colour they take [`Theme::replies_tint`]
+    /// of the row's background (read from the first of them); without one they are reversed, or
+    /// no longer reversed where a selection drawn without colour already reversed them. A
+    /// picture's cell stays as it is.
     pub fn paint_replies_hover(&self, buf: &mut Buffer, row: ratatui::layout::Rect) {
         let row = row.intersection(buf.area);
         if row.is_empty() {
             return;
         }
-        let on = buf[(row.x, row.y)].bg;
-        let on = if on == Color::Reset { self.bg } else { on };
-        let chip = self.reaction_chip(false).body.bg.unwrap_or(self.reaction);
-        let tint = (self.kind == Kind::Truecolor).then(|| self.chip_hover(chip, on)).flatten();
+        let tint = self.replies_tint(buf[(row.x, row.y)].bg);
         for x in row.left()..row.right() {
             let cell = &mut buf[(x, row.y)];
             if crate::images::graphics::is_placeholder(cell.symbol()) {
@@ -156,6 +153,15 @@ impl Theme {
                 None => cell.modifier.toggle(Modifier::REVERSED),
             }
         }
+    }
+
+    /// The colour of a replies row's pill under the pointer on a row of background `on`: the
+    /// colour a reaction chip takes under the pointer there ([`Theme::chip_hover`] of the chip's
+    /// colour). `None`: not 24-bit colour.
+    pub fn replies_tint(&self, on: Color) -> Option<Color> {
+        let on = if on == Color::Reset { self.bg } else { on };
+        let chip = self.reaction_chip(false).body.bg.unwrap_or(self.reaction);
+        (self.kind == Kind::Truecolor).then(|| self.chip_hover(chip, on)).flatten()
     }
 
     /// The faint "View thread ›" on a replies row under the pointer of background `on`: the faint

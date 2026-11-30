@@ -1,8 +1,8 @@
-//! A message's "N replies" row reads as one to click under the pointer: the whole row takes the
-//! colour a reaction chip takes under it (never an underline), a faint "View thread ›" at its
-//! end where it fits, whether its message is selected or not. Moving from the message's text
-//! onto the row draws the screen again (it is drawn apart), and off it again; a click anywhere
-//! on the row opens the thread.
+//! A message's "N replies" row reads as one to click under the pointer: a pill hugging its words
+//! takes the colour a reaction chip takes under it (never an underline), a faint "View thread ›"
+//! right after them where it fits, whether its message is selected or not. Moving from the
+//! message's text onto the row draws the screen again (it is drawn apart), and off it again; a
+//! click anywhere on the row opens the thread.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -85,10 +85,13 @@ fn row_text(d: &Demo, y: u16) -> String {
     line.trim_end().trim_end_matches('│').trim_end().to_string()
 }
 
-/// Every cell of row `y` of `area`, from its gutter to its last, has `bg`.
-fn all_bg(buf: &Buffer, area: Rect, y: u16, bg: ratatui::style::Color) -> bool {
-    (area.left()..area.right()).all(|x| buf[(x, y)].bg == bg)
+/// The cells of row `y` of `area`, from its gutter to its last, that have `bg`.
+fn with_bg(buf: &Buffer, area: Rect, y: u16, bg: ratatui::style::Color) -> Vec<u16> {
+    (area.left()..area.right()).filter(|&x| buf[(x, y)].bg == bg).collect()
 }
+
+/// The cells " · View thread ›" takes after the words.
+const HINT: u16 = 16;
 
 #[test]
 fn moving_from_the_text_onto_the_reply_row_tints_it_never_underlined() {
@@ -101,20 +104,21 @@ fn moving_from_the_text_onto_the_reply_row_tints_it_never_underlined() {
     assert!(!underlined(&d, (a, b, y)), "not under the pointer: plain");
     assert!(!row_text(&d, y).contains("View thread"), "not under the pointer: no hint");
     let hovered = d.buffer()[(a, y)].bg;
-    // Within the same message, onto its link: drawn again, the whole row tinted.
+    // Within the same message, onto its link: drawn again, a pill hugging its words tinted.
     assert!(d.mouse(MouseEventKind::Moved, a + 2, y), "onto the link draws");
     let buf = d.buffer();
     assert!(!underlined(&d, (a, b, y)), "under the pointer: never underlined");
     let tint = buf[(a, y)].bg;
     assert_ne!(tint, hovered, "apart from the message's hover");
     assert_eq!(Some(tint), theme.chip_hover(theme.reaction, hovered), "the chip's hover colour");
-    assert!(all_bg(&buf, area, y, tint), "the whole row");
+    let pill: Vec<u16> = (a - 1..=b + HINT).collect();
+    assert_eq!(with_bg(&buf, area, y, tint), pill, "the pill alone: a pad, the words, the hint, a pad");
     assert!(row_text(&d, y).ends_with("View thread ›"), "{}", row_text(&d, y));
-    // It ends one cell in from the border.
-    let x = area.right() - 1 - 13;
+    // It sits right after the words.
+    let x = b + 3;
     assert_eq!(buf[(x, y)].symbol(), "V");
     assert_eq!(buf[(area.right() - 1, y)].symbol(), " ", "the padding stays blank");
-    assert!((x..area.right() - 1).all(|c| Some(buf[(c, y)].fg) == theme.replies_hint(tint).fg), "the hint's colour");
+    assert!((b..b + HINT).all(|c| Some(buf[(c, y)].fg) == theme.replies_hint(tint).fg), "the hint's colour");
     assert!(d.mouse(MouseEventKind::Moved, a + 2, text), "off the link draws");
     assert!(!row_text(&d, y).contains("View thread"), "off it: no hint");
     assert_ne!(d.buffer()[(a, y)].bg, tint, "off it: the tint is gone");
@@ -152,7 +156,7 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
                 d.app.select_message(m);
             }
             d.screen();
-            let (a, _, y, _) = link(&d);
+            let (a, b, y, _) = link(&d);
             let reversed = |d: &Demo| d.buffer()[(a, y)].modifier.contains(Modifier::REVERSED);
             let was = reversed(&d);
             d.mouse(MouseEventKind::Moved, a + 2, y);
@@ -162,7 +166,7 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
                 assert_ne!(reversed(&d), was, "{n}: reversed the other way");
                 // With colours of the terminal's own, the hint is never in its row's colour.
                 if theme.kind == Kind::Ansi {
-                    let x = inner(&d).right() - 1 - 13;
+                    let x = b + 3;
                     let hint = d.buffer()[(x, y)].clone();
                     assert_eq!(hint.symbol(), "V", "{n}: the hint shows");
                     assert_ne!(hint.fg, hint.bg, "{n}: the hint {:?} on {:?}", hint.fg, hint.bg);
@@ -175,7 +179,7 @@ fn the_reply_row_under_the_pointer_stands_apart_in_every_theme() {
                 assert!(k >= APART, "{n}: the row {:?} on {on:?} {k:.2}", cell.bg);
             }
             // The hint is read on the row.
-            let x = inner(&d).right() - 1 - 13;
+            let x = b + 3;
             let hint = d.buffer()[(x, y)].clone();
             let k = contrast(hint.fg, hint.bg);
             assert!(k >= HINT_APART, "{n}: the hint {:?} on {:?} {k:.2}", hint.fg, hint.bg);
@@ -201,7 +205,7 @@ fn a_narrow_reply_row_drops_the_hint_and_keeps_the_tint() {
     let tint = buf[(a, y)].bg;
     assert_ne!(tint, hovered, "apart from the message's hover");
     assert_eq!(Some(tint), theme.chip_hover(theme.reaction, hovered), "still tinted");
-    assert!(all_bg(&buf, area, y, tint), "the whole row");
+    assert_eq!(with_bg(&buf, area, y, tint), (a - 1..=b).collect::<Vec<_>>(), "the words' pill alone");
 }
 
 /// Without any colour a selected message's row is drawn reversed: under the pointer its replies
@@ -242,7 +246,7 @@ fn a_click_anywhere_on_the_reply_row_opens_the_thread() {
         let mut d = open();
         let (a, _, y, _) = link(&d);
         let area = inner(&d);
-        // On its words, or on the hint at its end.
+        // On its words, or far right of them.
         let x = if at == 0 { a + 2 } else { area.right() - 3 };
         d.mouse(MouseEventKind::Moved, x, y);
         assert!(d.pane_area(PaneKind::Thread).is_none(), "no thread yet");
@@ -268,4 +272,124 @@ fn the_reply_row_tint_never_repaints_a_picture_cell() {
         assert_eq!(buf[(4, 0)], before, "{}: the picture's cell as it was", theme.name);
         assert_ne!(buf[(3, 0)], Buffer::empty(Rect::new(0, 0, 10, 1))[(3, 0)], "{}: the rest painted", theme.name);
     }
+}
+
+/// The demo at `w` × 40 in English, icons on or off, with `long-threads` open at its threads,
+/// drawn in `theme`.
+fn open_with(w: u16, icons: bool, theme: Theme) -> Demo {
+    let settings = slakio_tui::app::Settings { icons, ..Default::default() };
+    let mut d = Demo::with(w, 40, Lang::En, settings);
+    d.app.theme = theme;
+    d.open("long-threads");
+    d.keys("g g");
+    d.screen();
+    d
+}
+
+fn dark() -> Theme {
+    slakio_tui::theme::resolve("dark", true, slakio_tui::theme::Background::Dark)
+}
+
+/// On a wide pane the pill is its words and the hint, with a cap (icons on) or a pad at each
+/// end, no wider: the rest of the row keeps its colour.
+#[test]
+fn on_a_wide_pane_the_pill_is_as_wide_as_its_words_and_hint_and_its_two_ends() {
+    for icons in [false, true] {
+        let mut d = open_with(200, icons, dark());
+        let (a, b, y, _) = link(&d);
+        d.mouse(MouseEventKind::Moved, a + 2, y);
+        let buf = d.buffer();
+        let tint = buf[(a, y)].bg;
+        let area = inner(&d);
+        let pill: Vec<u16> =
+            (area.left()..area.right()).filter(|&x| buf[(x, y)].bg == tint || buf[(x, y)].fg == tint).collect();
+        let content = b + HINT - a;
+        assert_eq!(pill.len(), usize::from(content) + 2, "icons={icons}: the words, the hint and two ends");
+        assert_eq!(pill, (a - 1..=b + HINT).collect::<Vec<_>>(), "icons={icons}: one run around the words");
+        let (left, right) = (&buf[(a - 1, y)], &buf[(b + HINT, y)]);
+        if icons {
+            assert_eq!((left.symbol(), right.symbol()), ("\u{E0B6}", "\u{E0B4}"), "the chip's caps");
+            assert_eq!((left.fg, right.fg), (tint, tint), "in the pill's colour");
+            assert_ne!(left.bg, tint, "on the row");
+        } else {
+            assert_eq!((left.symbol(), right.symbol()), (" ", " "), "a pad");
+            assert_eq!((left.bg, right.bg), (tint, tint), "of the pill's colour");
+        }
+    }
+}
+
+#[test]
+fn the_hint_sits_right_after_the_words_not_at_the_border() {
+    let mut d = open_with(200, false, dark());
+    let (a, _, y, _) = link(&d);
+    let before = row_text(&d, y);
+    d.mouse(MouseEventKind::Moved, a + 2, y);
+    assert_eq!(row_text(&d, y), format!("{before} · View thread ›"));
+}
+
+/// Narrower, the hint goes first (the words whole), then the words are cut; the pill hugs what
+/// is left.
+#[test]
+fn a_narrow_reply_row_drops_the_hint_first_then_clips_its_words() {
+    for (w, cut) in [(76, false), (50, true)] {
+        let mut d = open_with(w, false, dark());
+        let area = inner(&d);
+        let y = (area.top()..area.bottom()).find(|&y| row_text(&d, y).contains('⤷')).expect("a replies row");
+        let before = row_text(&d, y);
+        assert_eq!(before.ends_with('…'), cut, "{w}: {before}");
+        let buf = d.buffer();
+        let drawn: Vec<u16> = (area.left() + 1..area.right()).filter(|&x| buf[(x, y)].symbol() != " ").collect();
+        let (a, b) = (drawn[0], drawn[drawn.len() - 1] + 1);
+        d.mouse(MouseEventKind::Moved, a + 2, y);
+        assert_eq!(row_text(&d, y), before, "{w}: no hint");
+        let buf = d.buffer();
+        let tint = buf[(a, y)].bg;
+        let pill = with_bg(&buf, area, y, tint);
+        // A pad before the words where there is a blank cell for it past the gutter.
+        let from = if a - 1 > area.left() { a - 1 } else { a };
+        assert_eq!(pill.first(), Some(&from), "{w}: from the words' pad");
+        assert!(pill.last().is_some_and(|&x| x <= b), "{w}: never past the words' pad: {pill:?} {b}");
+        assert!(pill.windows(2).all(|p| p[1] == p[0] + 1), "{w}: one run");
+    }
+}
+
+/// Without colour only the pill's text (its words, " · ", the hint) is reversed: no other cell
+/// of the row changes from the message's own hover.
+#[test]
+fn without_colour_only_the_pill_text_is_reversed() {
+    let mut d = open_with(120, false, Theme::no_color());
+    // Another message selected: this one is drawn plain.
+    let (_, _, _, m) = link(&d);
+    d.app.select_message(m + 1);
+    d.screen();
+    let (a, b, y, _) = link(&d);
+    d.mouse(MouseEventKind::Moved, a + 2, body(&d, m, y));
+    let before = d.buffer();
+    d.mouse(MouseEventKind::Moved, a + 2, y);
+    let after = d.buffer();
+    let area = inner(&d);
+    for x in area.left()..area.right() {
+        let (was, is) = (&before[(x, y)], &after[(x, y)]);
+        if (a..b + HINT).contains(&x) {
+            assert!(is.modifier.contains(Modifier::REVERSED), "{x}: the pill's text reversed");
+        } else {
+            assert_eq!(was, is, "{x}: as it was");
+        }
+    }
+    assert!(!before[(a, y)].modifier.contains(Modifier::REVERSED), "not hovered: plain");
+}
+
+#[test]
+fn a_click_far_right_of_the_pill_still_opens_the_thread() {
+    let mut d = open_with(200, false, dark());
+    let (a, _, y, _) = link(&d);
+    let x = inner(&d).right() - 3;
+    d.mouse(MouseEventKind::Moved, x, y);
+    let buf = d.buffer();
+    assert_ne!(buf[(x, y)].bg, buf[(a, y)].bg, "past the pill: not tinted");
+    assert!(d.pane_area(PaneKind::Thread).is_none(), "no thread yet");
+    d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    d.screen();
+    assert!(d.pane_area(PaneKind::Thread).is_some(), "the thread opens from column {x}");
 }
