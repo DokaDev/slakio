@@ -17,10 +17,15 @@ pub const PREFIX: &str = "emoji_name.";
 /// The one locale that may hold emoji search names.
 pub const LOCALE: &str = "ko";
 
-/// `code` is lowercase hex code points joined by single `_`.
+/// `code` is lowercase hex code points joined by single `_`, none with a leading zero (as
+/// `{:x}` writes them, the lookup's key).
 fn valid_code(code: &str) -> bool {
-    code.split('_')
-        .all(|cp| !cp.is_empty() && cp.len() <= 6 && cp.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)))
+    code.split('_').all(|cp| {
+        !cp.is_empty()
+            && !cp.starts_with('0')
+            && cp.len() <= 6
+            && cp.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+    })
 }
 
 /// Take the emoji search names out of `loc`: code -> names, and a problem for each one that is

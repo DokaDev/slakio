@@ -464,3 +464,18 @@ fn an_emoji_name_in_the_source_catalog_or_with_a_bad_key_fails() {
     assert!(problems.iter().all(|p| p.kind == ProblemKind::BadEmojiName));
     assert!(ko.entries.is_empty() && ko.one.is_empty());
 }
+
+#[test]
+fn an_emoji_name_key_with_a_leading_zero_fails() {
+    // The table is looked up by `{:x}` of each code point, which never starts with a zero.
+    let mut ko = locale(
+        "ko",
+        Policy::Required,
+        "\"emoji_name.01f44d\" = \"a\"\n\"emoji_name.23_020e3\" = \"b\"\n\"emoji_name.1f44d\" = \"c\"\n",
+    );
+    let (names, problems) = emoji_names::take(&mut ko);
+    assert_eq!(names.keys().collect::<Vec<_>>(), ["1f44d"]);
+    let bad: Vec<&str> = problems.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(bad, ["emoji_name.01f44d", "emoji_name.23_020e3"]);
+    assert!(problems.iter().all(|p| p.kind == ProblemKind::BadEmojiName));
+}
