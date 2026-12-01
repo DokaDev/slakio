@@ -27,6 +27,7 @@ pub mod app;
 pub mod avatar;
 pub mod demo;
 pub mod emoji;
+pub mod emoji_use;
 pub mod exchange;
 pub mod group_name;
 pub mod images;

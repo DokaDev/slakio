@@ -151,10 +151,27 @@ impl App {
             return self.say(busy, now);
         }
         let (conversation, ts, name) = (key.1.clone(), key.2, key.3.clone());
+        if add {
+            // Each reaction added counts once for "Frequently used", whatever gesture sent it.
+            self.emoji_use.sent(&ws, &name, self.now_ts().secs());
+        }
         let request = self.work.requests.ask(Some(ws), Command::React { conversation, ts, name, add });
         self.reacting.marks.insert(key.clone(), Mark::Pending { add, request });
         self.reacting.sent.insert(request, Sent { key, pane, target });
         true
+    }
+
+    /// The user's own reactions on the messages of `page`, read: each counts once for
+    /// "Frequently used".
+    pub(in crate::app) fn learn_own_reactions(&mut self, page: &slakio_core::backend::Page) {
+        let (ws, now) = (page.target.workspace(), self.now_ts().secs());
+        for m in &page.messages {
+            for r in m.reactions.iter().filter(|r| r.mine) {
+                if let Some(name) = EmojiName::parse(r.name.unsanitized()) {
+                    self.emoji_use.seen_mine(ws, m.ts, &name, now);
+                }
+            }
+        }
     }
 
     /// The user's reaction `name` on the message at `ts` of `target` was sent, and Slack's answer

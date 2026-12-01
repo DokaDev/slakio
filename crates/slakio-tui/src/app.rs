@@ -186,6 +186,8 @@ pub struct App {
     pointer: hover::Pointer,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
+    /// The emoji the user reacts with most, per workspace (the binary keeps their files).
+    pub emoji_use: crate::emoji_use::EmojiUse,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -241,6 +243,7 @@ impl App {
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
             reacting: reacting::Reacting::default(),
+            emoji_use: crate::emoji_use::EmojiUse::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
