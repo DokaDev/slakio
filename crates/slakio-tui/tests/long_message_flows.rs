@@ -126,12 +126,13 @@ fn x_on_the_selected_long_message_toggles_it_and_enter_still_opens_the_thread() 
     s.keys("j");
     s.d.screen();
     assert_eq!(s.d.pane(PaneKind::Conversation).unwrap().selected(), Some(1));
-    // `m` is left free (for the message actions): it folds nothing and is bound to nothing.
+    // `m` is the message actions' prefix: it folds nothing.
     let m = parse_keys("m").unwrap().remove(0);
     let km = &s.d.app.keymap;
-    assert!(matches!(km.feed(&mut KeyState::default(), Ctx::PaneNormal, m), Resolved::Unbound(_)), "m in a pane");
+    assert!(matches!(km.feed(&mut KeyState::default(), Ctx::PaneNormal, m), Resolved::Pending), "m in a pane");
     s.keys("m");
     assert!(s.d.screen().contains("Show more"), "m unfolds nothing");
+    s.keys("esc");
     s.keys("x");
     let screen = s.d.screen();
     assert!(screen.contains("L250") && screen.contains("Show less"), "{screen}");

@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! ╭ Message actions ─────────────╮
-//! │ 1      👍  :+1:               │
+//! │ 1      ee  :+1:               │   ee = the emoji's glyph (two cells)
 //! │ e      React to message…     │
 //! │ Enter  Open the thread       │
 //! ╰─ j/k move · Enter run · Esc close ╯
