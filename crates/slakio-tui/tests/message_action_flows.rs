@@ -15,7 +15,7 @@ use pictures::{open, reactions};
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event, Reacted, Request, WriteOutcome};
-use slakio_core::model::{Message, Target, Ts};
+use slakio_core::model::{Message, System, Target, Ts};
 use slakio_core::sanitize::Remote;
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::app::query::PaneKind;
@@ -29,6 +29,11 @@ const QUICK: &str = "\u{1F440} \u{2705} \u{1F64F}";
 /// Booted with reactions on (`host`: every workspace on its host, as signed in), `deploys` open
 /// with "first" and "hello" (reacted `tada` by others), "hello" selected.
 fn ready(host: bool) -> Scripted {
+    ready_with(host, false)
+}
+
+/// [`ready`], "first" one of Slack's notices (someone joined) when `notice`.
+fn ready_with(host: bool, notice: bool) -> Scripted {
     let mut s = Scripted::connected(true);
     s.b.caps.reactions = true;
     if host {
@@ -52,10 +57,41 @@ fn ready(host: bool) -> Scripted {
         s.b.answer(0);
         s.pump();
     }
-    open(&mut s, vec![("first", Vec::new()), ("hello", reactions(&["tada"]))]);
+    if notice {
+        open_notice(&mut s);
+    } else {
+        open(&mut s, vec![("first", Vec::new()), ("hello", reactions(&["tada"]))]);
+    }
     s.d.app.select_message(1);
     s.d.screen();
     s
+}
+
+/// [`open`] with "first" a notice of Slack's that its author joined.
+fn open_notice(s: &mut Scripted) {
+    s.d.list_cursor_on("deploys");
+    s.keys("enter");
+    let mut e = s.b.reply(0);
+    let Event::History(page) = &mut e.event else { panic!("a page") };
+    let author = page.messages[0].user.clone();
+    page.messages = [("", Some(Box::new(System::Joined))), ("hello", None)]
+        .into_iter()
+        .enumerate()
+        .map(|(k, (text, system))| Message {
+            ts: Ts(1_767_603_600_000_000 + k as u64 * 3_600_000_000),
+            user: author.clone(),
+            text: Remote::new(text),
+            thread: None,
+            reactions: Vec::new(),
+            edited: false,
+            emoji_pictures: Vec::new(),
+            system,
+            files: Vec::new(),
+        })
+        .collect();
+    page.complete = true;
+    s.b.push(e);
+    s.pump();
 }
 
 /// Every reaction request the backend got: (name, add).
@@ -347,6 +383,23 @@ fn a_right_click_while_writing_leaves_the_composer_and_jamo_run_in_the_menu() {
     jamo(&mut s, "\u{314A}");
     assert_eq!(copied(&mut s).len(), 1, "a link copied");
     assert!(s.d.app.message_menu().is_none());
+}
+
+#[test]
+fn a_notice_of_slacks_offers_no_reaction() {
+    let mut s = ready_with(true, true);
+    s.d.app.select_message(0);
+    s.keys("m m");
+    let labels = menu_labels(&s);
+    assert!(!labels.iter().any(|l| l.contains(":eyes:") || l.starts_with("React")), "{labels:?}");
+    assert!(labels.iter().any(|l| l == "Copy the selected messages"), "{labels:?}");
+    s.keys("esc");
+    s.keys("m 1");
+    assert!(writes(&s).is_empty(), "m 1 sends nothing on a notice");
+    // The message someone wrote still offers them.
+    s.d.app.select_message(1);
+    s.keys("m m");
+    assert!(menu_labels(&s).iter().any(|l| l.contains(":eyes:")), "{:?}", menu_labels(&s));
 }
 
 #[test]

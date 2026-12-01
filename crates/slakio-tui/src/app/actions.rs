@@ -46,6 +46,9 @@ pub struct ActionCtx {
     pub host: bool,
     /// The last reaction may be undone.
     pub undo: bool,
+    /// It is one of Slack's notices (someone joined, the topic was set): nobody wrote it, so it
+    /// takes no reaction.
+    pub notice: bool,
 }
 
 /// One action on a message.
@@ -117,15 +120,19 @@ fn can_undo(c: &ActionCtx) -> bool {
     c.undo
 }
 
+fn reactable(c: &ActionCtx) -> bool {
+    !c.notice
+}
+
 /// The menu itself (`m m`).
 pub const MENU: Action = Action::Pane(PaneAction::MessageMenu);
 
 /// Every action on a message, in the order the menu and the strip show them.
 pub const MESSAGE_ACTIONS: &[MessageAction] = &[
-    MessageAction::read(PaneAction::QuickReact(1), "1", None).writes().strip("", ""),
-    MessageAction::read(PaneAction::QuickReact(2), "2", None).writes().strip("", ""),
-    MessageAction::read(PaneAction::QuickReact(3), "3", None).writes().strip("", ""),
-    MessageAction::read(PaneAction::EmojiPick, "e", Some("e")).writes().strip("[+]", "[+]"),
+    MessageAction::read(PaneAction::QuickReact(1), "1", None).writes().strip("", "").when(reactable),
+    MessageAction::read(PaneAction::QuickReact(2), "2", None).writes().strip("", "").when(reactable),
+    MessageAction::read(PaneAction::QuickReact(3), "3", None).writes().strip("", "").when(reactable),
+    MessageAction::read(PaneAction::EmojiPick, "e", Some("e")).writes().strip("[+]", "[+]").when(reactable),
     MessageAction::read(PaneAction::OpenThread, "enter", Some("enter")).strip("\u{21B3}", ">").when(main_pane),
     MessageAction::read(PaneAction::CopyLink, "c", Some("c")).when(has_host),
     MessageAction::read(PaneAction::Copy, "y", Some("y")),
@@ -172,6 +179,7 @@ impl App {
             thread: m.thread.is_some(),
             host: self.host_of(p.target.workspace()).is_some(),
             undo: self.undo_offered(),
+            notice: m.system.is_some(),
         })
     }
 
@@ -239,11 +247,14 @@ impl App {
     }
 
     /// `m 1` to `m 3`: the selected message gets the user's `n`-th quick reaction, or loses it
-    /// when it is theirs already, as a click on its chip does.
+    /// when it is theirs already, as a click on its chip does; one of Slack's notices gets none.
     pub(in crate::app) fn quick_react(&mut self, n: u8, now: Instant) {
         let Some((pane, i)) = self.selected_message() else {
             return self.info(Msg::Label(Label::StatusNoMessage), now);
         };
+        if self.action_ctx().is_some_and(|c| c.notice) {
+            return;
+        }
         let Some(p) = self.work.pane(pane) else { return };
         let (ws, ts) = (p.target.workspace().clone(), self.work.timeline(p).items[i].ts);
         self.emoji_use.want(&ws);

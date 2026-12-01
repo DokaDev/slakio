@@ -75,8 +75,12 @@ fn a_write_is_offered_only_while_writes_are_allowed_and_each_action_only_where_i
         thread: true,
         host: true,
         undo: true,
+        notice: false,
     };
     assert_eq!(offered(all).count(), MESSAGE_ACTIONS.len(), "everything applies");
+    let notice: Vec<Action> = offered(ActionCtx { notice: true, ..all }).map(|a| a.action).collect();
+    assert!(!notice.iter().any(|a| matches!(a, Action::Pane(PaneAction::QuickReact(_) | PaneAction::EmojiPick))));
+    assert!(notice.contains(&Action::Pane(PaneAction::Copy)), "{notice:?}");
     let off: Vec<Action> = offered(ActionCtx { writes: false, ..all }).map(|a| a.action).collect();
     assert!(off.iter().all(|a| !crate::app::palette::react::writes(*a)), "{off:?}");
     assert!(MESSAGE_ACTIONS.iter().filter(|a| a.write).all(|a| !off.contains(&a.action)));
