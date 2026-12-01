@@ -269,9 +269,11 @@ pub fn decode(s: &str) -> String {
 
 /// What a piece says as plain text, its people, channels and user groups named by `name`. A
 /// person not known there shows the id (a label is the sender's word, and could name anyone); a
-/// channel not known, the label Slack wrote, else the id; a user group, the label Slack wrote,
-/// else its handle `name` knows (without its `@`), else the id. A link shows its label, and where it goes
-/// too when the label reads as an address that is not provably the link's own ([`real_target`]).
+/// channel not known, the label Slack wrote, else the id; a user group, its handle `name` knows
+/// (without its `@`), else the label the sender wrote (it could name any group: only while the
+/// handle is not known), else the id (a labelled group asks for its workspace's list too). A link
+/// shows its label, and where it goes too when the label reads as an address that is not
+/// provably the link's own ([`real_target`]).
 pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
     match piece {
         Piece::Text(t, _) | Piece::Code(t) => t.clone(),
@@ -280,7 +282,7 @@ pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
             format!("#{}", name(piece).or_else(|| label.clone()).unwrap_or_else(|| id.clone()))
         }
         Piece::Broadcast(w) => format!("@{w}"),
-        Piece::Group { id, label } => match label.clone().or_else(|| name(piece).map(|h| format!("@{h}"))) {
+        Piece::Group { id, label } => match name(piece).map(|h| format!("@{h}")).or_else(|| label.clone()) {
             Some(shown) => shown,
             None => format!("@{id}"),
         },

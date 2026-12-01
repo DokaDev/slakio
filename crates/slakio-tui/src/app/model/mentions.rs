@@ -1,7 +1,7 @@
 //! The names a message's mentions are drawn with: people and channels from the read model, user
 //! groups by the handles of their workspace's list (`usergroups.list`, [`Command::Groups`]). A
-//! workspace's list is asked for once, after the first frame that shows a group by its id alone
-//! (a workspace whose messages name none asks for nothing) once that workspace has booted, and
+//! workspace's list is asked for once, after the first frame that shows a group (its handle comes
+//! before any label the sender wrote; a workspace whose messages name none asks for nothing) once that workspace has booted, and
 //! kept in memory for the run. One that failed for the network or the request budget is asked
 //! again, when such a group shows again, after [`RETRY_AFTER`] ([`RETRY_SOON`] for a busy or
 //! offline backend, the pause Slack asked for when longer), each failure in a row twice as long,
@@ -65,7 +65,7 @@ pub struct Groups {
     /// How many times in a row each workspace's list failed for a while (busy or offline not
     /// counted).
     tries: HashMap<WorkspaceId, u32>,
-    /// The workspaces a frame showed a group of by its id alone, whose list is not asked for.
+    /// The workspaces a frame showed a group of, whose list is not asked for.
     seen: RefCell<Vec<WorkspaceId>>,
 }
 
@@ -154,7 +154,7 @@ impl Groups {
     }
 
     /// Workspace `ws`'s live updates came back after a loss, or it was signed in again: its list
-    /// is asked for again when a frame next shows one of its groups by its id alone (the handles
+    /// is asked for again when a frame next shows one of its groups (the handles
     /// known meanwhile still drawn). One on its way is waited for.
     pub fn again(&mut self, ws: &WorkspaceId) {
         if self.asked.get(ws).is_some_and(Option::is_none) {

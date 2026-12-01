@@ -258,7 +258,7 @@ fn a_label_naming_another_address_still_shows_where_it_goes() {
 /// element is read into text) shows its handle when known, else its id; never a word that names no group.
 /// The label Slack wrote comes first.
 #[test]
-fn a_user_group_shows_its_label_else_its_handle_else_its_id() {
+fn a_user_group_shows_its_handle_else_its_label_else_its_id() {
     let known = |p: &Piece| match p {
         Piece::Group { id, .. } if id == "S0FAKE1" => Some("fake-handle".to_string()),
         _ => None,
@@ -266,6 +266,11 @@ fn a_user_group_shows_its_label_else_its_handle_else_its_id() {
     let shown = |text: &str| -> String { one(text).iter().map(|p| plain(p, &known)).collect() };
     assert_eq!(shown("hi <!subteam^S0FAKE1>"), "hi @fake-handle");
     assert_eq!(shown("hi <!subteam^S0FAKE9>"), "hi @S0FAKE9");
-    assert_eq!(shown("hi <!subteam^S0FAKE1|@ops>"), "hi @ops");
+    assert_eq!(
+        shown("hi <!subteam^S0FAKE1|@security-team>"),
+        "hi @fake-handle",
+        "the sender's label names no other group"
+    );
+    assert_eq!(shown("hi <!subteam^S0FAKE9|@ops>"), "hi @ops", "the handle not known: the label");
     assert_eq!(flat(&parse("<!subteam^S0FAKE1>")), "@S0FAKE1", "nothing known: the id");
 }

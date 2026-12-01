@@ -98,7 +98,7 @@ impl App {
     /// ([`crate::images::Images::ask`]), and for the lists of the workspaces' own emoji it showed
     /// a shortcode of, once booted ([`crate::images::custom::Customs::ask`]), and then for the
     /// photos of the DM rows out of view ([`crate::images::Images::offer_ahead`]); and for the
-    /// user groups of the workspaces it showed a group of by its id alone ([`super::model::Model::ask_groups`]).
+    /// user groups of the workspaces it showed a group of ([`super::model::Model::ask_groups`]).
     /// `true` when something was asked.
     pub fn ask_images(&mut self, now: Instant) -> bool {
         let groups = self.model.ask_groups(&mut self.work.requests, now);
