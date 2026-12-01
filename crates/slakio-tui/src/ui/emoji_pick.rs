@@ -32,7 +32,7 @@ use slakio_core::sanitize::Remote;
 pub(super) fn draw(f: &mut Frame, app: &App) {
     let Some(v) = app.emoji_pick_view() else { return };
     let t = &app.theme;
-    let highlighted = v.items.get(v.at);
+    let highlighted = v.highlighted().and_then(|i| v.items.get(i));
     let keys = if highlighted.is_some_and(|i| i.mine) { Label::EmojiPickKeysRemove } else { Label::EmojiPickKeys };
     let keys = app.i18n.label(keys);
     super::modal(f, app, v.rect, &app.i18n.label(Label::EmojiPickTitle), &keys);
@@ -136,7 +136,7 @@ fn draw_cell(f: &mut Frame, app: &App, v: &PickView, c: Cell, y: u16) {
         let room = usize::from(v.list.right().saturating_sub(x + face.width()));
         f.buffer_mut().set_stringn(x + face.width(), y, format!(" {}", item.count), room, style);
     }
-    if c.item == v.at {
+    if v.highlighted() == Some(c.item) {
         t.paint_selection(f.buffer_mut(), Rect::new(x, y, c.w, 1), Selection::Focused);
     }
 }
@@ -165,7 +165,7 @@ fn draw_result(f: &mut Frame, app: &App, v: &PickView, i: usize, row: Rect) {
         let at = Rect { x: row.x + pad, width: row.width.saturating_sub(pad), ..row };
         f.render_widget(Paragraph::new(Text::from(spans)), at);
     }
-    if i == v.at {
+    if v.highlighted() == Some(i) {
         t.paint_selection(f.buffer_mut(), row, Selection::Focused);
     }
 }

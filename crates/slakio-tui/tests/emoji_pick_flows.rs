@@ -84,6 +84,20 @@ fn unreacted(s: &mut Scripted, target: &Target, name: &str, user: &str) {
     s.pump();
 }
 
+/// Slack's live word that `user`, someone else, added reaction `name` to the message.
+fn reacted(s: &mut Scripted, target: &Target, name: &str, user: &str) {
+    let live = Live::Reaction {
+        workspace: target.workspace().clone(),
+        conversation: target.conversation().clone(),
+        ts: TS,
+        name: EmojiName::parse(name).unwrap(),
+        user: UserId::new(user),
+        added: true,
+    };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
 /// Where `symbol` is drawn on the row under the first row that says `heading`.
 fn cell_of(s: &Scripted, heading: &str, symbol: &str) -> (u16, u16) {
     let buf = s.d.buffer();
@@ -408,4 +422,32 @@ fn frequently_used_keeps_a_name_a_cut_custom_list_may_lack() {
     give_list(&mut s, &lists[0], &["party-blob"], true);
     let row = row_under(&s, "Frequently used");
     assert!(row.contains(":ship-it-now:"), "{}", s.d.screen());
+}
+
+#[test]
+fn enter_sends_the_emoji_highlighted_though_the_list_moved() {
+    let (mut s, target) = opened_at(&[("+1", false)]);
+    s.keys("e right");
+    assert!(s.d.screen().contains("Frequently used"), "{}", s.d.screen());
+    // The first of "Frequently used" highlighted; someone adds another reaction, and every
+    // emoji after the message's own moves one place on.
+    reacted(&mut s, &target, "fire", "U0OTHER1");
+    assert!(row_under(&s, "On this message").contains("\u{1F525}"), "{}", s.d.screen());
+    s.keys("enter");
+    assert_eq!(sent(&s), [("eyes".to_string(), true)], "the one highlighted, not the one now in its place");
+}
+
+#[test]
+fn enter_sends_nothing_once_the_emoji_highlighted_is_gone() {
+    let (mut s, target) = opened_at(&[("tada", false), ("+1", true)]);
+    s.keys("e");
+    // Both who reacted with it take it back: the user's own +1 takes its place.
+    unreacted(&mut s, &target, "tada", "U0OTHER1");
+    unreacted(&mut s, &target, "tada", "U0OTHER2");
+    s.keys("enter");
+    assert!(sent(&s).is_empty(), "never the user's own +1 taken back: {:?}", sent(&s));
+    assert!(picker_open(&s));
+    // A move shows the highlight again, where it is drawn; Enter sends that one.
+    s.keys("right enter");
+    assert_eq!(sent(&s), [("+1".to_string(), false)]);
 }

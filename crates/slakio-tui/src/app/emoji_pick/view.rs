@@ -74,7 +74,7 @@ impl Line {
     }
 
     /// The item of this line nearest `x`.
-    pub(super) fn nearest(&self, x: u16) -> Option<usize> {
+    fn nearest(&self, x: u16) -> Option<usize> {
         match self {
             Line::Cells(cells) => cells.iter().min_by_key(|c| c.x.abs_diff(x)).map(|c| c.item),
             Line::Item(item) => Some(*item),
@@ -95,16 +95,42 @@ pub struct PickView {
     pub input: Rect,
     /// Where the list's lines go.
     pub list: Rect,
+    /// The section of each emoji listed.
+    pub sections: Vec<Section>,
     /// The first line shown.
     pub top: usize,
-    /// The highlighted emoji.
+    /// Where the highlight is drawn: the emoji last chosen, or where it was when that one is
+    /// no longer listed (then `lost`).
     pub at: usize,
+    /// The emoji last chosen is no longer listed (or none was): nothing is highlighted, and
+    /// `Enter` picks nothing until the highlight moves.
+    pub lost: bool,
 }
 
 impl PickView {
     /// The line item `i` is on, and where along it.
     pub fn place(&self, i: usize) -> Option<(usize, u16)> {
         self.lines.iter().enumerate().find_map(|(k, l)| Some((k, l.place(i)?)))
+    }
+
+    /// The highlighted emoji, unless the one chosen is no longer listed.
+    pub fn highlighted(&self) -> Option<usize> {
+        (!self.lost).then_some(self.at)
+    }
+
+    /// Which emoji item `i` is: its section and name.
+    pub fn id(&self, i: usize) -> Option<(Section, String)> {
+        Some((*self.sections.get(i)?, self.items.get(i)?.name.clone()))
+    }
+
+    /// The emoji nearest the highlight on the next row down (`down`) or up, if there is one.
+    pub fn row(&self, down: bool) -> Option<usize> {
+        let (line, x) = self.place(self.at)?;
+        if down {
+            self.lines.iter().skip(line + 1).find_map(|l| l.nearest(x))
+        } else {
+            self.lines[..line].iter().rev().find_map(|l| l.nearest(x))
+        }
     }
 
     /// The emoji drawn at `at`, if one is.
@@ -201,12 +227,16 @@ impl App {
         let room = (size.y + size.height).saturating_sub(y + 4 + 1).clamp(1, LIST_MAX);
         let list_h = u16::try_from(lines.len()).unwrap_or(u16::MAX).clamp(1, room);
         let items: Vec<Item> = flat(&blocks).cloned().collect();
-        let at = pick.at.min(items.len().saturating_sub(1));
+        let sections: Vec<Section> = blocks.iter().flat_map(|b| b.items.iter().map(|_| b.section)).collect();
+        // The emoji chosen, found again by name wherever the list moved it.
+        let found = (pick.chosen.as_ref())
+            .and_then(|(s, n)| items.iter().zip(&sections).position(|(i, sec)| sec == s && i.name == *n));
+        let at = found.unwrap_or(pick.at.min(items.len().saturating_sub(1)));
         let line = lines.iter().position(|l| l.place(at).is_some()).unwrap_or(0);
         let top = scrolled(&lines, usize::from(list_h), pick.top, line);
         let rect = Rect::new(x, y, w, 4 + list_h);
         let input = Rect::new(x + 1, y + 1, w - 2, 1);
         let list = Rect::new(x + 2, y + 3, list_w, list_h);
-        Some(PickView { ws, items, lines, rect, input, list, top, at })
+        Some(PickView { ws, items, lines, rect, input, list, sections, top, at, lost: found.is_none() })
     }
 }

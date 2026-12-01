@@ -6,8 +6,9 @@
 //!
 //! What is typed searches (text: Hangul typed is text, a paste is inserted with its line breaks
 //! and other control and format characters left out, so it never acts as `Enter`). The arrows, `Tab` and
-//! `Ctrl+N` move the highlight; `Enter` picks it and closes the picker (a held `Enter` sends
-//! once); `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on (the
+//! `Ctrl+N` move the highlight, which stays on its emoji when the list moves under it (someone
+//! reacts meanwhile); `Enter` picks it and closes the picker (a held `Enter` sends once), and
+//! picks nothing once that emoji is no longer listed, until the highlight moves; `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on (the
 //! same one still under the pointer); the wheel moves the highlight a row; a press outside closes it. It goes by itself once its
 //! message or pane is gone. While no reaction may be sent it does not open (it says why).
 
@@ -40,8 +41,12 @@ pub(crate) struct EmojiPick {
     target: Target,
     ts: Ts,
     query: String,
-    /// The highlighted emoji (its index in the list, [`flat`]).
+    /// Where the highlight was last drawn (its index in the list, [`flat`]).
     at: usize,
+    /// The emoji last chosen (by a move, a press, or first in the list when it opened or the
+    /// words changed): its section and name. The highlight follows it when the list moves, and
+    /// `Enter` sends only it, never another emoji that took its place.
+    chosen: Option<(Section, String)>,
     /// The first line of the list shown.
     top: usize,
     /// The emoji a left press went down on (its index and name): let go on it, it is picked.
@@ -74,7 +79,9 @@ impl App {
         self.cmdline.close();
         self.tips.hush();
         self.emoji_use.want(target.workspace());
-        self.reacting.pick = Some(EmojiPick { pane, target, ts, query: String::new(), at: 0, top: 0, pressed: None });
+        self.reacting.pick =
+            Some(EmojiPick { pane, target, ts, query: String::new(), at: 0, top: 0, chosen: None, pressed: None });
+        self.pick_first();
     }
 
     /// A key typed in the picker's search line.
@@ -86,8 +93,8 @@ impl App {
             KeyCode::Backspace => {
                 if let Some(p) = self.reacting.pick.as_mut() {
                     p.query.pop();
-                    (p.at, p.top) = (0, 0);
                 }
+                self.pick_first();
             }
             _ => {}
         }
@@ -99,35 +106,55 @@ impl App {
         let Some(p) = self.reacting.pick.as_mut() else { return };
         let room = TYPED_MAX.saturating_sub(p.query.chars().count());
         p.query.extend(text.chars().filter(|c| !c.is_control() && !emoji_format(*c)).take(room));
-        (p.at, p.top) = (0, 0);
+        self.pick_first();
+    }
+
+    /// The highlight on the first emoji listed (the words changed).
+    fn pick_first(&mut self) {
+        let first = self
+            .emoji_pick_blocks()
+            .and_then(|(_, b)| b.iter().find_map(|b| Some((b.section, b.items.first()?.name.clone()))));
+        if let Some(p) = self.reacting.pick.as_mut() {
+            (p.at, p.top, p.chosen) = (0, 0, first);
+        }
     }
 
     pub(in crate::app) fn emoji_pick_action(&mut self, a: EmojiPickAction, now: Instant) {
-        let count = self.emoji_pick_blocks().map_or(0, |(_, b)| flat(&b).count());
-        let Some(p) = self.reacting.pick.as_mut() else { return };
+        if self.reacting.pick.is_none() {
+            return;
+        }
         match a {
             EmojiPickAction::Pick => return self.pick_highlighted(now),
             EmojiPickAction::Close => return self.reacting.pick = None,
-            EmojiPickAction::Next => p.at = (p.at + 1).min(count.saturating_sub(1)),
-            EmojiPickAction::Prev => p.at = p.at.min(count.saturating_sub(1)).saturating_sub(1),
-            EmojiPickAction::Clear => (p.query, p.at, p.top) = (String::new(), 0, 0),
-            EmojiPickAction::Down => self.pick_row(true),
-            EmojiPickAction::Up => self.pick_row(false),
+            EmojiPickAction::Clear => {
+                if let Some(p) = self.reacting.pick.as_mut() {
+                    p.query.clear();
+                }
+                return self.pick_first();
+            }
+            EmojiPickAction::Next | EmojiPickAction::Prev | EmojiPickAction::Down | EmojiPickAction::Up => {
+                self.move_highlight(a);
+            }
         }
         self.keep_pick_top();
     }
 
-    /// The highlight to the nearest emoji of the next row down (`down`) or up, if there is one.
-    fn pick_row(&mut self, down: bool) {
+    /// The highlight moved by `a`, from where it is drawn. From an emoji no longer listed, a
+    /// move first shows the highlight where it is drawn (`Enter` then sends that one).
+    fn move_highlight(&mut self, a: EmojiPickAction) {
         let Some(v) = self.emoji_pick_view() else { return };
-        let Some((line, x)) = v.place(v.at) else { return };
-        let next = if down {
-            v.lines.iter().skip(line + 1).find_map(|l| l.nearest(x))
-        } else {
-            v.lines[..line].iter().rev().find_map(|l| l.nearest(x))
+        let last = v.items.len().saturating_sub(1);
+        let to = match a {
+            _ if v.lost => Some(v.at),
+            EmojiPickAction::Next => Some((v.at + 1).min(last)),
+            EmojiPickAction::Prev => Some(v.at.saturating_sub(1)),
+            EmojiPickAction::Down => v.row(true),
+            EmojiPickAction::Up => v.row(false),
+            _ => None,
         };
-        if let (Some(i), Some(p)) = (next, self.reacting.pick.as_mut()) {
-            p.at = i;
+        let id = to.and_then(|i| Some((i, v.id(i)?)));
+        if let (Some((i, id)), Some(p)) = (id, self.reacting.pick.as_mut()) {
+            (p.at, p.chosen) = (i, Some(id));
         }
     }
 
@@ -140,10 +167,11 @@ impl App {
     }
 
     /// The highlighted emoji, as drawn, sent and the picker closed. While the picker is not
-    /// drawn (the screen too small) nothing is picked.
+    /// drawn (the screen too small), or the emoji chosen is no longer listed, nothing is picked.
     fn pick_highlighted(&mut self, now: Instant) {
-        // Nothing found: nothing to pick, the picker stays.
-        let Some(item) = self.emoji_pick_view().and_then(|v| v.items.get(v.at).cloned()) else { return };
+        // Nothing found, or the one chosen gone: nothing to pick, the picker stays.
+        let view = self.emoji_pick_view();
+        let Some(item) = view.and_then(|v| v.items.get(v.highlighted()?).cloned()) else { return };
         self.pick_item(item, now);
     }
 
@@ -174,7 +202,7 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 p.pressed = hit.and_then(|i| Some((i, v.items.get(i)?.name.clone())));
                 let Some(i) = hit else { return false };
-                p.at = i;
+                (p.at, p.chosen) = (i, v.id(i));
             }
             // Dragged off the emoji pressed: letting go picks nothing.
             MouseEventKind::Drag(MouseButton::Left) if p.pressed.as_ref().is_some_and(|(i, _)| hit != Some(*i)) => {
