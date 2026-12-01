@@ -403,6 +403,17 @@ fn a_notice_of_slacks_offers_no_reaction() {
 }
 
 #[test]
+fn e_on_a_notice_of_slacks_opens_no_picker() {
+    let mut s = ready_with(true, true);
+    s.d.app.select_message(0);
+    s.keys("e");
+    assert!(!picker_open(&s), "{}", s.d.screen());
+    s.d.app.select_message(1);
+    s.keys("e");
+    assert!(picker_open(&s), "the message someone wrote: {}", s.d.screen());
+}
+
+#[test]
 fn a_key_the_menu_does_not_handle_closes_it_and_the_rest_of_its_sequence_is_dropped() {
     let mut s = ready(true);
     // A reaction sent and applied: undo is offered (`u` in the pane and in the menu).
