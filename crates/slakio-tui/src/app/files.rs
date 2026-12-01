@@ -101,7 +101,7 @@ impl App {
     /// user groups of the workspaces it showed a group of by its id alone ([`super::model::Model::ask_groups`]).
     /// `true` when something was asked.
     pub fn ask_images(&mut self, now: Instant) -> bool {
-        let groups = self.model.ask_groups(&mut self.work.requests);
+        let groups = self.model.ask_groups(&mut self.work.requests, now);
         let model = &self.model;
         self.images.customs.booted_only(|ws| model.is_fresh(ws));
         let lists = self.images.customs.ask(&mut self.work.requests, now);

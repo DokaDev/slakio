@@ -2,19 +2,26 @@
 //! groups by the handles of their workspace's list (`usergroups.list`, [`Command::Groups`]). A
 //! workspace's list is asked for once, after the first frame that shows a group by its id alone
 //! (a workspace whose messages name none asks for nothing) once that workspace has booted, and
-//! kept in memory for the run. One that failed is not asked again (its groups show their ids)
-//! until the workspace's live updates come back after a loss, or it is signed in again
-//! ([`Groups::again`]): then the next frame that shows such a group asks once more, the handles
-//! known meanwhile still drawn. Nothing of it is ever said in the status line.
+//! kept in memory for the run. One that failed for the network or the request budget is asked
+//! again, when such a group shows again, after [`RETRY_AFTER`] ([`RETRY_SOON`] for a busy or
+//! offline backend, the pause Slack asked for when longer), each failure in a row twice as long,
+//! at most [`BACKOFF_MAX`] (a busy or offline backend asked nothing of Slack, so it does not
+//! count). One Slack refused (a missing scope, any of its own error codes) is not asked again
+//! (its groups show their ids) until the workspace's live updates come back after a loss, or it
+//! is signed in again ([`Groups::again`]): then the next frame that shows such a group asks once
+//! more, the handles known meanwhile still drawn. Nothing of it is ever said in the status line.
 
 use super::Model;
 use crate::app::requests::Requests;
+use crate::images::custom::BACKOFF_MAX;
+use crate::images::{RETRY_AFTER, RETRY_SOON};
 use crate::mrkdwn::Piece;
-use slakio_core::backend::{Command, Generation};
+use slakio_core::backend::{Command, FailKind, Generation};
 use slakio_core::model::{ConversationId, Target, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Instant;
 
 impl Model {
     /// The name the model knows for a person, channel or user group (its handle, without its
@@ -38,10 +45,10 @@ impl Model {
     }
 
     /// After a frame: the user groups' lists it wanted are asked for, each booted workspace's
-    /// once ([`Groups`]). `true` when something was asked.
-    pub fn ask_groups(&mut self, requests: &mut Requests) -> bool {
+    /// once (a failed one once its wait is over, [`Groups`]). `true` when something was asked.
+    pub fn ask_groups(&mut self, requests: &mut Requests, now: Instant) -> bool {
         let fresh = &self.fresh;
-        self.groups.ask(requests, |ws| fresh.contains(ws))
+        self.groups.ask(requests, |ws| fresh.contains(ws), now)
     }
 }
 
@@ -51,8 +58,13 @@ pub struct Groups {
     /// Each group's handle (sanitised, without its `@`), by workspace and id (the list came).
     handles: HashMap<WorkspaceId, HashMap<String, String>>,
     /// The workspaces whose list was asked for: on its way (its request), or settled (answered
-    /// or failed: not asked again until [`Groups::again`]).
+    /// or refused: not asked again until [`Groups::again`]).
     asked: HashMap<WorkspaceId, Option<Generation>>,
+    /// The workspaces whose list failed for a while, and when it may be asked for again.
+    wait: HashMap<WorkspaceId, Instant>,
+    /// How many times in a row each workspace's list failed for a while (busy or offline not
+    /// counted).
+    tries: HashMap<WorkspaceId, u32>,
     /// The workspaces a frame showed a group of by its id alone, whose list is not asked for.
     seen: RefCell<Vec<WorkspaceId>>,
 }
@@ -70,14 +82,16 @@ impl Groups {
         self.handles.get(ws)?.get(id).cloned()
     }
 
-    /// After a frame: the lists it wanted of the workspaces `booted` are asked for, each once.
-    /// `true` when something was asked.
-    fn ask(&mut self, requests: &mut Requests, booted: impl Fn(&WorkspaceId) -> bool) -> bool {
+    /// After a frame at `now`: the lists it wanted of the workspaces `booted` are asked for, each
+    /// once (a failed one once its wait is over). `true` when something was asked.
+    fn ask(&mut self, requests: &mut Requests, booted: impl Fn(&WorkspaceId) -> bool, now: Instant) -> bool {
         let mut asked = false;
         for ws in self.seen.take() {
-            if self.asked.contains_key(&ws) || !booted(&ws) {
+            let waiting = self.wait.get(&ws).is_some_and(|at| *at > now);
+            if self.asked.contains_key(&ws) || waiting || !booted(&ws) {
                 continue;
             }
+            self.wait.remove(&ws);
             let id = requests.ask(Some(ws.clone()), Command::Groups);
             self.asked.insert(ws, Some(id));
             asked = true;
@@ -90,16 +104,53 @@ impl Groups {
         let Some(ws) = self.waiting(id) else { return false };
         let handles = groups.into_iter().map(|(id, h)| (id, h.line().into_string())).filter(|(_, h)| !h.is_empty());
         self.handles.insert(ws.clone(), handles.collect());
+        self.tries.remove(&ws);
         self.asked.insert(ws, None);
         true
     }
 
-    /// The list of request `id` failed: its groups show their ids, and it is not asked again
+    /// The list of request `id` failed (`kind`) at `now`: its groups show their ids meanwhile.
+    /// One that failed for a while is asked again once its wait is over; one Slack refused not
     /// until [`Groups::again`]. `true` when it was one of these.
-    pub fn failed(&mut self, id: Generation) -> bool {
+    pub fn failed(&mut self, id: Generation, kind: &FailKind, now: Instant) -> bool {
         let Some(ws) = self.waiting(id) else { return false };
-        self.asked.insert(ws, None);
+        let tries = self.tries.entry(ws.clone()).or_insert(0);
+        // A busy or offline backend never asked Slack: no try of the list.
+        if !matches!(kind, FailKind::Busy | FailKind::Offline) {
+            *tries = tries.saturating_add(1);
+        }
+        let backoff = RETRY_AFTER.saturating_mul(1 << tries.saturating_sub(1).min(16)).min(BACKOFF_MAX);
+        let wait = match kind {
+            FailKind::Busy | FailKind::Offline => Some(RETRY_SOON),
+            FailKind::RateLimited { retry_after } => {
+                Some(backoff.max(retry_after.unwrap_or_default().min(BACKOFF_MAX)))
+            }
+            k if k.retryable() || *k == FailKind::CapReached => Some(backoff),
+            _ => None,
+        };
+        match wait {
+            Some(wait) => {
+                self.asked.remove(&ws);
+                self.wait.insert(ws, now + wait);
+            }
+            None => {
+                self.asked.insert(ws, None);
+            }
+        }
         true
+    }
+
+    /// When the first failed list may be asked again (the loop wakes then, [`Groups::woke`]).
+    pub fn retry_at(&self) -> Option<Instant> {
+        self.wait.values().min().copied()
+    }
+
+    /// The loop woke at `now`: the waits that are over end (the next frame that shows such a
+    /// group asks). `true` when one did, so a frame is drawn.
+    pub fn woke(&mut self, now: Instant) -> bool {
+        let before = self.wait.len();
+        self.wait.retain(|_, at| *at > now);
+        self.wait.len() != before
     }
 
     /// Workspace `ws`'s live updates came back after a loss, or it was signed in again: its list
@@ -115,6 +166,8 @@ impl Groups {
     pub fn forget(&mut self, ws: &WorkspaceId) {
         self.handles.remove(ws);
         self.asked.remove(ws);
+        self.wait.remove(ws);
+        self.tries.remove(ws);
     }
 
     /// The workspace whose list request `id` is.

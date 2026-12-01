@@ -354,7 +354,7 @@ impl App {
             return false;
         }
         // A workspace's user groups not read: they show their ids (never said).
-        if self.model.groups.failed(id) {
+        if self.model.groups.failed(id, &kind, now) {
             return false;
         }
         if self.download_failed(id, &kind, now) {
