@@ -48,6 +48,7 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Cancel { .. }
         | Command::Image { .. }
         | Command::Emoji
+        | Command::Groups
         | Command::React { .. } => request.workspace.as_ref(),
     }
 }
@@ -119,6 +120,7 @@ fn ends(event: &Event) -> bool {
             | Event::Cancelled { .. }
             | Event::Image { .. }
             | Event::Emoji { .. }
+            | Event::Groups { .. }
             | Event::Reacted(_)
             | Event::Failed { .. }
     )

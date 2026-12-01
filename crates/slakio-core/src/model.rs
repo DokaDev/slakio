@@ -343,6 +343,10 @@ pub struct Reaction {
 /// The most people a [`Reaction`] names.
 pub const REACTION_USERS_MAX: usize = 50;
 
+/// The most people of a [`Reaction`] a tip names (the user counts as one), and so the most of
+/// them looked up by name; the rest are counted.
+pub const REACTION_NAMED_MAX: usize = 3;
+
 /// The most reactions (names) a message keeps: the first ones read, and a live one of a new name
 /// only while there is room ([`react`]).
 pub const REACTIONS_MAX: usize = 64;

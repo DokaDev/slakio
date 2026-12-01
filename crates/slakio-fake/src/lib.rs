@@ -40,6 +40,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+/// The user groups `usergroups.list` answers with, invented: each one's id and handle.
+pub const USERGROUPS: &[(&str, &str)] = &[("S0FAKE1", "fake-handle"), ("S0FAKE2", "fake-oncall")];
+
 /// A request as the server received it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logged {

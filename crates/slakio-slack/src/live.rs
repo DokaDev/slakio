@@ -139,8 +139,8 @@ enum End {
     SignedOut,
 }
 
-/// An update on its way to the UI, and the author whose name it waits for, if one.
-type Out = (Live, Option<String>);
+/// An update on its way to the UI, and the people whose names it waits for (its author).
+type Out = (Live, Vec<String>);
 
 /// Run the live updates of `client`'s workspace until the network is switched off or the UI is
 /// gone, pushing them on `tx`.
@@ -178,7 +178,7 @@ pub(crate) async fn run(client: Arc<Client>, ctx: Arc<Session>, tx: mpsc::Sender
         let (hello, wait, held, woke) = match ended {
             End::Stop => return,
             End::SignedOut => {
-                let _ = out.send((Live::Connection { workspace: ws, state: Connection::SignedOut }, None)).await;
+                let _ = out.send((Live::Connection { workspace: ws, state: Connection::SignedOut }, Vec::new())).await;
                 return;
             }
             End::Off => {
@@ -199,7 +199,7 @@ pub(crate) async fn run(client: Arc<Client>, ctx: Arc<Session>, tx: mpsc::Sender
         if told != Some(state) {
             told = Some(state);
             let lost = Live::Connection { workspace: ws.clone(), state };
-            if out.send((lost, None)).await.is_err() {
+            if out.send((lost, Vec::new())).await.is_err() {
                 return;
             }
         }
@@ -242,7 +242,7 @@ async fn recount(client: Arc<Client>, ws: WorkspaceId, out: mpsc::Sender<Out>) {
         .map(|(id, (unread, mentions))| (ConversationId::new(id), unread, mentions))
         .collect();
     counts.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-    let _ = out.send((Live::Counts { workspace: ws, counts }, None)).await;
+    let _ = out.send((Live::Counts { workspace: ws, counts }, Vec::new())).await;
 }
 
 /// [`resection`] on a task of its own, until signed out or the sender returned is dropped (the
@@ -289,7 +289,7 @@ async fn resection(
         let listed = crate::sections::fetch(&client).await;
         let placing = ctx.placing.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some(live) = placing.update(listed, client.diag())
-            && out.send((live, None)).await.is_err()
+            && out.send((live, Vec::new())).await.is_err()
         {
             return;
         }
@@ -305,7 +305,9 @@ pub(crate) async fn push(tx: &mpsc::Sender<Envelope>, live: Live) -> Result<(), 
 
 /// Hand the updates on `rx` to the UI on `tx`, in order. The new authors of those waiting are
 /// looked up together (in the background share of the budget, [`NAME_WAIT`] at most), each once
-/// a run, so their messages show their names.
+/// a run, so their messages show their names. The first few who reacted to a message of a
+/// conversation the user read are looked up after it is handed on, on a task of their own
+/// ([`crate::adapter::reacted`]): a message never waits for them.
 async fn outbox(client: Arc<Client>, ctx: Arc<Session>, mut rx: mpsc::Receiver<Out>, tx: mpsc::Sender<Envelope>) {
     let mut asked: HashSet<String> = HashSet::new();
     while let Some(first) = rx.recv().await {
@@ -316,20 +318,38 @@ async fn outbox(client: Arc<Client>, ctx: Arc<Session>, mut rx: mpsc::Receiver<O
             held.push(more);
         }
         let wanted: Vec<String> =
-            held.iter().filter_map(|(_, who)| who.clone()).filter(|who| asked.insert(who.clone())).collect();
+            held.iter().flat_map(|(_, who)| who.iter().cloned()).filter(|who| asked.insert(who.clone())).collect();
         if !wanted.is_empty() {
             let lookup = ctx.people.names(&client, &wanted, Priority::Background);
             let named = tokio::time::timeout(NAME_WAIT, lookup).await.unwrap_or_default();
             for (live, who) in &mut held {
-                if let (Live::Message { users, .. }, Some(who)) = (live, who.as_ref()) {
-                    users.extend(named.iter().filter(|u| u.id.as_str() == who).cloned());
+                if let Live::Message { users, .. } = live {
+                    users.extend(named.iter().filter(|u| who.iter().any(|w| w == u.id.as_str())).cloned());
                 }
             }
         }
+        let reacted: Vec<_> = {
+            let opened = ctx.opened.lock().unwrap_or_else(PoisonError::into_inner);
+            (held.iter())
+                .filter_map(|(live, _)| match live {
+                    Live::Message { conversation, message, .. }
+                        if !message.reactions.is_empty() && opened.contains(conversation) =>
+                    {
+                        Some(message.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         for (live, _) in held {
             if push(&tx, live).await.is_err() {
                 return;
             }
+        }
+        let who = crate::adapter::reactors(&ctx, &reacted);
+        if !who.is_empty() {
+            let (client, ctx, tx) = (Arc::clone(&client), Arc::clone(&ctx), tx.clone());
+            tokio::spawn(async move { crate::adapter::reacted(&client, &ctx, &tx, &who).await });
         }
     }
 }
@@ -413,7 +433,7 @@ async fn connection(
             }
         };
         let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let mut who = None;
+        let mut who = Vec::new();
         let live = match events::frame(&text, me.as_ref()) {
             Frame::Hello if hello.is_none() => {
                 hello = Some(Instant::now());
@@ -472,9 +492,9 @@ fn reacted(ws: &WorkspaceId, f: Frame) -> Option<Live> {
     Some(Live::Reaction { workspace: ws.clone(), conversation, ts, name, user, added })
 }
 
-/// Message frame `f` as the UI's update, and its author when they should be named first (`me`:
-/// the user).
-fn posted(ctx: &Session, ws: &WorkspaceId, me: Option<&UserId>, f: Frame) -> Option<(Live, Option<String>)> {
+/// Message frame `f` as the UI's update, and the people who should be named first: its author,
+/// never the user (`me`). Who reacted to it is named after it ([`outbox`]).
+fn posted(ctx: &Session, ws: &WorkspaceId, me: Option<&UserId>, f: Frame) -> Option<(Live, Vec<String>)> {
     let Frame::Message { conversation, thread, broadcast, changed, mention, message, bots } = f else { return None };
     let author = message.user.as_str().to_string();
     let users: Vec<User> = bots.into_iter().map(|(id, b)| bot(ws.as_str(), id, b)).collect();
@@ -482,8 +502,10 @@ fn posted(ctx: &Session, ws: &WorkspaceId, me: Option<&UserId>, f: Frame) -> Opt
     // A new author is named only in a conversation the user read: the socket brings every
     // conversation's messages, and a large workspace has many authors.
     let opened = ctx.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(&conversation);
-    let who =
-        (opened && users.is_empty() && !author.is_empty() && me.is_none_or(|m| m.as_str() != author)).then_some(author);
+    let mut who = Vec::new();
+    if opened && users.is_empty() && !author.is_empty() && me.is_none_or(|m| m.as_str() != author) {
+        who.push(author);
+    }
     let workspace = ws.clone();
     Some((Live::Message { workspace, conversation, thread, broadcast, changed, mention, message, users }, who))
 }

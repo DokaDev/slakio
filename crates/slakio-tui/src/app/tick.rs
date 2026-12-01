@@ -6,7 +6,8 @@ use std::time::Instant;
 
 impl App {
     /// When the screen changes next by itself, if ever (the loop sleeps until then): a notice
-    /// goes away, the which-key popup shows, a tip shows, or a moving picture's next frame is due.
+    /// goes away, the which-key popup shows, a tip shows, a moving picture's next frame is due,
+    /// or a failed list of user groups may be asked again.
     pub fn deadline(&self) -> Option<Instant> {
         let guide = self.guide.at.filter(|_| !self.guide.shown && !self.keys.pending().is_empty());
         let pictures = self.images.retry_at();
@@ -17,6 +18,7 @@ impl App {
             self.search_deadline(),
             self.activity_deadline(),
             pictures,
+            self.model.groups.retry_at(),
             self.images.frame_at(),
             self.tip_deadline(),
             self.undo_deadline(),
@@ -31,6 +33,7 @@ impl App {
         changed |= self.search_tick(now);
         changed |= self.activity_tick(now);
         changed |= self.images.woke(now);
+        changed |= self.model.groups.woke(now);
         changed |= self.images.advance(now);
         changed |= self.tip_tick(now);
         changed |= self.undo_tick(now);

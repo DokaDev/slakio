@@ -59,8 +59,8 @@ pub enum Piece {
     Channel { id: String, label: Option<String>, marks: Marks },
     /// `@here`, `@channel`, `@everyone`: the word.
     Broadcast(String),
-    /// A user group (`<!subteam^S1|@team>`): its label, if any.
-    Group(Option<String>),
+    /// A user group, by id; the label Slack wrote with it, if any (`<!subteam^S1|@team>`).
+    Group { id: String, label: Option<String> },
     /// A link: its address and the text shown for it, if any (`<https://x|text>`).
     Link { url: String, label: Option<String>, marks: Marks },
 }
@@ -85,7 +85,7 @@ pub fn parse(text: &str) -> Vec<Block> {
         let code = &after[..close];
         let code = code.strip_prefix('\n').unwrap_or(code);
         let code = code.strip_suffix('\n').unwrap_or(code);
-        out.extend(code.split('\n').map(|l| Block::Code(decode(l))));
+        out.extend(code.split('\n').map(|l| Block::Code(unjoined(decode(l), &[]))));
         rest = &after[close + 3..];
         rest = rest.strip_prefix('\n').unwrap_or(rest);
         if rest.is_empty() {
@@ -151,7 +151,7 @@ fn inline(s: &str, marks: Marks, out: &mut Vec<Piece>) {
                             let label = label.map(|l| unjoined(emoji::replace(&l), out)).filter(|l| !l.is_empty());
                             Piece::Link { url, label, marks }
                         }
-                        Piece::Group(label) => Piece::Group(label.map(|l| unjoined(l, out))),
+                        Piece::Group { id, label } => Piece::Group { id, label: label.map(|l| unjoined(l, out)) },
                         Piece::Text(t, m) => Piece::Text(unjoined(t, out), m),
                         other => other,
                     };
@@ -181,11 +181,13 @@ fn inline(s: &str, marks: Marks, out: &mut Vec<Piece>) {
 
 /// `t` without the combining marks it starts with when pieces `before` it are on its line: with
 /// the delimiter between them gone they would join the marks of the character before, past what
-/// the sanitiser keeps on one character.
+/// the sanitiser keeps on one character. First on its line, `t` loses the variation selectors it
+/// starts with: the delimiter they selected is gone, and the sanitiser keeps none alone.
 fn unjoined(t: String, before: &[Piece]) -> String {
     use unicode_segmentation::UnicodeSegmentation;
     if before.is_empty() {
-        return t;
+        let lone = t.len() - t.trim_start_matches(|c| matches!(c, '\u{FE00}'..='\u{FE0F}')).len();
+        return if lone == 0 { t } else { t[lone..].to_string() };
     }
     let joined = format!("a{t}").graphemes(true).next().map_or(1, str::len) - 1;
     if joined == 0 { t } else { t[joined..].to_string() }
@@ -250,7 +252,7 @@ fn entity(inner: &str, marks: Marks) -> Option<Piece> {
             let name = &what[1..];
             match name {
                 "here" | "channel" | "everyone" => Piece::Broadcast(name.to_string()),
-                _ if name.starts_with("subteam^") => Piece::Group(label),
+                _ if name.starts_with("subteam^") => Piece::Group { id: name["subteam^".len()..].to_string(), label },
                 // A date and anything else Slack may add: the text it gives for it.
                 _ => Piece::Text(label.unwrap_or_default(), marks),
             }
@@ -267,10 +269,13 @@ pub fn decode(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
-/// What a piece says as plain text, its people and channels named by `name`. A person not
-/// known there shows the id (a label is the sender's word, and could name anyone); a channel
-/// not known, the label Slack wrote, else the id. A link shows its label, and where it goes
-/// too when the label reads as an address that is not provably the link's own ([`real_target`]).
+/// What a piece says as plain text, its people, channels and user groups named by `name`. A
+/// person not known there shows the id (a label is the sender's word, and could name anyone); a
+/// channel not known, the label Slack wrote, else the id; a user group, its handle `name` knows
+/// (without its `@`), else the label the sender wrote (it could name any group: only while the
+/// handle is not known), else the id (a labelled group asks for its workspace's list too). A link
+/// shows its label, and where it goes too when the label reads as an address that is not
+/// provably the link's own ([`real_target`]).
 pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
     match piece {
         Piece::Text(t, _) | Piece::Code(t) => t.clone(),
@@ -279,7 +284,10 @@ pub fn plain(piece: &Piece, name: &dyn Fn(&Piece) -> Option<String>) -> String {
             format!("#{}", name(piece).or_else(|| label.clone()).unwrap_or_else(|| id.clone()))
         }
         Piece::Broadcast(w) => format!("@{w}"),
-        Piece::Group(label) => label.clone().unwrap_or_else(|| "@group".to_string()),
+        Piece::Group { id, label } => match name(piece).map(|h| format!("@{h}")).or_else(|| label.clone()) {
+            Some(shown) => shown,
+            None => format!("@{id}"),
+        },
         Piece::Link { url, label: Some(label), .. } => match real_target(url, label) {
             Some(real) => format!("{label} → {real}"),
             None => label.clone(),

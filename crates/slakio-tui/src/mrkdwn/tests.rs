@@ -81,7 +81,8 @@ fn people_channels_broadcasts_groups_and_links() {
         ]
     );
     assert_eq!(one("<!here>"), [Piece::Broadcast("here".into())]);
-    assert_eq!(one("<!subteam^S1|@ops>"), [Piece::Group(Some("@ops".into()))]);
+    assert_eq!(one("<!subteam^S1|@ops>"), [Piece::Group { id: "S1".into(), label: Some("@ops".into()) }]);
+    assert_eq!(one("<!subteam^S0FAKE1>"), [Piece::Group { id: "S0FAKE1".into(), label: None }]);
     assert_eq!(one("<!date^1392734382^{date}|Feb 18>"), [t("Feb 18", N)]);
     assert_eq!(
         one("<https://x.example/a?b=1&amp;c=2|the docs>"),
@@ -173,6 +174,32 @@ fn hostile_texts_stay_sanitised() {
     }
 }
 
+/// The text the proptest found: the marks around a variation selector were all it had to select.
+#[test]
+fn a_selector_left_alone_by_its_marks_reads_safely() {
+    let safe = Remote::new("*\u{fe00}*\u{fffc}").block();
+    assert_eq!(self::safe(&flat(&parse(safe.as_str()))), Ok(()));
+}
+
+/// A variation selector whose character was markup goes with it, at the start of a line, of a
+/// code span, of a quote and of a code block line; one after a character stays.
+#[test]
+fn a_selector_goes_with_the_markup_it_selected() {
+    for (text, shown) in [
+        ("*\u{fe0f}*", ""),
+        ("_\u{fe0e}x_", "x"),
+        ("`\u{fe0f}`", ""),
+        ("&gt;\u{fe0f} x", ">  x"),
+        ("a\n~\u{fe00}~", "a\n"),
+        ("x\u{fe0f}*\u{fe00}*", "x\u{fe0f}"),
+    ] {
+        assert_eq!(flat(&parse(text)), shown, "{text:?}");
+    }
+    assert!(matches!(parse("```\u{fe0f}x```").as_slice(), [Block::Code(c)] if c == "x"));
+    assert_eq!(one("*\u{2764}\u{fe0f}*"), [t("\u{2764}\u{fe0f}", B)]);
+    assert_eq!(one("a \u{2764}\u{fe0f}"), [t("a \u{2764}\u{fe0f}", N)]);
+}
+
 /// A closing mark looked for past [`REACH`] bytes: the look-ahead ends inside a character of
 /// several bytes (Hangul, CJK, emoji) at every offset, behind every mark and every pass-over.
 #[test]
@@ -251,4 +278,25 @@ fn a_label_naming_another_address_still_shows_where_it_goes() {
         let shown = flat(&parse(link));
         assert!(shown.contains("bank.example") && shown.ends_with(" \u{2192} evil.example"), "{link}: {shown}");
     }
+}
+
+/// A user group named by its id alone (as Slack writes it now, and as a rich-text `usergroup`
+/// element is read into text) shows its handle when known, else its id; never a word that names no group.
+/// The label Slack wrote comes first.
+#[test]
+fn a_user_group_shows_its_handle_else_its_label_else_its_id() {
+    let known = |p: &Piece| match p {
+        Piece::Group { id, .. } if id == "S0FAKE1" => Some("fake-handle".to_string()),
+        _ => None,
+    };
+    let shown = |text: &str| -> String { one(text).iter().map(|p| plain(p, &known)).collect() };
+    assert_eq!(shown("hi <!subteam^S0FAKE1>"), "hi @fake-handle");
+    assert_eq!(shown("hi <!subteam^S0FAKE9>"), "hi @S0FAKE9");
+    assert_eq!(
+        shown("hi <!subteam^S0FAKE1|@security-team>"),
+        "hi @fake-handle",
+        "the sender's label names no other group"
+    );
+    assert_eq!(shown("hi <!subteam^S0FAKE9|@ops>"), "hi @ops", "the handle not known: the label");
+    assert_eq!(flat(&parse("<!subteam^S0FAKE1>")), "@S0FAKE1", "nothing known: the id");
 }

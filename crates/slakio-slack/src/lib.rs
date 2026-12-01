@@ -52,6 +52,7 @@ pub mod download;
 pub(crate) mod emoji;
 pub mod error;
 pub mod governor;
+pub(crate) mod groups;
 pub(crate) mod http;
 pub mod live;
 pub mod login;

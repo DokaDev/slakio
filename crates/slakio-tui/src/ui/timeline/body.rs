@@ -156,7 +156,7 @@ fn runs_of(
         }
         Piece::Channel { marks, .. } => vec![(text, marked(t.mention(false), *marks))],
         Piece::Broadcast(_) => vec![(text, t.mention(true))],
-        Piece::Group(_) => vec![(text, t.mention(false))],
+        Piece::Group { .. } => vec![(text, t.mention(false))],
         // Only a link that opens looks like one; a link that runs code says nowhere it goes.
         Piece::Link { url, label, marks } => {
             let real = label.as_deref().and_then(|l| real_target(url, l));

@@ -102,6 +102,8 @@ impl Backend for DemoBackend {
                     truncated: false,
                 }
             }
+            // The demo's messages name no user group.
+            Command::Groups => Event::Groups { groups: Vec::new() },
             // Every download is answered as it is asked for: none is still on its way.
             Command::Cancel { request } => Event::Cancelled { request, stopping: false },
             // Kept in memory: nothing is sent anywhere.

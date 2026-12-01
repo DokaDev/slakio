@@ -97,9 +97,11 @@ impl App {
     /// After a frame: ask the backend for the pictures it would have shown and does not have
     /// ([`crate::images::Images::ask`]), and for the lists of the workspaces' own emoji it showed
     /// a shortcode of, once booted ([`crate::images::custom::Customs::ask`]), and then for the
-    /// photos of the DM rows out of view ([`crate::images::Images::offer_ahead`]). `true` when
-    /// something was asked.
+    /// photos of the DM rows out of view ([`crate::images::Images::offer_ahead`]); and for the
+    /// user groups of the workspaces it showed a group of ([`super::model::Model::ask_groups`]).
+    /// `true` when something was asked.
     pub fn ask_images(&mut self, now: Instant) -> bool {
+        let groups = self.model.ask_groups(&mut self.work.requests, now);
         let model = &self.model;
         self.images.customs.booted_only(|ws| model.is_fresh(ws));
         let lists = self.images.customs.ask(&mut self.work.requests, now);
@@ -109,7 +111,7 @@ impl App {
         let photos = self.settings.photos && self.settings.avatars;
         let dms = if self.images.wants_ahead(photos) { self.dm_photos() } else { Vec::new() };
         self.images.offer_ahead(photos, dms);
-        let asked = self.images.ask(&mut self.work.requests, now) | lists;
+        let asked = self.images.ask(&mut self.work.requests, now) | lists | groups;
         // Looks in the cache on disk run off the loop's thread, as decodes do.
         self.effects.extend(self.images.take_lookups().into_iter().map(Effect::Decode));
         asked

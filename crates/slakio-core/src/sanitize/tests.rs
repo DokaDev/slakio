@@ -109,6 +109,8 @@ fn joiners_stay_inside_emoji_and_one_selector_after_a_character() {
     assert_eq!(line(family), family);
     assert_eq!(line("\u{2764}\u{FE0F}\u{FE0E}"), "\u{2764}\u{FE0F}");
     assert_eq!(line("\u{FE0F}x"), "x", "nothing to select");
+    assert_eq!(block("\u{FE00}x\n\u{FE0F}y\u{E0100}"), "x\ny", "nothing to select in a block either");
+    assert_eq!(block("*\u{FE00}*"), "*\u{FE00}*", "a delimiter is a character here; reading drops it");
     assert_eq!(line("\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}"), "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}");
 }
 

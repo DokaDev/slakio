@@ -108,6 +108,9 @@ pub enum Command {
     /// The request's workspace's own emoji (Slack's `emoji.list`), read in the background:
     /// answered with [`Event::Emoji`].
     Emoji,
+    /// The request's workspace's user groups (Slack's `usergroups.list`, without their members),
+    /// read in the background: answered with [`Event::Groups`].
+    Groups,
     /// Add (`add`) or remove the user's own reaction `name` on the message at `ts` of
     /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
     /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
@@ -134,6 +137,7 @@ impl Command {
             | Command::Cancel { .. }
             | Command::Image { .. }
             | Command::Emoji
+            | Command::Groups
             | Command::Reread { .. } => false,
             Command::Save { .. } | Command::React { .. } => true,
         }
@@ -337,6 +341,10 @@ pub enum Event {
         emoji: Vec<(String, crate::images::emoji::Custom)>,
         truncated: bool,
     },
+    /// Each user group's id and handle (without its `@`) a [`Command::Groups`] asked for.
+    Groups {
+        groups: Vec<(String, crate::sanitize::Remote)>,
+    },
     /// How a [`Command::React`] ended ([`Reacted`]). A write's only answer: it is never
     /// [`Event::Failed`], so nothing that asks again after a failure ever sees it.
     Reacted(Box<Reacted>),
@@ -387,6 +395,9 @@ pub enum Live {
     /// People of `workspace` whose profile changed (a new photo, none of their own any more, a
     /// new name): each replaces what the UI knows of them; one it does not know is left out.
     People { workspace: WorkspaceId, users: Vec<User> },
+    /// People of `workspace` who reacted to messages the UI was given, named after those came
+    /// (a page never waits for them): added to what the UI knows, like a page's people.
+    Named { workspace: WorkspaceId, users: Vec<User> },
     /// The own emoji of `workspace` changed (one added, removed or renamed): its list, when the
     /// UI has it, is patched in place ([`crate::images::emoji::apply`]), nothing asked.
     Emoji { workspace: WorkspaceId, change: crate::images::emoji::Change },

@@ -113,6 +113,8 @@ pub struct Model {
     pub notices: activity::Notices,
     /// Photos no one may show any more, for the terminal to drop ([`Model::take_gone_photos`]).
     gone_photos: Vec<String>,
+    /// The workspaces' user groups' handles, as far as read.
+    pub groups: mentions::Groups,
 }
 
 /// Whether anything may be sent.
@@ -146,6 +148,7 @@ impl Model {
             net: Net::default(),
             notices: activity::Notices::default(),
             gone_photos: Vec::new(),
+            groups: mentions::Groups::default(),
         };
         m.index_users();
         m
@@ -523,25 +526,6 @@ impl Model {
         i.map(|i| &self.snapshot.users[i])
     }
 
-    /// The name the model knows for a person or channel a message of `ws` names (sanitised).
-    pub fn named(&self, ws: &WorkspaceId, piece: &crate::mrkdwn::Piece) -> Option<String> {
-        use crate::mrkdwn::Piece;
-        match piece {
-            // A bot's author id of one name it posted as (`<bot>~<hash>`) is no person to
-            // mention: a sender could make it name anyone.
-            Piece::User { id, .. } if id.contains('~') => None,
-            Piece::User { id, .. } => {
-                self.user(ws, &UserId::new(id.as_str())).map(|u| u.display_name.line().into_string())
-            }
-            Piece::Channel { id, .. } => {
-                let conversation = slakio_core::model::ConversationId::new(id.as_str());
-                self.target(&Target::Conversation { workspace: ws.clone(), conversation })
-                    .map(|c| c.name.line().into_string())
-            }
-            _ => None,
-        }
-    }
-
     pub fn workspace(&self, id: &WorkspaceId) -> Option<&Workspace> {
         self.snapshot.workspaces.iter().find(|w| &w.id == id)
     }
@@ -587,6 +571,7 @@ impl Model {
 
 pub mod activity;
 mod forget;
+mod mentions;
 mod photos;
 mod rows;
 pub use rows::Sorting;

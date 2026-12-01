@@ -125,6 +125,8 @@ pub(crate) struct Session {
     pub(crate) opened: std::sync::Mutex<std::collections::HashSet<ConversationId>>,
     /// What places the conversations of the last boot in the sidebar's sections.
     pub(crate) placing: std::sync::Mutex<crate::sidebar::Placing>,
+    /// Slack's code when it refused the user groups ([`crate::groups`]): never asked again.
+    pub(crate) groups_refused: std::sync::Mutex<Option<String>>,
 }
 
 pub use crate::people::LOOKUP_BATCH;
@@ -150,8 +152,15 @@ async fn supersede(older: Option<InFlight>, tx: &mpsc::Sender<Envelope>) -> bool
 }
 
 /// Carry out request `id` (`work`) on a task of its own, answered once: by the task, or as
-/// superseded ([`supersede`]), whichever comes first.
-fn spawn_once<W>(tasks: &mut JoinSet<()>, tx: mpsc::Sender<Envelope>, id: Generation, work: W) -> InFlight
+/// superseded ([`supersede`]), whichever comes first. With `named`, the people who reacted to a
+/// page's messages are looked up once it is answered ([`reacted`]).
+fn spawn_once<W>(
+    tasks: &mut JoinSet<()>,
+    tx: mpsc::Sender<Envelope>,
+    id: Generation,
+    named: Option<(Arc<Client>, Arc<Session>)>,
+    work: W,
+) -> InFlight
 where
     W: std::future::Future<Output = Result<Event, SlackError>> + Send + 'static,
 {
@@ -160,10 +169,34 @@ where
     let task = tasks.spawn(async move {
         let result = work.await;
         if !once.swap(true, Ordering::SeqCst) {
+            let who = match (&named, &result) {
+                (Some((_, ctx)), Ok(Event::History(page))) => reactors(ctx, &page.messages),
+                _ => Vec::new(),
+            };
             answer(&tx, id, result).await;
+            if let Some((client, ctx)) = named {
+                reacted(&client, &ctx, &tx, &who).await;
+            }
         }
     });
     InFlight { id, task, answered }
+}
+
+/// The first few who reacted to `messages` ([`crate::people::reactors`]), never the user.
+pub(crate) fn reactors(ctx: &Session, messages: &[Message]) -> Vec<String> {
+    let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    crate::people::reactors(messages, me.as_ref()).0
+}
+
+/// The people of `who` (who reacted, [`reactors`]) not known yet, looked up in the background
+/// share after the page or message they reacted to was answered (which never waits for them),
+/// and pushed to the UI as [`Live::Named`](slakio_core::backend::Live::Named).
+pub(crate) async fn reacted(client: &Client, ctx: &Session, tx: &mpsc::Sender<Envelope>, who: &[String]) {
+    let users = ctx.people.reactors(client, who).await;
+    if let (false, Some(ws)) = (users.is_empty(), ctx.people.team()) {
+        let workspace = slakio_core::model::WorkspaceId::new(ws);
+        let _ = crate::live::push(tx, slakio_core::backend::Live::Named { workspace, users }).await;
+    }
 }
 
 /// The conversation `command` reads, remembered as read this session.
@@ -196,13 +229,14 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             continue;
         }
         let (client, tx, ctx) = (Arc::clone(&client), end.tx.clone(), Arc::clone(&session));
+        let then = Some((Arc::clone(&client), Arc::clone(&ctx)));
         let Request { id, command, .. } = request;
         opened(&session, &command);
         let dated = matches!(command, Command::Dated { .. });
         match command {
             Command::Boot => crate::boot::spawn(&mut tasks, client, ctx, (tx, id)),
-            Command::Catchup { target, limit } => paged(&mut tasks, tx, id, catch_up(client, ctx, target, limit)),
-            Command::Reread { target, at } => paged(&mut tasks, tx, id, reread(client, ctx, target, at)),
+            Command::Catchup { target, limit } => paged(&mut tasks, tx, id, then, catch_up(client, ctx, target, limit)),
+            Command::Reread { target, at } => paged(&mut tasks, tx, id, then, reread(client, ctx, target, at)),
             Command::History { target, before, limit } => {
                 if !supersede(in_flight.remove(&target), &end.tx).await {
                     return;
@@ -215,7 +249,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                     }
                     history(&client, &ctx, target, before, limit).await.map(|p| Event::History(Box::new(p)))
                 };
-                in_flight.insert(key, spawn_once(&mut tasks, tx, id, work));
+                in_flight.insert(key, spawn_once(&mut tasks, tx, id, then, work));
             }
             // A link opened, or a date: a request the user waits for, like an open, but never
             // debounced.
@@ -232,7 +266,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                     };
                     page.map(|p| Event::History(Box::new(p)))
                 };
-                in_flight.insert(key, spawn_once(&mut tasks, tx, id, work));
+                in_flight.insert(key, spawn_once(&mut tasks, tx, id, then, work));
             }
             // A page of a list the user reads: a newer one of the same list supersedes it.
             Command::Search { .. } | Command::Activity { .. } => {
@@ -240,13 +274,15 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                 if !supersede(slot.take(), &end.tx).await {
                     return;
                 }
-                *slot = Some(spawn_once(&mut tasks, tx, id, listed(client, ctx, command)));
+                *slot = Some(spawn_once(&mut tasks, tx, id, None, listed(client, ctx, command)));
             }
             command @ (Command::Download { .. } | Command::Cancel { .. } | Command::Image { .. } | Command::Emoji) => {
                 if !files::downloads(&mut tasks, (&mut downloading, &mut pictures), (client, tx), id, command).await {
                     return;
                 }
             }
+            // The user groups ([`crate::groups`]), on a task of their own.
+            Command::Groups => _ = spawn_once(&mut tasks, tx, id, None, crate::groups::groups(client, ctx)),
             Command::React { conversation, ts, name, add } => {
                 react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add));
             }
@@ -346,6 +382,8 @@ pub(crate) async fn history(
 
 /// `page` with its authors by name (`everyone`'s, when given, else its messages'): what the view
 /// brought, else looked up (in batches); not the user, nor a bot (named by the name it posts as).
+/// Of the first few who reacted to its messages ([`crate::people::reactors`]) only those known
+/// already come along: the rest are looked up once the page is answered ([`reacted`]).
 /// The user's own record comes along when a photo of them is known (a page told it; nothing is
 /// asked), so a photo the start had not is shown once one is known.
 pub(crate) async fn named(
@@ -359,11 +397,16 @@ pub(crate) async fn named(
 ) -> Page {
     let everyone = everyone.unwrap_or_else(|| page.messages.iter().map(|m| m.user.as_str().to_string()).collect());
     let mine = me.filter(|me| everyone.iter().any(|u| u == me.as_str()));
+    let (reactors, ids) = crate::people::reactors(&page.messages, me);
+    ctx.people.probe_reactors(client.diag(), ids, &reactors);
     let authors: Vec<String> = everyone
         .into_iter()
         .filter(|u| !u.is_empty() && me.is_none_or(|me| me.as_str() != u) && !bots.contains_key(u))
         .collect();
     page.users = ctx.people.names(client, &authors, priority).await;
+    let held: Vec<_> =
+        ctx.people.held(&reactors).into_iter().filter(|r| !page.users.iter().any(|u| u.id == r.id)).collect();
+    page.users.extend(held);
     if let Some(own) = mine.and_then(|me| ctx.people.pictured(me.as_str())) {
         if client.diag().first(slakio_core::diag::Kind::SelfPhoto, slakio_core::diag::Stage::Source, "after-boot") {
             crate::shape::own_source(client.diag(), "after-boot", own.avatar.as_deref());
@@ -411,9 +454,10 @@ fn paged(
     tasks: &mut JoinSet<()>,
     tx: mpsc::Sender<Envelope>,
     id: Generation,
+    named: Option<(Arc<Client>, Arc<Session>)>,
     work: impl std::future::Future<Output = Result<Page, SlackError>> + Send + 'static,
 ) {
-    spawn_once(tasks, tx, id, async move { work.await.map(|p| Event::History(Box::new(p))) });
+    spawn_once(tasks, tx, id, named, async move { work.await.map(|p| Event::History(Box::new(p))) });
 }
 
 /// The message at `at` of `target` read again, in the background share, by one request for it

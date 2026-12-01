@@ -1054,3 +1054,47 @@ fn a_live_reaction_takes_its_workspace_from_the_socket_not_the_frame() {
         assert_eq!(workspace, own, "the socket's workspace, never the one the frame names");
     });
 }
+
+#[test]
+fn a_live_message_names_the_first_three_who_reacted_to_it_after_it_where_the_user_reads() {
+    rt().block_on(async {
+        let mut r = Run::new(QUICK).await;
+        r.boot().await;
+        r.connected().await;
+        let c = r.channel("general");
+        r.open(&c).await;
+        // People nobody named yet: no lookup asked for them, nor are they authors of the page read
+        // (its people come with it).
+        let asked: Vec<String> = (r.fake.log().iter().filter(|l| l.method() == "users/info"))
+            .flat_map(|l| {
+                let body: serde_json::Value = serde_json::from_str(&l.body).unwrap();
+                body["updated_ids"].as_object().unwrap().keys().cloned().collect::<Vec<_>>()
+            })
+            .collect();
+        let (read, _) = r.world.history(&slakio_core::model::ConversationId::new(&c), None, 28);
+        let s = r.world.snapshot();
+        let me = r.ws().me.clone();
+        let people: Vec<String> = (s.users.iter())
+            .filter(|u| u.workspace == r.ws().id && u.id != me && !u.bot && !read.iter().any(|m| m.user == u.id))
+            .map(|u| u.id.to_string())
+            .filter(|id| !asked.contains(id))
+            .take(4)
+            .collect();
+        assert_eq!(people.len(), 4, "enough people nobody named");
+        let before = r.calls("users/info");
+        // The user's own message edited elsewhere, with four people on one reaction.
+        r.fake.push(&json!({"type": "message", "subtype": "message_changed", "channel": c,
+            "message": {"type": "message", "user": me.as_str(), "text": "x", "ts": "1900000000.000100",
+                "reactions": [{"name": "eyes", "count": 4, "users": people}]}}));
+        let Live::Message { message, .. } = r.live().await else { panic!("a message") };
+        // Who reacted is named after the message, which never waits for them.
+        let Live::Named { users, .. } = r.live().await else { panic!("who reacted, named") };
+        assert_eq!(r.calls("users/info"), before + 1, "looked up in one batch");
+        let named: Vec<&str> = users.iter().map(|u| u.id.as_str()).collect();
+        for id in &people[..3] {
+            assert!(named.contains(&id.as_str()), "{id} named: {named:?}");
+        }
+        assert!(!named.contains(&people[3].as_str()), "past the first three: not looked up");
+        assert_eq!(message.reactions[0].users.len(), 4, "everyone who reacted is kept, named or not");
+    });
+}
