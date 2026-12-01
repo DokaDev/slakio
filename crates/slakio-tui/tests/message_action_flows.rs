@@ -426,6 +426,35 @@ fn a_key_the_menu_does_not_handle_closes_it_and_the_rest_of_its_sequence_is_drop
 }
 
 #[test]
+fn the_strip_the_guide_the_menu_and_m_1_follow_the_order_shown() {
+    let mut s = ready(true);
+    let spots = |s: &Scripted| -> Vec<String> {
+        let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
+        pane.strip_spots().into_iter().map(|t| t.name).filter(|n| !n.is_empty()).collect()
+    };
+    let shown = ["eyes", "white_check_mark", "pray"];
+    assert_eq!(spots(&s), shown, "the strip on hello");
+    // The user's ranking changes while the strip stays on hello: rocket first now.
+    let ws = s.d.pane(PaneKind::Conversation).unwrap().target().workspace().clone();
+    let rocket = slakio_core::emoji_name::EmojiName::parse("rocket").unwrap();
+    let now = s.d.app.now_ts().secs();
+    for _ in 0..5 {
+        s.d.app.emoji_use.sent(&ws, &rocket, now);
+    }
+    assert_eq!(s.d.app.quick_reactions(&ws)[0], "rocket");
+    s.d.screen();
+    assert_eq!(spots(&s), shown, "the strip keeps its order");
+    let screen = guide(&mut s);
+    let row = screen.lines().find(|l| l.contains("1\u{2026}3")).unwrap_or_else(|| panic!("1…3:\n{screen}"));
+    assert!(row.contains(QUICK), "the guide lists the strip's order: {row}");
+    s.keys("m m");
+    assert_eq!(menu_labels(&s)[..3], ["\u{1F440}  :eyes:", "\u{2705}  :white_check_mark:", "\u{1F64F}  :pray:"]);
+    s.keys("esc");
+    s.keys("m 1");
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "what the strip shows first");
+}
+
+#[test]
 fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
     let mut s = ready(true);
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();

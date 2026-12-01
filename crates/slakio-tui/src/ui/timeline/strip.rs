@@ -16,7 +16,8 @@
 //! go from the left, the menu last; a wide glyph never shows cut. A workspace's own quick
 //! reaction is its picture only when the terminal holds it already (never asked for), else its
 //! name cut to [`NAME_MAX`] cells. The quick reactions stay as they were while the strip stays
-//! on one message. Each item leaves a tip spot ([`Tip::Action`]) over its cells.
+//! on one message ([`App::quick_for`], as the guide, the menu and `m 1` to `m 3` read them).
+//! Each item leaves a tip spot ([`Tip::Action`]) over its cells.
 
 use crate::action::{Action, PaneAction};
 use crate::app::App;
@@ -69,7 +70,7 @@ pub(super) fn draw(
     // A compact row ends with the time: the room is the blank before it.
     let before_time = app.settings.compact && w >= super::message::STACKED_BELOW;
     let Some((start, end)) = free(buf, row, before_time) else { return false };
-    let quick = quick(app, pane, ts);
+    let quick = app.quick_for(pane, ts);
     let items: Vec<Item> =
         offered(ctx).filter(|a| a.strip).filter_map(|a| item(app, pane, ts, a.action, &quick)).collect();
     let room = usize::from(end.saturating_sub(start + GAP + MARGIN));
@@ -90,20 +91,6 @@ pub(super) fn draw(
         x = x1 + 1;
     }
     true
-}
-
-/// The quick reactions the strip shows on message `ts`: those it showed last while it stays on
-/// it, else the workspace's now.
-fn quick(app: &App, pane: &Pane, ts: Ts) -> Vec<String> {
-    let mut kept = pane.strip.borrow_mut();
-    match kept.as_ref() {
-        Some((on, names)) if *on == ts => names.clone(),
-        _ => {
-            let names = app.quick_reactions(pane.target.workspace());
-            *kept = Some((ts, names.clone()));
-            names
-        }
-    }
 }
 
 /// The item of `action` on message `ts`; `None` for a quick reaction with none to show.

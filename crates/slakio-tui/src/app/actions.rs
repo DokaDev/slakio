@@ -219,11 +219,28 @@ impl App {
         self.frequent_emoji_held(ws, QUICK)
     }
 
-    /// The quick reactions of the active pane's workspace as drawn: each emoji, or `:name:` for
-    /// one with no glyph (a workspace's own).
+    /// The quick reactions of message `ts` of pane `p` in the order the user sees them: as kept
+    /// since the strip, the guide or the menu first showed them on it, else the workspace's now
+    /// (kept from then on, until they show on another message). The strip, the guide, the menu
+    /// and `m 1` to `m 3` all read this, so a key sends what was shown.
+    pub(crate) fn quick_for(&self, p: &super::pane::Pane, ts: Ts) -> Vec<String> {
+        let mut kept = p.strip.borrow_mut();
+        match kept.as_ref() {
+            Some((on, names)) if *on == ts => names.clone(),
+            _ => {
+                let names = self.quick_reactions(p.target.workspace());
+                *kept = Some((ts, names.clone()));
+                names
+            }
+        }
+    }
+
+    /// The quick reactions of the selected message of the active pane as drawn
+    /// ([`App::quick_for`]): each emoji, or `:name:` for one with no glyph (a workspace's own).
     pub fn quick_reactions_drawn(&self) -> Vec<String> {
-        let Some(p) = self.work.active().and_then(|id| self.work.pane(id)) else { return Vec::new() };
-        self.quick_reactions(p.target.workspace()).iter().map(|n| drawn_emoji(n)).collect()
+        let Some((pane, i)) = self.selected_message() else { return Vec::new() };
+        let Some(p) = self.work.pane(pane) else { return Vec::new() };
+        self.quick_for(p, self.work.timeline(p).items[i].ts).iter().map(|n| drawn_emoji(n)).collect()
     }
 
     /// The keys that may follow `pending` (the which-key popup's), with the actions on the
@@ -258,7 +275,8 @@ impl App {
         let Some(p) = self.work.pane(pane) else { return };
         let (ws, ts) = (p.target.workspace().clone(), self.work.timeline(p).items[i].ts);
         self.emoji_use.want(&ws);
-        let names = self.quick_reactions(&ws);
+        let Some(p) = self.work.pane(pane) else { return };
+        let names = self.quick_for(p, ts);
         if let Some(name) = names.get(usize::from(n).wrapping_sub(1)) {
             self.react_named(pane, ts, name, now);
         }

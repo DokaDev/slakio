@@ -59,7 +59,7 @@ impl App {
         self.tips.hush();
         self.emoji_use.want(&ws);
         let items: Vec<&'static MessageAction> = offered(ctx).filter(|a| a.action != MENU).collect();
-        let quick = self.quick_reactions(&ws);
+        let Some(quick) = self.work.pane(pane).map(|p| self.quick_for(p, ts)) else { return false };
         let anchor = self.message_anchor(pane, i);
         let cursor = items.iter().position(|a| !a.write).unwrap_or(0);
         self.menu_tail = false;
