@@ -124,3 +124,20 @@ fn a_last_use_in_the_future_is_read_as_now_so_it_decays() {
     assert_eq!(e.last, NOW);
     assert!((e.decayed(NOW + 28 * DAY) - 0.25).abs() < 1e-6, "{e:?}");
 }
+
+#[test]
+fn the_reactions_counted_as_seen_stay_bounded_the_oldest_go_first() {
+    let mut uses = EmojiUse::default();
+    let a = ws("T1");
+    let eyes = name("eyes");
+    for i in 0..=SEEN_MAX as u64 {
+        uses.seen_mine(&a, Ts(i + 1), &eyes, NOW);
+    }
+    assert!(uses.seen.len() <= SEEN_MAX && uses.seen_order.len() == uses.seen.len(), "{}", uses.seen.len());
+    let score = |u: &EmojiUse| u.list(&a).unwrap().get("eyes").unwrap().score;
+    let before = score(&uses);
+    uses.seen_mine(&a, Ts(SEEN_MAX as u64 + 1), &eyes, NOW);
+    assert_eq!(score(&uses), before, "the latest one is still counted once");
+    uses.seen_mine(&a, Ts(1), &eyes, NOW);
+    assert!(score(&uses) > before, "the oldest was forgotten, and counts again");
+}

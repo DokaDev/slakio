@@ -3,7 +3,7 @@
 //!
 //! * **Learning**: each reaction the user adds from slakio adds [`SENT`] once Slack applied it
 //!   (one it refused adds nothing); each reaction of the user's own seen on a message read this
-//!   run adds [`SEEN`], at most once per message and emoji. Scores halve every [`HALF_LIFE`] seconds, counted when they are read. Removing a
+//!   run adds [`SEEN`], at most once per message and emoji (the last [`SEEN_MAX`] are remembered). Scores halve every [`HALF_LIFE`] seconds, counted when they are read. Removing a
 //!   reaction lowers nothing.
 //! * **Order** ([`EmojiUse::top`]): by decayed score, ties by the latest use; a name the caller
 //!   rejects (a custom emoji the workspace no longer has) is skipped. Fewer than asked are
@@ -21,7 +21,7 @@
 
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{Ts, WorkspaceId};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// The most names kept per workspace.
 pub const MAX: usize = 50;
@@ -33,6 +33,9 @@ pub const SEEN: f32 = 0.25;
 pub const HALF_LIFE: u64 = 14 * 24 * 60 * 60;
 /// The names a short list is topped up from, in this order.
 pub const DEFAULTS: [&str; 8] = ["eyes", "white_check_mark", "pray", "+1", "joy", "tada", "heart", "raised_hands"];
+/// The most reactions remembered as counted already ([`EmojiUse::seen_mine`]): past it the
+/// oldest is forgotten (seen again, it counts once more).
+pub const SEEN_MAX: usize = 10_000;
 /// The first line of a file.
 const HEADER: &str = "# slakio emoji use: name, score, last use (unix seconds)";
 
@@ -159,7 +162,9 @@ struct Held {
 #[derive(Debug, Default)]
 pub struct EmojiUse {
     held: HashMap<WorkspaceId, Held>,
+    /// At most [`SEEN_MAX`], and in the order counted, oldest first.
     seen: HashSet<(WorkspaceId, Ts, String)>,
+    seen_order: VecDeque<(WorkspaceId, Ts, String)>,
 }
 
 impl EmojiUse {
@@ -169,11 +174,19 @@ impl EmojiUse {
     }
 
     /// The user's own reaction `name` is on the message at `ts` of workspace `ws`, read at `now`:
-    /// counted once per message and emoji this run.
+    /// counted once per message and emoji this run (of the last [`SEEN_MAX`] counted).
     pub fn seen_mine(&mut self, ws: &WorkspaceId, ts: Ts, name: &EmojiName, now: u64) {
-        if self.seen.insert((ws.clone(), ts, name.as_str().to_string())) {
-            self.add(ws, name.as_str(), SEEN, now);
+        let key = (ws.clone(), ts, name.as_str().to_string());
+        if !self.seen.insert(key.clone()) {
+            return;
         }
+        self.seen_order.push_back(key);
+        if self.seen_order.len() > SEEN_MAX
+            && let Some(oldest) = self.seen_order.pop_front()
+        {
+            self.seen.remove(&oldest);
+        }
+        self.add(ws, name.as_str(), SEEN, now);
     }
 
     fn add(&mut self, ws: &WorkspaceId, name: &str, weight: f32, now: u64) {
