@@ -147,7 +147,20 @@ images, and settings. This README only lists what works; it will grow with each 
     opens an emoji picker over the selected message: its own reactions first (`Enter` joins or
     leaves the first one), then the emoji you use most and the workspace's own; typing searches
     Slack's names and aliases, Korean names and the workspace's own emoji; `Enter` or a click
-    reacts (or takes yours back) and closes it. `reactions = "off"` (or `:set reactions=off`) stops sending
+    reacts (or takes yours back) and closes it. `m` starts the actions on the selected message,
+    and a moment later a guide lists what may follow: `m 1`, `m 2` and `m 3` react with the
+    three emoji you use most (bare digits never react), `m e` opens the picker, `m Enter` the
+    thread, `m c` copies a link to the message when slakio knows the workspace's address (`c`
+    alone too), `m y` copies the message, `m w` lists who reacted when it has reactions (`w`
+    alone does what `K` does), `m o` opens its link, `m f` downloads its file and `m u` undoes the last
+    reaction, each offered only where it applies; `m m`, or a right-click on a message (which
+    also selects it and never reacts), opens a small menu of the same actions at the message
+    (`j` / `k` move, `Enter` or an action's key runs one, `Esc` or `q` closes it). The message
+    under the mouse, or else the selected one, shows a strip of those actions in the blank end
+    of its header row: the quick reactions, `[+]` for the picker, `↳` for the thread (not in a
+    thread pane) and `⋯` for the menu, fewer when the row is narrow; a click runs one and resting
+    on one names it and its key. The actions that react are hidden while reactions are off.
+    `reactions = "off"` (or `:set reactions=off`) stops sending
     them at once, and `SLAKIO_WRITES=off` in the environment for the whole run; the status line
     says `reactions on` while a click writes and `read only` otherwise. A reaction already on its
     way to Slack cannot be called back; `:density`

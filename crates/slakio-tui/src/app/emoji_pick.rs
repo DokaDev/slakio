@@ -83,7 +83,8 @@ impl App {
     }
 
     /// Open the picker over the selected message of the active pane. While no reaction may be
-    /// sent, or with no message selected, the status line says so instead.
+    /// sent, or with no message selected, the status line says so instead; one of Slack's
+    /// notices opens none.
     pub(in crate::app) fn open_emoji_pick(&mut self, now: Instant) {
         if !self.writes_allowed() {
             self.warn(self.writes_off_why(), now);
@@ -98,6 +99,10 @@ impl App {
             self.info(Msg::Label(Label::StatusNoMessage), now);
             return;
         };
+        // One of Slack's notices takes no reaction ([`super::actions::ActionCtx::notice`]).
+        if self.action_ctx().is_some_and(|c| c.notice) {
+            return;
+        }
         (self.help, self.switcher) = (None, None);
         self.cmdline.close();
         self.tips.hush();

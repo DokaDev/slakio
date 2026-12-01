@@ -13,6 +13,7 @@ use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 
 pub(super) mod chips;
+pub(super) mod strip;
 
 /// How long after a pane's links moved a click on one only selects its message.
 pub const LINK_SETTLE: Duration = Duration::from_millis(400);
@@ -20,7 +21,7 @@ pub const LINK_SETTLE: Duration = Duration::from_millis(400);
 impl App {
     /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list row
     /// opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice: its
-    /// thread), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
+    /// thread; a right-click: its menu of actions), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
     /// what is under it. A move or a drag moves the pointer, and what is under it is drawn
     /// apart ([`super::hover`]). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
@@ -52,6 +53,9 @@ impl App {
             Some(Overlay::Search) => return self.search_mouse(m, now),
             Some(Overlay::Switcher) => return self.switcher_mouse(m),
             _ => {}
+        }
+        if let Some(redraw) = self.menu_mouse(m.kind, Position { x: m.column, y: m.row }, now) {
+            return redraw;
         }
         if let Some(redraw) = self.detail_mouse(m.kind, Position { x: m.column, y: m.row }) {
             return redraw;
@@ -90,13 +94,18 @@ impl App {
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
         let chip = self.chip_at(at);
         self.chip_follow(m.kind, m.modifiers, chip.clone(), now);
+        let item = self.strip_at(at);
+        self.strip_follow(m.kind, m.modifiers, item.as_ref(), now);
         match m.kind {
             // A tab pressed follows the mouse along the bar until the button is let go.
             MouseEventKind::Drag(MouseButton::Left) if self.tab_drag.is_some() => self.tab_bar_mouse(m, false),
             // A border between panes pressed follows the mouse the same way.
             MouseEventKind::Drag(MouseButton::Left) if self.seam_drag.is_some() => self.seam_move(at, now),
             MouseEventKind::Up(MouseButton::Left) => {
-                self.tab_drag.take().is_some() | self.seam_release() | self.chip_release(m.modifiers, chip, now)
+                self.tab_drag.take().is_some()
+                    | self.seam_release()
+                    | self.chip_release(m.modifiers, chip, now)
+                    | self.strip_release(m.modifiers, item.as_ref(), now)
             }
             // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
             MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
@@ -110,6 +119,12 @@ impl App {
                 true
             }
             MouseEventKind::Down(MouseButton::Middle) if on_tabs => self.tab_bar_mouse(m, false),
+            // A right-click on a message: its menu (it never sends anything).
+            MouseEventKind::Down(MouseButton::Right) if a.work.contains(at) => {
+                self.keys.clear();
+                self.guide = Guide::default();
+                self.right_click_work(at)
+            }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let by = if m.kind == MouseEventKind::ScrollDown { 1 } else { -1 };
                 if a.list.is_some_and(|l| l.contains(at)) {
@@ -125,11 +140,11 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.keys.clear();
                 self.guide = Guide::default();
-                // A press on a chip never starts nor ends a double click.
+                // A press on a chip or a strip's item never starts nor ends a double click.
+                let plain = chip.is_none() && item.is_none();
                 let last = self.pointer.last_click;
-                let double =
-                    chip.is_none() && last.is_some_and(|(t, p)| p == at && now.duration_since(t) <= DOUBLE_CLICK);
-                self.pointer.last_click = chip.is_none().then_some((now, at));
+                let double = plain && last.is_some_and(|(t, p)| p == at && now.duration_since(t) <= DOUBLE_CLICK);
+                self.pointer.last_click = plain.then_some((now, at));
                 if let Some(list) = a.list.filter(|l| l.contains(at)) {
                     let rows = screen::list_parts(list, self.nav_rows()).rows;
                     // Below the rows shown (Activity's end) is not a row.

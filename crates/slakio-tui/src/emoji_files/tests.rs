@@ -193,3 +193,32 @@ fn a_running_slakio_writes_no_list_once_signed_out() {
     none.keep(&mut uses, NOW).unwrap();
     assert!(!dir.exists());
 }
+
+#[test]
+fn a_workspaces_file_is_read_once_a_run_however_many_pages_of_its_history_are_read() {
+    let s = Scratch::new("once");
+    let files = Files::new(Some(&s.0), false, Some(&signed_in(&s, &["T1"])));
+    std::fs::create_dir_all(s.0.join(DIR)).unwrap();
+    let path = s.0.join(DIR).join("T1.tsv");
+    std::fs::write(&path, format!("sloth\t5\t{NOW}\n")).unwrap();
+    let t1 = WorkspaceId::new("T1");
+    let eyes = EmojiName::parse("eyes").unwrap();
+    let mut uses = EmojiUse::default();
+    // A page of history read, as the app does for each one (`learn_own_reactions`), then the
+    // loop's turn: the file is read, and what was learnt written.
+    let page = |uses: &mut EmojiUse, ts: u64| {
+        uses.want(&t1);
+        uses.seen_mine(&t1, slakio_core::model::Ts(ts), &eyes, NOW);
+    };
+    page(&mut uses, 1);
+    files.keep(&mut uses, NOW).unwrap();
+    assert_eq!(uses.list(&t1).unwrap().ranked(NOW), ["sloth", "eyes"]);
+    assert_eq!(load(&path), *uses.list(&t1).unwrap(), "written as held");
+    // Another page: the list is already held, so the file is not read again (a list put there
+    // since is never merged in); only what changed is written.
+    std::fs::write(&path, format!("joy\t50\t{NOW}\n")).unwrap();
+    page(&mut uses, 2);
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(uses.list(&t1).unwrap().get("joy").is_none(), "the file was read again");
+    assert_eq!(load(&path), *uses.list(&t1).unwrap());
+}

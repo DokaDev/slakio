@@ -165,9 +165,11 @@ impl App {
     }
 
     /// The user's own reactions on the messages of `page`, read: each counts once for
-    /// "Frequently used".
+    /// "Frequently used". Its workspace's list is read from its file (the strip of actions on
+    /// its messages shows the quick reactions).
     pub(in crate::app) fn learn_own_reactions(&mut self, page: &slakio_core::backend::Page) {
         let (ws, now) = (page.target.workspace(), self.now_ts().secs());
+        self.emoji_use.want(ws);
         for m in &page.messages {
             for r in m.reactions.iter().filter(|r| r.mine) {
                 if let Some(name) = EmojiName::parse(r.name.unsanitized()) {

@@ -128,3 +128,55 @@ fn the_status_mark_stands_out_while_writes_are_allowed() {
     assert_eq!(mark_colour(&s, "read only"), t.warm().fg);
     assert_ne!(mark_colour(&s, "read only"), t.accent().fg);
 }
+
+#[test]
+fn write_actions_are_offered_nowhere_while_writes_are_off() {
+    use slakio_tui::action::REGISTRY;
+    use slakio_tui::app::WHICH_KEY_DELAY;
+    let quick = |a: Action| matches!(a, Action::Pane(PaneAction::QuickReact(_)));
+    for (k, off) in OFFS.into_iter().enumerate() {
+        // A message selected, then writes switched off.
+        let mut s = booted(None);
+        s.d.list_cursor_on("deploys");
+        s.keys("enter");
+        s.b.answer(0);
+        s.pump();
+        s.keys("k");
+        if let Some(off) = off {
+            off(&mut s);
+        }
+        let on = off.is_none();
+        // The which-key popup of `m`.
+        s.keys("m");
+        s.d.now += WHICH_KEY_DELAY;
+        let screen = s.d.screen();
+        s.keys("esc");
+        assert!(screen.contains("Copy the selected messages"), "case {k}:\n{screen}");
+        assert_eq!(screen.contains("React to message"), on, "case {k}:\n{screen}");
+        assert_eq!(screen.contains("1\u{2026}3"), on, "case {k}:\n{screen}");
+        // The menu.
+        s.keys("m m");
+        let keys: Vec<String> = s.d.app.menu_rows().into_iter().map(|(key, _)| key).collect();
+        s.keys("esc");
+        assert!(keys.contains(&"y".to_string()), "case {k}: {keys:?}");
+        for write in ["1", "2", "3", "e", "u"] {
+            assert_eq!(keys.contains(&write.to_string()), on && write != "u", "case {k}: {write} in {keys:?}");
+        }
+        // The palette.
+        typed(&mut s, "quick");
+        let items = s.d.app.palette_items();
+        s.keys("esc");
+        let listed =
+            items.iter().any(|i| matches!(i, Item::Action(i) | Item::Command(i) if quick(REGISTRY[*i].action)));
+        assert_eq!(listed, on, "case {k}: {items:?}");
+        // The help.
+        s.keys("?");
+        s.keys("/");
+        for c in "quick".chars() {
+            s.d.app.handle_event(Term::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)), s.d.now);
+        }
+        let rows = s.d.app.help_rows();
+        let listed = rows.iter().any(|r| matches!(r, Row::Entry { action, .. } if quick(*action)));
+        assert_eq!(listed, on, "case {k}: {rows:?}");
+    }
+}

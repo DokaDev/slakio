@@ -16,6 +16,7 @@ pub mod chips;
 pub mod custom;
 pub mod files;
 pub mod message;
+pub mod strip;
 pub mod system;
 pub mod wheel;
 
@@ -233,11 +234,15 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     let picking = app.picking_in(pane);
     // The rows a selection paints, with their message: the one under the mouse is drawn apart.
     let mut paint_rows = Vec::new();
+    // Each message's first row, when it is drawn (the strip of actions goes there).
+    let mut first_rows = HashMap::new();
     for (i, rows) in shown {
         let selected = range.is_some_and(|(a, b)| (a..=b).contains(&i)) && picking != Some(tl.items[i].ts);
         let mut seen = std::collections::HashSet::new();
         let mut urls = None;
+        let mut to_come = true;
         for (line, kind, spots) in rows {
+            let first_row = kind == Kind::Content && std::mem::take(&mut to_come);
             if kind == Kind::More {
                 pane.folds.borrow_mut().push(tl.items[i].ts);
             }
@@ -255,6 +260,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
             }
             let row = Rect { y, height: 1, ..area };
             f.render_widget(Paragraph::new(line), text_area(row));
+            if first_row {
+                first_rows.insert(i, row);
+            }
             if matches!(kind, Kind::Content | Kind::Link | Kind::More) {
                 paint_rows.push((i, row));
             }
@@ -287,6 +295,20 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
                 tips.push(TipSpot { y, x0, x1, ts, tip, name });
             }
             y += 1;
+        }
+    }
+    let on = strip::message_for(app, pane, area, &hits, selected_one).and_then(|i| Some((i, *first_rows.get(&i)?)));
+    let on =
+        on.filter(|&(i, row)| strip::draw(f.buffer_mut(), app, pane, (tl.items[i].ts, text_area(row), w), &mut tips));
+    pane.strip_on.set(on.map(|(i, _)| tl.items[i].ts));
+    // On a selected message the strip reads on the selection as the rest of the row does.
+    if let Some((i, row)) =
+        on.filter(|(i, _)| range.is_some_and(|(a, b)| (a..=b).contains(i)) && picking != Some(tl.items[*i].ts))
+    {
+        let ts = tl.items[i].ts;
+        let items: Vec<&TipSpot> = tips.iter().filter(|t| t.ts == ts && matches!(t.tip, Tip::Action(_))).collect();
+        if let (Some(a), Some(b)) = (items.first(), items.last()) {
+            app.theme.paint_selection_cells(f.buffer_mut(), Rect { x: a.x0, width: b.x1 - a.x0, ..row }, how(i));
         }
     }
     if pane.visual.is_none() {

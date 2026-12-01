@@ -76,6 +76,17 @@ pub fn parse(url: &str) -> Option<SlackLink> {
     Some(with_thread(link, query))
 }
 
+/// The link to message `ts` of `conversation` on workspace host `host` (`acme.slack.com`), the
+/// shape [`parse`] reads: a reply in the thread under `thread` adds `?thread_ts=…&cid=…`; a
+/// thread's own message has none.
+pub fn build(host: &str, conversation: &str, ts: Ts, thread: Option<Ts>) -> String {
+    let mut url = format!("https://{host}/archives/{conversation}/p{:016}", ts.0);
+    if let Some(t) = thread.filter(|t| *t != ts) {
+        url.push_str(&format!("?thread_ts={}.{:06}&cid={conversation}", t.secs(), t.0 % 1_000_000));
+    }
+    url
+}
+
 /// `/archives/<conversation>` or `/archives/<conversation>/p<16 digits>` at `place`.
 fn archives(place: Place, parts: &[&str]) -> Option<SlackLink> {
     let (conversation, message) = match parts {

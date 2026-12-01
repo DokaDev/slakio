@@ -1,10 +1,11 @@
 ---
 source: crates/slakio-tui/tests/split_flows.rs
+assertion_line: 308
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ────────────────────────────────┬ ▌#incidents ───────────────────────────────╮
 │▎Home                   @24 ││     can staging should                    │ ─────────────── 2026-01-05 ─────────────── │
-│ DMs                    ●11 ││                                           │▎TK  Tom Ko  13:14                          │
+│ DMs                    ●11 ││                                           │▎TK  Tom Ko  13:14      👍 👀 ✅ [+] > ...  │
 │ Activity               @36 ││ KN  Kate Nam  06:51                       │▎    On can meeting today please we still   │
 │ Files                      ││     Production roadmap customer build     │▎    design review retry tomorrow a         │
 │ To-dos                   6 ││     alert now latency fine review latency │▎    rollback                               │

@@ -240,14 +240,14 @@ fn help_and_palette_list_it() {
     let (mut s, _) = one(120, 40, Lang::En, three);
     s.keys("?");
     let listed = s.d.app.help_rows().into_iter().any(
-        |r| matches!(r, help::Row::Entry { action: Action::Pane(PaneAction::Reactions), ref keys, .. } if keys == "K / :reactions"),
+        |r| matches!(r, help::Row::Entry { action: Action::Pane(PaneAction::Reactions), ref keys, .. } if keys == "w / K / :reactions"),
     );
-    assert!(listed, "the help lists K and, for a Korean input source, :reactions");
+    assert!(listed, "the help lists w, K and :reactions");
     s.keys("esc");
     s.keys(":");
     s.d.type_text("reactions");
     let rows = s.d.app.palette_rows();
-    assert_eq!((rows[0].name.as_str(), rows[0].keys.as_str()), (":reactions", "K"), "{rows:?}");
+    assert_eq!((rows[0].name.as_str(), rows[0].keys.as_str()), (":reactions", "w \u{b7} K"), "{rows:?}");
     assert_eq!(rows[0].label, "Show who reacted to a message");
     s.keys("enter");
     assert_eq!(popup(&s.d.buffer(), "Reactions").expect("opened").1[0], "\u{1f389} :tada: 6");

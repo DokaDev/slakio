@@ -1,10 +1,11 @@
 ---
 source: crates/slakio-tui/tests/split_flows.rs
+assertion_line: 303
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ────────────────────────────────┬ ▌#incidents ───────────────────────────────╮
 │▎Home                   @24 ││                                           │ ─────────────── 2026-01-05 ─────────────── │
-│ DMs                    ●11 ││ KN  Kate Nam  06:13                       │▎TK  Tom Ko  13:14                          │
+│ DMs                    ●11 ││ KN  Kate Nam  06:13                       │▎TK  Tom Ko  13:14      👍 👀 ✅ [+] > ...  │
 │ Activity               @36 ││     Suspect the DB pool 🎉                │▎    On can meeting today please we still   │
 │ Files                      ││                                           │▎    design review retry tomorrow a         │
 │ To-dos                   6 ││ LJ  Lily Jeon  06:19                      │▎    rollback                               │

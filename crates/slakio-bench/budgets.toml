@@ -18,7 +18,10 @@
 # before them).
 # Raised from 10.0 for the picture hosts' budget, Hangul emoji names and the shape probes
 # (CI's x86_64 Linux build 10 501 368 bytes, 10.01 MiB, after them).
-binary_mib_max = 11.0
+# Raised from 11.0 for message actions (the strip, the `m` guide and the action menu: +67 328
+# bytes), with room for the message writes planned next (CI's x86_64 Linux build 11 548 152
+# bytes, 11.01 MiB, after them).
+binary_mib_max = 12.0
 
 [idle]
 # The release binary in tmux, nothing to do: the loop sleeps until input, a signal or a

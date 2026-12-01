@@ -1,4 +1,4 @@
-//! The which-key popup: after the first key of a sequence (`Space`, `Space w`, `g`) and a short
+//! The which-key popup: after the first key of a sequence (`Space`, `Space w`, `g`, `m`) and a short
 //! wait ([`crate::app::WHICH_KEY_DELAY`]), a box above the status line lists the keys that may
 //! follow, column by column: the key, then what it does (a group of more keys as `+Name`).
 //!
@@ -16,7 +16,6 @@ use crate::text::{clip, width};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
 
 /// The widest column (longer labels end in `…`).
@@ -29,14 +28,18 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let pending = app.keys.pending();
     let Some(ctx) = app.keys.ctx() else { return };
-    let next = guide::next(&app.keymap, ctx, pending);
+    let next = app.guide_offered(guide::next(&app.keymap, ctx, pending));
     if next.is_empty() || area.height < 4 {
         return;
     }
     let items: Vec<(String, String, bool)> = next
         .iter()
         .map(|n| {
-            let label = app.i18n.label(guide::label(n)).to_string();
+            let label = match n.what {
+                // The quick reactions are their emoji.
+                guide::What::QuickReactions => app.quick_reactions_drawn().join(" "),
+                _ => app.i18n.label(guide::label(n)).to_string(),
+            };
             let group = matches!(n.what, guide::What::Group(_));
             (n.key.clone(), if group { format!("+{label}") } else { label }, group)
         })
@@ -74,6 +77,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
                 Span::styled(label, if *group { t.warm() } else { t.text() }),
             ])
         };
-        f.render_widget(Paragraph::new(text), Rect::new(x, y, room as u16, 1).intersection(inner));
+        // A quick reaction may be a heart or a keycap: placed by the cells it takes.
+        super::set_line(f.buffer_mut(), Rect::new(x, y, room as u16, 1).intersection(inner), &text);
     }
 }

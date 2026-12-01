@@ -24,16 +24,19 @@ pub(super) struct Pointer {
     pub last_click: Option<(Instant, Position)>,
     /// Presses on reaction chips, and what may keep one from writing ([`super::mouse::chips`]).
     pub clicks: super::mouse::chips::Clicks,
+    /// A press on an item of a strip of actions ([`super::mouse::strip`]).
+    pub strip: super::mouse::strip::Presses,
 }
 
 /// What is under the pointer: a row of the list (the row of an item, for its second line), a
 /// pane's close button, or a message of a pane (whether on its "Show more" row, on its "N replies" link, and the reaction chip
-/// under it, by its number: all are drawn apart). A change of it is what draws the screen again.
+/// under it, by its number, or the item of its strip of actions, by where it starts: all are
+/// drawn apart). A change of it is what draws the screen again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HoverKey {
     List(usize),
     Close(PaneId),
-    Message(PaneId, usize, bool, bool, Option<usize>),
+    Message(PaneId, usize, bool, bool, Option<usize>, Option<u16>),
 }
 
 impl App {
@@ -41,12 +44,22 @@ impl App {
     /// popup, a picker, the help or the sign-in screen is up, and on a screen too small.
     pub fn hover_at(&self) -> Option<Position> {
         let at = self.pointer.at?;
-        let busy = !self.layers(None).is_empty()
+        (!self.covered()).then_some(at)
+    }
+
+    /// A popup, a picker, the help or the sign-in screen is up, or the screen is too small.
+    fn covered(&self) -> bool {
+        !self.layers(None).is_empty()
             || self.picker.is_some()
             || self.backend.is_none()
             || self.sign_in.state.is_some()
-            || screen::too_small(self.size);
-        (!busy).then_some(at)
+            || screen::too_small(self.size)
+    }
+
+    /// The strip of a message's actions may be drawn: nothing is up over the screen
+    /// ([`App::hover_at`]'s rule) and the terminal has not gone away.
+    pub fn strip_allowed(&self) -> bool {
+        !self.covered() && !self.pointer.clicks.away()
     }
 
     /// The selectable row of the list under the pointer (an item for its second line).
@@ -77,7 +90,7 @@ impl App {
 
     /// The message of a pane under the pointer, as last drawn; whether on its "Show more" row,
     /// on its "N replies" link; the reaction chip under it.
-    fn hovered_message(&self) -> Option<(PaneId, usize, bool, bool, Option<usize>)> {
+    fn hovered_message(&self) -> Option<HoverKey> {
         let at = self.hover_at()?;
         let layout = *self.frame().pane_at(at)?;
         if !layout.parts.messages.contains(at) {
@@ -85,18 +98,18 @@ impl App {
         }
         let pane = self.work.pane(layout.id)?;
         let hit = pane.hit(at.y)?;
-        let chip = pane.tips.borrow().iter().find_map(|s| match s.tip {
-            Tip::Reaction(r) if s.y == at.y && (s.x0..s.x1).contains(&at.x) => Some(r),
-            _ => None,
-        });
-        Some((layout.id, hit.message, hit.more, hit.link, chip))
+        let tips = pane.tips.borrow();
+        let under = |s: &&super::pane::TipSpot| s.y == at.y && (s.x0..s.x1).contains(&at.x);
+        let chip = tips.iter().filter(under).find_map(|s| if let Tip::Reaction(r) = s.tip { Some(r) } else { None });
+        let item = tips.iter().filter(under).find(|s| matches!(s.tip, Tip::Action(_))).map(|s| s.x0);
+        Some(HoverKey::Message(layout.id, hit.message, hit.more, hit.link, chip, item))
     }
 
     /// What is under the pointer now.
     pub(super) fn hover_key(&self) -> Option<HoverKey> {
-        self.hovered_list_row().map(HoverKey::List).or_else(|| self.hovered_close().map(HoverKey::Close)).or_else(
-            || self.hovered_message().map(|(id, i, more, link, chip)| HoverKey::Message(id, i, more, link, chip)),
-        )
+        (self.hovered_list_row().map(HoverKey::List))
+            .or_else(|| self.hovered_close().map(HoverKey::Close))
+            .or_else(|| self.hovered_message())
     }
 
     /// The terminal lost the focus: the pointer is gone with it, and the rest of a tip. `true`

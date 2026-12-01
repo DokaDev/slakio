@@ -235,7 +235,9 @@ fn leaving_the_pane_or_losing_focus_clears_the_hover() {
         assert!(hovered_rows(&t, &d.buffer()).is_empty(), "{size:?}: nothing hovered without the focus");
         assert_eq!(d.app.hover_at(), None);
         assert!(!d.app.handle_event(Event::FocusLost, d.now), "{size:?}: nothing more to take away");
-        assert!(!d.app.handle_event(Event::FocusGained, d.now), "{size:?}: the focus back hovers nothing");
+        // The focus back draws the strip of actions on the selected message again, and hovers nothing.
+        assert!(d.app.handle_event(Event::FocusGained, d.now), "{size:?}: the focus back draws the strip");
+        assert!(hovered_rows(&t, &d.buffer()).is_empty(), "{size:?}: the focus back hovers nothing");
     }
 }
 

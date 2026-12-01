@@ -25,6 +25,7 @@ mod guide;
 mod help;
 mod hover;
 mod list;
+mod menu;
 mod navbar;
 mod palette;
 mod picker;
@@ -130,6 +131,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 app.theme.dim_area(f.buffer_mut(), body);
                 files::draw(f, app);
             }
+            Layer::Menu => menu::draw(f, app),
             Layer::Reactions => tips::draw_detail(f, app, body),
             Layer::WhichKey | Layer::Palette | Layer::EmojiPick | Layer::Search | Layer::Switcher => {}
         }
@@ -270,6 +272,30 @@ pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u1
     for k in 1..w {
         if let Some(cell) = buf.cell_mut((x + k, y)) {
             cell.diff_option = ratatui::buffer::CellDiffOption::Skip;
+        }
+    }
+}
+
+/// `line` on the first row of `area`, cut at its right edge: each grapheme at the cells
+/// [`crate::text::width`] counts, a wide one's cells after its first left to the terminal
+/// ([`wide_tail`]), so an emoji with a variation selector (a heart, a keycap) moves nothing after
+/// it. For a row that may hold such an emoji, where a [`Paragraph`] would place it one cell.
+pub(crate) fn set_line(buf: &mut ratatui::buffer::Buffer, area: Rect, line: &Line) {
+    use unicode_segmentation::UnicodeSegmentation;
+    if area.height == 0 {
+        return;
+    }
+    let mut x = area.x;
+    for span in &line.spans {
+        let style = line.style.patch(span.style);
+        for g in span.content.graphemes(true) {
+            let w = crate::text::width(g) as u16;
+            if x + w > area.right() {
+                return;
+            }
+            buf.set_stringn(x, area.y, g, usize::from(w), style);
+            wide_tail(buf, x, area.y, w);
+            x += w;
         }
     }
 }

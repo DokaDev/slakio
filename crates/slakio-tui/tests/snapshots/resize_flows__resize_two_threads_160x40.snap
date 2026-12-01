@@ -1,5 +1,6 @@
 ---
 source: crates/slakio-tui/tests/resize_flows.rs
+assertion_line: 246
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ────────────╮╭ ▌#long-threads ────────────────────────┬ ▌⤷ Ivy Moon · #long-threads ───────── × ┬ ▌⤷ Eve Bae · #long-threads ───────── × ╮
@@ -25,7 +26,7 @@ expression: d.snap()
 │   # announcements               ││     Looks retry we tracing roadmap     │                                         │                                        │
 │   # design-review               ││     branch queue is fine maybe         │                                         │                                        │
 │   # feed-alert-134              ││                                        │                                         │                                        │
-│   # feed-alert-8                ││▎EB  Eve Bae  12:05                     │                                         │                                        │
+│   # feed-alert-8                ││▎EB  Eve Bae  12:05    ✅ 🙏 [+] > ...  │                                         │                                        │
 │   # feed-budget-162             ││▎    Tomorrow can merge invoice pager   │                                         │                                        │
 │   # feed-budget-33              ││▎    still after is on branch roadmap   │                                         │                                        │
 │   # feed-build-50               ││▎    alert                              │                                         │                                        │

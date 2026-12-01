@@ -69,6 +69,11 @@ impl Help {
         for ctx in self.order() {
             let mut entries: Vec<Row> = Vec::new();
             for (k, a) in km.bindings(ctx) {
+                // An action on a message with a key of its own is listed by it, not by `m` and
+                // that key again (the `m` popup lists those).
+                if super::actions::m_alias(k) && km.bindings(ctx).any(|(o, b)| b == a && o.len() == 1) {
+                    continue;
+                }
                 let shown = keys::label(k);
                 match entries.iter_mut().find(|e| matches!(e, Row::Entry { action, .. } if *action == a)) {
                     Some(Row::Entry { keys, .. }) => {

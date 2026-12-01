@@ -1,5 +1,6 @@
 ---
 source: crates/slakio-tui/tests/file_flows.rs
+assertion_line: 330
 expression: s.d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#deploys ─────────────────────────────────────────────────────────────────────────────╮
@@ -33,7 +34,7 @@ expression: s.d.snap()
 │   # feed-customer-161      ││                                                                                        │
 │   # feed-customer-167   1  ││                                                                                        │
 │   # feed-dashboard-22      ││ ───────────────────────────────────── 2026-01-05 ───────────────────────────────────── │
-│   # feed-dashboard-41      ││  KN   Kate Nam  09:00                                                                  │
+│   # feed-dashboard-41      ││  KN   Kate Nam  09:00                                                           > ...  │
 │   # feed-design-34         ││       the files                                                                        │
 │   # feed-design-83         ││       ⇩ Q3-report.pdf  PDF · 1.2 MB                                                    │
 │   # feed-draft-142         ││       ⇩ login-screen.png  PNG · 346 KB                                                 │

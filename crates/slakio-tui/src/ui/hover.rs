@@ -43,8 +43,10 @@ pub(super) fn message(
     if hit.link {
         replies(f, app, area, at.y);
     }
-    // Last, over the row's own hover: the chip is apart from it.
-    let on = |s: &&TipSpot| matches!(s.tip, Tip::Reaction(_)) && s.y == at.y && (s.x0..s.x1).contains(&at.x);
+    // Last, over the row's own hover: the chip (or the strip's item) is apart from it.
+    let on = |s: &&TipSpot| {
+        matches!(s.tip, Tip::Reaction(_) | Tip::Action(_)) && s.y == at.y && (s.x0..s.x1).contains(&at.x)
+    };
     if let Some(s) = tips.iter().find(on) {
         app.theme.paint_chip_hover(f.buffer_mut(), s.y, s.x0..s.x1);
     }

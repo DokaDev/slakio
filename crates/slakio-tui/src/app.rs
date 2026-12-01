@@ -26,6 +26,7 @@
 //! `Ctrl+R` or `Space r` ([`nav`]), is a stop of the `Tab` round, and runs on into the list. Tabs ([`tabs`]) keep their own panes; the mouse is
 //! [`mouse`]'s.
 
+pub mod actions;
 pub mod activity;
 mod answers;
 pub mod cmdline;
@@ -168,6 +169,11 @@ pub struct App {
     picker: Option<picker::Picker>,
     /// The files of a message being picked (`f`), while they are.
     file_picker: Option<files::FilePicker>,
+    /// The menu of a message's actions (`m m`, a right-click), while it is open.
+    menu: Option<actions::menu::Menu>,
+    /// A key the menu did not handle closed it and began a sequence: the rest of that sequence
+    /// is dropped too, never run in the pane.
+    menu_tail: bool,
     /// Where files are downloaded to, and the downloads on their way.
     pub downloads: files::Downloads,
     /// The pictures shown, asked for and held by the terminal.
@@ -233,6 +239,8 @@ impl App {
             jumps: jump::Jumps::default(),
             picker: None,
             file_picker: None,
+            menu: None,
+            menu_tail: false,
             downloads: files::Downloads::default(),
             images: crate::images::Images::default(),
             search: search::Search::default(),
@@ -463,6 +471,9 @@ impl App {
                 self.react_typed("", a != PaneAction::Unreact, now)
             }
             PaneAction::UndoReaction => self.undo_reaction(false, now),
+            PaneAction::QuickReact(n) => self.quick_react(n, now),
+            PaneAction::CopyLink => self.copy_link(now),
+            PaneAction::MessageMenu => self.open_selected_menu(now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {
                 if !self.focus_toward(Toward::Left, now) && !self.shell.list_hidden {
