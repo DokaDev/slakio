@@ -3,6 +3,8 @@
 
 #[path = "../build/catalog.rs"]
 mod catalog;
+#[path = "../build/emoji_names.rs"]
+mod emoji_names;
 
 use catalog::{ArgType, Locale, Piece, Policy, Problem, ProblemKind};
 
@@ -393,4 +395,68 @@ fn shipped_korean_catalog_writes_a_particle_right_after_a_latin_word() {
         }
     }
     assert!(stray.is_empty(), "a space before a particle: {stray:#?}");
+}
+
+// Emoji search names (`emoji_name.<code points>`) live in the Korean catalog only: they are
+// taken out before the message checks and become a table, not labels.
+#[test]
+fn emoji_names_are_taken_out_of_the_korean_catalog_and_kept_sorted() {
+    let mut ko = locale(
+        "ko",
+        Policy::Required,
+        r#"
+"pane.title" = "探索機"
+"conn.failed" = "接続失敗: {error}"
+"query.done" = "{count}行 · {elapsed}"
+"emoji_name.2764" = "心 | 愛"
+"emoji_name.1f44d" = "親指"
+"emoji_name.23_20e3" = "番号"
+"#,
+    );
+    let (names, problems) = emoji_names::take(&mut ko);
+    assert!(problems.is_empty(), "{problems:?}");
+    let keys: Vec<&str> = names.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["1f44d", "23_20e3", "2764"]);
+    assert!(ko.entries.keys().all(|k| !k.starts_with("emoji_name.")));
+    assert_eq!(catalog::check(&[en(), ko.clone()]), (vec![], vec![]));
+    let code = catalog::generate(&[en(), ko]);
+    assert!(!code.contains("EmojiName"), "{code}");
+    let table = emoji_names::generate(&names);
+    assert!(
+        table.contains(
+            "pub static EMOJI_NAMES_KO: &[(&str, &str)] = &[\n    (\"1f44d\", \"親指\"),\n    (\"23_20e3\", \"番号\"),\n    (\"2764\", \"心 | 愛\"),\n];"
+        ),
+        "{table}"
+    );
+}
+
+#[test]
+fn an_emoji_name_in_the_source_catalog_or_with_a_bad_key_fails() {
+    let mut en = locale("en", Policy::Source, "\"emoji_name.1f44d\" = \"thumbs up\"\n\"pane.title\" = \"Explorer\"");
+    let (names, problems) = emoji_names::take(&mut en);
+    assert!(names.is_empty());
+    assert_eq!(problems, vec![problem("en.toml", "emoji_name.1f44d", ProblemKind::EmojiNameElsewhere)]);
+    assert_eq!(problems[0].to_string(), "en.toml: key `emoji_name.1f44d`: emoji names belong in locales/ko.toml only");
+    assert_eq!(en.entries.keys().collect::<Vec<_>>(), ["pane.title"]);
+
+    let mut ko = locale(
+        "ko",
+        Policy::Required,
+        r#"
+"emoji_name.1F44D" = "a"
+"emoji_name.thumbsup" = "b"
+"emoji_name." = "c"
+"emoji_name.1f44d__2764" = "d"
+"emoji_name.2764" = { one = "e", other = "f" }
+"#,
+    );
+    let (names, problems) = emoji_names::take(&mut ko);
+    assert!(names.is_empty(), "{names:?}");
+    let bad: Vec<&str> = problems.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(
+        bad,
+        ["emoji_name.", "emoji_name.1F44D", "emoji_name.1f44d__2764", "emoji_name.2764", "emoji_name.thumbsup"]
+    );
+    assert!(problems.iter().all(|p| p.kind == ProblemKind::BadEmojiName));
+    assert!(ko.entries.is_empty() && ko.one.is_empty());
 }

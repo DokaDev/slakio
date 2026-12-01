@@ -78,6 +78,10 @@ pub enum ProblemKind {
     Extra,
     /// The placeholder sets differ.
     Placeholders { expected: Vec<String>, found: Vec<String> },
+    /// An emoji search name (`emoji_name.…`) outside the Korean catalog.
+    EmojiNameElsewhere,
+    /// An emoji search name whose key is not code points or whose value is not a string.
+    BadEmojiName,
 }
 
 /// A problem with one key of one file.
@@ -164,7 +168,19 @@ impl fmt::Display for Problem {
                 list(expected),
                 list(found)
             ),
+            ProblemKind::EmojiNameElsewhere | ProblemKind::BadEmojiName => {
+                write!(f, "{}: key `{}`: {}", self.file, self.key, emoji_problem(&self.kind))
+            }
         }
+    }
+}
+
+/// The text of an emoji search name problem.
+fn emoji_problem(kind: &ProblemKind) -> &'static str {
+    if *kind == ProblemKind::EmojiNameElsewhere {
+        "emoji names belong in locales/ko.toml only"
+    } else {
+        "an emoji name is `emoji_name.` then lowercase hex code points joined by `_`, with a string value"
     }
 }
 

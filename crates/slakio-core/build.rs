@@ -5,6 +5,8 @@
 
 #[path = "build/catalog.rs"]
 mod catalog;
+#[path = "build/emoji_names.rs"]
+mod emoji_names;
 
 use catalog::{Locale, Policy};
 use std::path::PathBuf;
@@ -17,8 +19,10 @@ const LOCALES: &[(&str, Policy)] = &[("en", Policy::Source), ("ko", Policy::Requ
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../locales");
     println!("cargo::rerun-if-changed=build/catalog.rs");
+    println!("cargo::rerun-if-changed=build/emoji_names.rs");
     let mut locales = Vec::new();
     let mut errors = Vec::new();
+    let mut names_ko = std::collections::BTreeMap::new();
     for &(code, policy) in LOCALES {
         let path = dir.join(format!("{code}.toml"));
         println!("cargo::rerun-if-changed={}", path.display());
@@ -31,7 +35,13 @@ fn main() {
             }
         };
         match catalog::parse(&file, &src) {
-            Ok((entries, one)) => locales.push(Locale { code: code.to_string(), file, policy, entries, one }),
+            Ok((entries, one)) => {
+                let mut locale = Locale { code: code.to_string(), file, policy, entries, one };
+                let (names, problems) = emoji_names::take(&mut locale);
+                names_ko.extend(names);
+                errors.extend(problems.iter().map(ToString::to_string));
+                locales.push(locale);
+            }
             Err(ps) => errors.extend(ps.iter().map(ToString::to_string)),
         }
     }
@@ -50,5 +60,6 @@ fn main() {
         return;
     }
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo")).join("messages.rs");
-    std::fs::write(&out, catalog::generate(&locales)).expect("write OUT_DIR/messages.rs");
+    let code = catalog::generate(&locales) + &emoji_names::generate(&names_ko);
+    std::fs::write(&out, code).expect("write OUT_DIR/messages.rs");
 }
