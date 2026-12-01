@@ -35,8 +35,6 @@ pub struct Menu {
     /// The row the left button went down on, and whether a row that sends something may run on
     /// its release (the press was the user's, not the one that brought the window forward).
     pressed: Option<(usize, bool)>,
-    /// The cell it hangs from: the message's first row as drawn.
-    anchor: Position,
 }
 
 impl App {
@@ -60,10 +58,9 @@ impl App {
         self.emoji_use.want(&ws);
         let items: Vec<&'static MessageAction> = offered(ctx).filter(|a| a.action != MENU).collect();
         let Some(quick) = self.work.pane(pane).map(|p| self.quick_for(p, ts)) else { return false };
-        let anchor = self.message_anchor(pane, i);
         let cursor = items.iter().position(|a| !a.write).unwrap_or(0);
         self.menu_tail = false;
-        self.menu = Some(Menu { pane, ts, items, quick, cursor, pressed: None, anchor });
+        self.menu = Some(Menu { pane, ts, items, quick, cursor, pressed: None });
         true
     }
 
@@ -128,10 +125,12 @@ impl App {
             .collect()
     }
 
-    /// Where the menu is, and its rows, while it shows: hanging from its message, kept on the
-    /// screen above the status line.
+    /// Where the menu is, and its rows, while it shows: hanging from its message where it is
+    /// drawn now, kept on the screen above the status line.
     pub(crate) fn menu_rects(&self) -> Option<(Rect, Rect)> {
         let m = self.menu.as_ref()?;
+        let at = self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(m.ts))?;
+        let anchor = self.message_anchor(m.pane, at);
         let body = Rect { height: self.size.height.saturating_sub(1), ..self.size };
         let rows = self.menu_rows();
         let key_w = rows.iter().map(|(k, _)| width(k)).max().unwrap_or(1);
@@ -139,8 +138,8 @@ impl App {
         let title_w = width(&self.i18n.label(Label::MenuTitle)) + 4;
         let w = ((key_w + 2 + label_w + 4).max(title_w) as u16).min(body.width);
         let h = (rows.len() as u16 + 2).min(body.height);
-        let x = m.anchor.x.min(body.right().saturating_sub(w)).max(body.x);
-        let y = if m.anchor.y + h <= body.bottom() { m.anchor.y } else { body.bottom().saturating_sub(h) };
+        let x = anchor.x.min(body.right().saturating_sub(w)).max(body.x);
+        let y = if anchor.y + h <= body.bottom() { anchor.y } else { body.bottom().saturating_sub(h) };
         let rect = Rect::new(x, y, w, h);
         Some((rect, crate::screen::inner(rect)))
     }
@@ -185,6 +184,15 @@ impl App {
         self.menu_tail = matches!(self.keymap.feed(&mut self.keys, ctx, key), Resolved::Pending);
         if !self.menu_tail {
             self.keys.clear();
+        }
+    }
+
+    /// The menu goes once its message has left its pane's timeline (deleted, or the pane shows
+    /// another conversation), so it never takes a key for a message no longer there.
+    pub(in crate::app) fn forget_unseen_menu(&mut self) {
+        let m = self.menu.as_ref();
+        if m.is_some_and(|m| self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(m.ts)).is_none()) {
+            self.menu = None;
         }
     }
 

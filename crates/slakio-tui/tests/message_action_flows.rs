@@ -454,6 +454,49 @@ fn the_strip_the_guide_the_menu_and_m_1_follow_the_order_shown() {
     assert_eq!(writes(&s), [("eyes".to_string(), true)], "what the strip shows first");
 }
 
+/// Slack's live word that message `i` of the conversation was deleted.
+fn deleted(s: &mut Scripted, i: usize) {
+    use slakio_core::backend::{Generation, Live};
+    let p = s.d.pane(PaneKind::Conversation).expect("a pane");
+    let (target, ts) = (p.target().clone(), p.messages()[i].ts);
+    let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
+    let live = Live::Deleted { workspace, conversation, thread: None, ts };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
+/// The menu's top row on the screen.
+fn menu_y(s: &mut Scripted) -> usize {
+    let screen = s.d.screen();
+    screen.lines().position(|l| l.contains("Message actions")).unwrap_or_else(|| panic!("the menu:\n{screen}"))
+}
+
+#[test]
+fn the_menu_goes_with_its_message_and_follows_it_when_it_moves() {
+    use ratatui::crossterm::event::Event as Term;
+    let mut s = ready(true);
+    s.d.app.handle_event(Term::Resize(120, 60), s.d.now);
+    s.d.app.select_message(0);
+    s.d.screen();
+    s.keys("m m");
+    let first_row = |s: &Scripted, i: usize| {
+        let rows = s.d.pane(PaneKind::Conversation).unwrap().drawn_rows();
+        usize::from(rows.into_iter().find(|r| r.0 == i).expect("drawn").1)
+    };
+    let before = menu_y(&mut s);
+    assert_eq!(before, first_row(&s, 0), "it hangs from first");
+    // hello, below it, deleted: first moves down, and the menu with it.
+    deleted(&mut s, 1);
+    let after = menu_y(&mut s);
+    assert!(after > before, "it moves down with first: {before} to {after}");
+    assert!(after <= first_row(&s, 0), "from first's row, or above it where there is no room below");
+    // first deleted: the menu goes, and Enter sends nothing.
+    deleted(&mut s, 0);
+    assert!(s.d.app.message_menu().is_none(), "its message is gone");
+    s.keys("k k k k enter");
+    assert!(writes(&s).is_empty());
+}
+
 #[test]
 fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
     let mut s = ready(true);
