@@ -185,9 +185,23 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `o` | Open a message's link (or :open &lt;url&gt;) | `pane.open_link` |
 | `f` | Download a file shared in a message | `pane.files` |
 | `F` | Stop the downloads on their way | `pane.files_cancel` |
+| `w` | Show who reacted to a message | `pane.reactions` |
 | `K` | Show who reacted to a message | `pane.reactions` |
 | `u` | Undo last reaction | `pane.undo_reaction` |
 | `e` | React to message… | `pane.emoji_pick` |
+| `c` | Copy a link to the message | `pane.copy_link` |
+| `m 1` | React with quick reaction 1 | `pane.quick_react.1` |
+| `m 2` | React with quick reaction 2 | `pane.quick_react.2` |
+| `m 3` | React with quick reaction 3 | `pane.quick_react.3` |
+| `m e` | React to message… | `pane.emoji_pick` |
+| `m Enter` | Open the thread (with none selected: write) | `pane.open_thread` |
+| `m c` | Copy a link to the message | `pane.copy_link` |
+| `m y` | Copy the selected messages | `pane.copy` |
+| `m w` | Show who reacted to a message | `pane.reactions` |
+| `m o` | Open a message's link (or :open &lt;url&gt;) | `pane.open_link` |
+| `m f` | Download a file shared in a message | `pane.files` |
+| `m u` | Undo last reaction | `pane.undo_reaction` |
+| `m m` | All actions on the message | `pane.message_menu` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |
 | `v` | Split right (thread, else same) | `pane.split_right` |

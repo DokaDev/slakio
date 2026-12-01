@@ -34,8 +34,13 @@ pub(super) fn name_of(line: &str) -> &str {
 pub(in crate::app) fn writes(action: Action) -> bool {
     matches!(
         action,
-        Action::Pane(PaneAction::React | PaneAction::Unreact | PaneAction::UndoReaction | PaneAction::EmojiPick)
-            | Action::EmojiPick(_)
+        Action::Pane(
+            PaneAction::React
+                | PaneAction::Unreact
+                | PaneAction::UndoReaction
+                | PaneAction::EmojiPick
+                | PaneAction::QuickReact(_)
+        ) | Action::EmojiPick(_)
     )
 }
 

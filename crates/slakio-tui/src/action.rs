@@ -193,6 +193,13 @@ pub enum PaneAction {
     UndoReaction,
     /// Pick an emoji to react to the selected message with, or to take back (the emoji picker).
     EmojiPick,
+    /// React to the selected message with the user's `n`-th quick reaction (1 to 3: the emoji
+    /// they use most), or take theirs back.
+    QuickReact(u8),
+    /// Copy a link to the selected message, made from its workspace's address (no request).
+    CopyLink,
+    /// Every action on the selected message, as a menu.
+    MessageMenu,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).

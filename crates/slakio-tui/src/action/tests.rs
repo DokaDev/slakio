@@ -94,6 +94,8 @@ fn every_action_is_registered() {
             Unreact,
             UndoReaction,
             EmojiPick,
+            CopyLink,
+            MessageMenu,
             SplitRight,
             SplitBelow,
             OpenBeside,
@@ -104,6 +106,8 @@ fn every_action_is_registered() {
             Taller,
             Shorter,
         ]
+        .into_iter()
+        .chain((1..=3).map(QuickReact))
         .map(Action::Pane)
     };
     let tab = {

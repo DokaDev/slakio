@@ -20,7 +20,7 @@ pub const LINK_SETTLE: Duration = Duration::from_millis(400);
 impl App {
     /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list row
     /// opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice: its
-    /// thread), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
+    /// thread; a right-click: its menu of actions), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
     /// what is under it. A move or a drag moves the pointer, and what is under it is drawn
     /// apart ([`super::hover`]). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
@@ -52,6 +52,9 @@ impl App {
             Some(Overlay::Search) => return self.search_mouse(m, now),
             Some(Overlay::Switcher) => return self.switcher_mouse(m),
             _ => {}
+        }
+        if let Some(redraw) = self.menu_mouse(m.kind, Position { x: m.column, y: m.row }, now) {
+            return redraw;
         }
         if let Some(redraw) = self.detail_mouse(m.kind, Position { x: m.column, y: m.row }) {
             return redraw;
@@ -110,6 +113,12 @@ impl App {
                 true
             }
             MouseEventKind::Down(MouseButton::Middle) if on_tabs => self.tab_bar_mouse(m, false),
+            // A right-click on a message: its menu (it never sends anything).
+            MouseEventKind::Down(MouseButton::Right) if a.work.contains(at) => {
+                self.keys.clear();
+                self.guide = Guide::default();
+                self.right_click_work(at)
+            }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                 let by = if m.kind == MouseEventKind::ScrollDown { 1 } else { -1 };
                 if a.list.is_some_and(|l| l.contains(at)) {

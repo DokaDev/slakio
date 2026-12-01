@@ -2,7 +2,7 @@
 //! content, read from the key map so it always lists what the keys do now.
 
 use super::{Ctx, KeyChord, Keymap, keys, parse_keys};
-use crate::action::{self, Action, TabAction};
+use crate::action::{self, Action, PaneAction, TabAction};
 use slakio_core::i18n::Label;
 
 /// One key that may come next.
@@ -21,6 +21,8 @@ pub enum What {
     Group(Option<Label>),
     /// Keys that show a tab by its number, listed as one entry (`1…9`).
     TabNumbers,
+    /// The quick reactions on a message (`m 1` to `m 3`), listed as one entry (`1…3`).
+    QuickReactions,
 }
 
 /// Names of the groups of keys (the sequence typed so far, in config notation).
@@ -29,6 +31,7 @@ pub const GROUPS: &[(&str, Label)] = &[
     ("space w", Label::GuideWindow),
     ("space t", Label::GuideTab),
     ("g", Label::GuideGo),
+    ("m", Label::GuideMessage),
 ];
 
 /// The name of the group `pending` opens, if it has one.
@@ -63,18 +66,24 @@ pub fn next(km: &Keymap, ctx: Ctx, pending: &[KeyChord]) -> Vec<Next> {
             out.push((key, Next { key: keys::label(&[key]), what }));
         }
     }
-    // The tab numbers are one entry, `1…9`, where the first of them is.
-    let number = |n: &Next| matches!(n.what, What::Action(Action::Tab(TabAction::Go(_))));
-    let numbers: Vec<String> = out.iter().filter(|(_, n)| number(n)).map(|(_, n)| n.key.clone()).collect();
-    if let [first, .., last] = &numbers[..] {
-        let at = out.iter().position(|(_, n)| number(n)).unwrap_or(0);
-        out[at].1 = Next { key: format!("{first}…{last}"), what: What::TabNumbers };
-        out.retain(|(_, n)| !number(n));
-    }
+    // The tab numbers are one entry, `1…9`, where the first of them is; the quick reactions too.
+    one_entry(&mut out, |a| matches!(a, Action::Tab(TabAction::Go(_))), What::TabNumbers);
+    one_entry(&mut out, |a| matches!(a, Action::Pane(PaneAction::QuickReact(_))), What::QuickReactions);
     // Groups after the keys that run something.
     let (groups, actions): (Vec<Next>, Vec<Next>) =
         out.into_iter().map(|(_, n)| n).partition(|n| matches!(n.what, What::Group(_)));
     actions.into_iter().chain(groups).collect()
+}
+
+/// The entries whose action is `of` as one entry `what` (`first…last`), where the first is.
+fn one_entry(out: &mut Vec<(KeyChord, Next)>, of: impl Fn(Action) -> bool, what: What) {
+    let hit = |n: &Next| matches!(n.what, What::Action(a) if of(a));
+    let keys: Vec<String> = out.iter().filter(|(_, n)| hit(n)).map(|(_, n)| n.key.clone()).collect();
+    if let [first, .., last] = &keys[..] {
+        let at = out.iter().position(|(_, n)| hit(n)).unwrap_or(0);
+        out[at].1 = Next { key: format!("{first}…{last}"), what };
+        out.retain(|(_, n)| !hit(n));
+    }
 }
 
 /// The label of what `n` does.
@@ -84,6 +93,7 @@ pub fn label(n: &Next) -> Label {
         What::Group(Some(l)) => l,
         What::Group(None) => Label::GuideMore,
         What::TabNumbers => Label::GuideTabNumbers,
+        What::QuickReactions => Label::GuideQuickReactions,
     }
 }
 

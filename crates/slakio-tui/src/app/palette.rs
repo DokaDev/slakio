@@ -273,8 +273,7 @@ impl App {
             let works = offered(s.action, backend)
                 && (!s.action.changes() || !self.read_only())
                 && (s.action != Action::App(AppAction::Retry) || self.failed_here().is_some())
-                && (!react::writes(s.action) || self.writes_allowed())
-                && (s.action != react::UNDO || self.undo_offered())
+                && self.action_offered(s.action)
                 && (!matches!(s.action, Action::App(AppAction::ToggleNetwork | AppAction::SignInAgain))
                     || self.networked())
                 && (!s.commands.is_empty() || !self.keymap.keys_for(s.action, below).is_empty());
@@ -373,6 +372,7 @@ impl App {
     /// The keys of `a` where the keyboard is, the shortest two.
     fn palette_keys(&self, a: Action) -> String {
         let mut all = self.keymap.keys_for(a, self.region_context());
+        super::actions::drop_m_aliases(&mut all);
         all.sort_by_key(Vec::len);
         all.dedup();
         all.iter().take(2).map(|k| keys::label(k)).collect::<Vec<_>>().join(" · ")

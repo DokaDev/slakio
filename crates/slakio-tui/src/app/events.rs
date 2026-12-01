@@ -85,6 +85,9 @@ impl App {
         if self.file_picker.is_some() {
             return self.file_key(key, now);
         }
+        if self.menu.is_some() {
+            return self.menu_key(key, now);
+        }
         if self.reactions_on_top() {
             return self.detail_key(key);
         }
@@ -111,6 +114,7 @@ impl App {
             Resolved::Pending => {
                 if pending == 0 {
                     self.guide = Guide { at: Some(now + WHICH_KEY_DELAY), shown: false };
+                    self.want_quick_reactions();
                 }
             }
             Resolved::Unbound(seq) => {

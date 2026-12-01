@@ -901,3 +901,15 @@
 "emoji_pick.unavailable" = "Custom emoji unavailable"
 "emoji_pick.nothing" = "No emoji found"
 "emoji_pick.use" = "Use :{name}:"
+
+# Actions on a message (`m`, the menu, `c`, `w`).
+"guide.message" = "Message"
+"guide.quick_reactions" = "Quick reactions"
+"action.pane.copy_link" = "Copy a link to the message"
+"action.pane.quick_react_1" = "React with quick reaction 1"
+"action.pane.quick_react_2" = "React with quick reaction 2"
+"action.pane.quick_react_3" = "React with quick reaction 3"
+"action.pane.message_menu" = "All actions on the message"
+"status.link_copied" = "Copied a link to the message"
+"status.no_link_host" = "No link: this workspace's address is not known"
+"menu.title" = "Message actions"
