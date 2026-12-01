@@ -143,7 +143,11 @@ images, and settings. This README only lists what works; it will grow with each 
     click outside closes it; a message with neither says so); clicking a reaction chip adds
     yours, or removes it when it is yours, as your account; `:react <name>` and
     `:unreact <name>` do the same on the selected message, and `u` undoes the last one while its
-    notice shows, in the same pane. `reactions = "off"` (or `:set reactions=off`) stops sending
+    notice shows, in the same pane. `e` (or `:react` alone, or the palette's "React to message…")
+    opens an emoji picker over the selected message: its own reactions first (`Enter` joins or
+    leaves the first one), then the emoji you use most and the workspace's own; typing searches
+    Slack's names and aliases, Korean names and the workspace's own emoji; `Enter` or a click
+    reacts (or takes yours back) and closes it. `reactions = "off"` (or `:set reactions=off`) stops sending
     them at once, and `SLAKIO_WRITES=off` in the environment for the whole run; the status line
     says `reactions on` while a click writes and `read only` otherwise. A reaction already on its
     way to Slack cannot be called back; `:density`
