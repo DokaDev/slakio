@@ -826,3 +826,17 @@ fn a_record_without_a_status_keeps_the_known_one_and_an_empty_one_clears_it() {
     m.change_users(&a, &[User { no_status: true, ..unsaid }]);
     assert_eq!(shown(&m), None, "a live change with an empty one clears it too");
 }
+
+#[test]
+fn only_a_conversation_in_the_users_list_and_its_threads_can_be_posted_to() {
+    let m = model();
+    let c = m.conversations().iter().find(|c| !c.is_dm()).unwrap();
+    let (workspace, conversation) = (c.workspace.clone(), c.id.clone());
+    let listed = Target::Conversation { workspace: workspace.clone(), conversation: conversation.clone() };
+    let thread = Target::Thread { workspace: workspace.clone(), conversation, thread: Ts(1) };
+    assert!(m.can_post(&listed) && m.can_post(&thread));
+    let unlisted = Target::Conversation { workspace, conversation: ConversationId::new("C-NOT-LISTED") };
+    assert!(!m.can_post(&unlisted), "opened from search or a link, not the user's");
+    let elsewhere = Target::Conversation { workspace: WorkspaceId::new("T-other"), conversation: c.id.clone() };
+    assert!(!m.can_post(&elsewhere), "the same id in another workspace");
+}
