@@ -263,8 +263,8 @@ fn avatar_chip(app: &App, ws: &WorkspaceId, id: &UserId, name: &str) -> Option<S
 
 /// The cells after the wide character drawn at `(x, y)`, `w` cells wide, left to the terminal:
 /// never written on their own. Ratatui writes the second cell of an emoji with a variation
-/// selector (`❤️`, a keycap) right after it, for terminals that draw it one cell wide; every
-/// terminal tried draws it two (as [`crate::text::width`] counts it), so that write lands a cell
+/// selector (U+2764 U+FE0F, a keycap) right after it, for terminals that draw it one cell
+/// wide; every terminal tried draws it two (as [`crate::text::width`] counts it), so that write lands a cell
 /// too far right and shifts the rest of the row. The cursor moves past the skipped cells instead.
 pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u16) {
     for k in 1..w {
