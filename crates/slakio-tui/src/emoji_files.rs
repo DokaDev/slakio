@@ -38,11 +38,11 @@ impl Files {
 
     /// Read the files the app now needs and write what changed in its lists. A list without a
     /// file (the demo, a team id that may not name one) is kept in memory only. The first
-    /// failure is handed back; the others are tried all the same.
-    pub fn keep(&self, uses: &mut EmojiUse) -> io::Result<()> {
+    /// failure is handed back; the others are tried all the same. `now`: unix seconds.
+    pub fn keep(&self, uses: &mut EmojiUse, now: u64) -> io::Result<()> {
         for ws in uses.unread() {
             let file = self.path(ws.as_str()).map_or_else(Frecency::default, |p| load(&p));
-            uses.read(&ws, &file);
+            uses.read(&ws, &file, now);
         }
         let mut result = Ok(());
         for (ws, text) in uses.take_changed() {

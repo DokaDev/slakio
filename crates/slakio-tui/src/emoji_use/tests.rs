@@ -88,7 +88,7 @@ fn a_list_is_written_only_once_read_and_what_was_learnt_before_is_added_in() {
     let mut file = Frecency::default();
     file.add("eyes", 2.0, NOW);
     file.add("tada", 1.0, NOW);
-    uses.read(&a, &file);
+    uses.read(&a, &file, NOW);
     assert!(uses.unread().is_empty());
     let list = uses.list(&a).unwrap();
     assert!((list.get("eyes").unwrap().score - 3.0).abs() < 1e-6);
@@ -98,7 +98,7 @@ fn a_list_is_written_only_once_read_and_what_was_learnt_before_is_added_in() {
     assert!(uses.take_changed().is_empty(), "written once");
     // Wanted, read empty, nothing learnt: nothing to write.
     uses.want(&ws("T2"));
-    uses.read(&ws("T2"), &Frecency::default());
+    uses.read(&ws("T2"), &Frecency::default(), NOW);
     assert!(uses.take_changed().is_empty());
 }
 
@@ -113,4 +113,14 @@ fn a_file_is_read_line_by_line_and_garbage_is_nothing() {
     let f = Frecency::parse(text);
     // Only names written as Slack keeps them, a score of 0 or more, a time.
     assert_eq!(f.ranked(10), ["eyes"]);
+}
+
+#[test]
+fn a_last_use_in_the_future_is_read_as_now_so_it_decays() {
+    let mut uses = EmojiUse::default();
+    let a = ws("T1");
+    uses.read(&a, &Frecency::parse("eyes\t1\t99999999999\n"), NOW);
+    let e = uses.list(&a).unwrap().get("eyes").unwrap();
+    assert_eq!(e.last, NOW);
+    assert!((e.decayed(NOW + 28 * DAY) - 0.25).abs() < 1e-6, "{e:?}");
 }

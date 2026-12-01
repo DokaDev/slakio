@@ -37,12 +37,12 @@ fn the_file_name_passes_valid_team_and_is_created_0600_exclusive_no_follow_then_
     }
     let mut uses = EmojiUse::default();
     sent(&mut uses, "../T1", "eyes");
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     assert!(!dir.exists(), "nothing written for a bad team id");
     assert!(uses.list(&WorkspaceId::new("../T1")).is_some());
 
     sent(&mut uses, "T1", "eyes");
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     let path = dir.join("T1.tsv");
     assert_eq!(files.path("T1"), Some(path.clone()));
     assert_eq!(load(&path), *uses.list(&WorkspaceId::new("T1")).unwrap());
@@ -59,7 +59,7 @@ fn the_file_name_passes_valid_team_and_is_created_0600_exclusive_no_follow_then_
         std::os::unix::fs::symlink(&victim, &path).unwrap();
         assert_eq!(load(&path), Frecency::default(), "a link is not read");
         sent(&mut uses, "T1", "tada");
-        files.keep(&mut uses).unwrap();
+        files.keep(&mut uses, NOW).unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
         let meta = std::fs::symlink_metadata(&path).unwrap();
         assert!(meta.file_type().is_file(), "the link was replaced");
@@ -79,10 +79,10 @@ fn a_file_that_cannot_be_read_is_an_empty_list_written_again_at_the_next_change(
     std::fs::write(&path, vec![0xff; 64]).unwrap();
     let mut uses = EmojiUse::default();
     uses.want(&WorkspaceId::new("T1"));
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     assert!(uses.list(&WorkspaceId::new("T1")).unwrap().is_empty());
     sent(&mut uses, "T1", "eyes");
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     assert_eq!(load(&path).ranked(NOW), ["eyes"]);
     // Too big: not read.
     std::fs::write(&path, "eyes\t1\t5\n".repeat(4000)).unwrap();
@@ -96,7 +96,7 @@ fn the_demo_writes_nothing() {
     assert_eq!(files.path("T1"), None);
     let mut uses = EmojiUse::default();
     sent(&mut uses, "T1", "eyes");
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     assert!(!s.0.join(DIR).exists());
     // Kept in memory all the same.
     assert_eq!(uses.top(&WorkspaceId::new("T1"), 1, NOW, |_| true), ["eyes"]);
@@ -109,7 +109,7 @@ fn logout_removes_the_workspaces_file_or_every_one() {
     let mut uses = EmojiUse::default();
     sent(&mut uses, "T1", "eyes");
     sent(&mut uses, "T2", "tada");
-    files.keep(&mut uses).unwrap();
+    files.keep(&mut uses, NOW).unwrap();
     let dir = s.0.join(DIR);
     forget_team(&s.0, "T1").unwrap();
     assert!(!dir.join("T1.tsv").exists() && dir.join("T2.tsv").exists());

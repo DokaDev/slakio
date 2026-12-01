@@ -31,7 +31,8 @@ impl Saved {
 impl Saved {
     /// Read the emoji-use files the app now needs and write the lists that changed.
     pub fn keep_emoji_use(&mut self, app: &mut App) {
-        if let Err(e) = self.emoji.keep(&mut app.emoji_use) {
+        let now = app.now_ts().secs();
+        if let Err(e) = self.emoji.keep(&mut app.emoji_use, now) {
             ErrorLog::new(self.errors.clone()).record("emoji-use", &slakio_core::fault::Fault::io(&e));
         }
     }

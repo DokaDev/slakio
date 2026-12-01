@@ -214,12 +214,17 @@ impl EmojiUse {
     }
 
     /// Workspace `ws`'s file holds `file` (empty: none, or one that could not be read): added to
-    /// what was learnt before. It changed when either had anything.
-    pub fn read(&mut self, ws: &WorkspaceId, file: &Frecency) {
+    /// what was learnt before, a last use after `now` (unix seconds) read as `now`, so it decays.
+    /// It changed when either had anything.
+    pub fn read(&mut self, ws: &WorkspaceId, file: &Frecency, now: u64) {
         let held = self.held.entry(ws.clone()).or_default();
         held.read = true;
         if !file.is_empty() {
-            held.list.merge(file);
+            let mut file = file.clone();
+            for e in file.entries.values_mut() {
+                e.last = e.last.min(now);
+            }
+            held.list.merge(&file);
         }
     }
 
