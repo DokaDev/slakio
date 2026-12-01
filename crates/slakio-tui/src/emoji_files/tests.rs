@@ -137,6 +137,31 @@ fn logout_removes_the_workspaces_file_or_every_one() {
     forget_all(&s.0).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_not_the_users_own_is_read_as_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("not-own");
+    let files = Files::new(Some(&s.0), false, Some(&signed_in(&s, &["T1"])));
+    let elsewhere = s.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("T1.tsv"), "eyes\t9\t5\n").unwrap();
+    // A link in the folder's place: not followed.
+    std::os::unix::fs::symlink(&elsewhere, s.0.join(DIR)).unwrap();
+    let mut uses = EmojiUse::default();
+    uses.want(&WorkspaceId::new("T1"));
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(uses.list(&WorkspaceId::new("T1")).unwrap().is_empty(), "read through a link");
+    // A folder others may write in: not read.
+    std::fs::remove_file(s.0.join(DIR)).unwrap();
+    std::fs::rename(&elsewhere, s.0.join(DIR)).unwrap();
+    std::fs::set_permissions(s.0.join(DIR), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let mut uses = EmojiUse::default();
+    uses.want(&WorkspaceId::new("T1"));
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(uses.list(&WorkspaceId::new("T1")).unwrap().is_empty(), "read from a folder others may write in");
+}
+
 #[test]
 fn a_running_slakio_writes_no_list_once_signed_out() {
     let s = Scratch::new("signed-out");

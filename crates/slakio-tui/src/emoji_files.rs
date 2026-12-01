@@ -1,15 +1,15 @@
 //! The files of the "Frequently used" emoji lists ([`slakio_tui::emoji_use`]): one per
 //! workspace, `<state>/emoji-use/<team>.tsv`, named by the team id only when
 //! [`valid_team`] accepts it (otherwise the list stays in memory). The folder is made private
-//! and must be the user's own; a file is written through a new 0600 temporary file that follows
-//! no link (`O_EXCL`), then renamed over it, so a link planted at its name is replaced, never
-//! followed. It is read as a plain file of at most [`MAX_BYTES`]; one that cannot be read is an
+//! and must be the user's own (not a link) to be read or written; a file is written through a
+//! new 0600 temporary file that follows no link (`O_EXCL`), then renamed over it, so a link
+//! planted at its name is replaced, never followed. It is read as a plain file of at most [`MAX_BYTES`]; one that cannot be read is an
 //! empty list. The demo has none. `slakio logout` removes them ([`forget_team`],
 //! [`forget_all`]); a list is written only while the workspaces file still names its workspace,
 //! so a slakio still running after a logout never writes the removed list again.
 
 use slakio_auth::account::{self, valid_team};
-use slakio_core::fsutil::{atomic_replace_private_nofollow, own_private_dir, read_plain};
+use slakio_core::fsutil::{atomic_replace_private_nofollow, is_own_dir, own_private_dir, read_plain};
 use slakio_tui::emoji_use::{EmojiUse, Frecency};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -44,8 +44,10 @@ impl Files {
     /// file (the demo, a team id that may not name one) is kept in memory only. The first
     /// failure is handed back; the others are tried all the same. `now`: unix seconds.
     pub fn keep(&self, uses: &mut EmojiUse, now: u64) -> io::Result<()> {
+        // Read only from a folder that is the user's own, as for writing (a link in its place is not followed).
+        let own = self.dir.as_deref().is_some_and(is_own_dir);
         for ws in uses.unread() {
-            let file = self.path(ws.as_str()).map_or_else(Frecency::default, |p| load(&p));
+            let file = self.path(ws.as_str()).filter(|_| own).map_or_else(Frecency::default, |p| load(&p));
             uses.read(&ws, &file, now);
         }
         let changed = uses.take_changed();
