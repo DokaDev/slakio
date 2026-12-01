@@ -85,7 +85,7 @@ pub fn parse(text: &str) -> Vec<Block> {
         let code = &after[..close];
         let code = code.strip_prefix('\n').unwrap_or(code);
         let code = code.strip_suffix('\n').unwrap_or(code);
-        out.extend(code.split('\n').map(|l| Block::Code(decode(l))));
+        out.extend(code.split('\n').map(|l| Block::Code(unjoined(decode(l), &[]))));
         rest = &after[close + 3..];
         rest = rest.strip_prefix('\n').unwrap_or(rest);
         if rest.is_empty() {
@@ -181,11 +181,13 @@ fn inline(s: &str, marks: Marks, out: &mut Vec<Piece>) {
 
 /// `t` without the combining marks it starts with when pieces `before` it are on its line: with
 /// the delimiter between them gone they would join the marks of the character before, past what
-/// the sanitiser keeps on one character.
+/// the sanitiser keeps on one character. First on its line, `t` loses the variation selectors it
+/// starts with: the delimiter they selected is gone, and the sanitiser keeps none alone.
 fn unjoined(t: String, before: &[Piece]) -> String {
     use unicode_segmentation::UnicodeSegmentation;
     if before.is_empty() {
-        return t;
+        let lone = t.len() - t.trim_start_matches(|c| matches!(c, '\u{FE00}'..='\u{FE0F}')).len();
+        return if lone == 0 { t } else { t[lone..].to_string() };
     }
     let joined = format!("a{t}").graphemes(true).next().map_or(1, str::len) - 1;
     if joined == 0 { t } else { t[joined..].to_string() }

@@ -174,6 +174,32 @@ fn hostile_texts_stay_sanitised() {
     }
 }
 
+/// The text the proptest found: the marks around a variation selector were all it had to select.
+#[test]
+fn a_selector_left_alone_by_its_marks_reads_safely() {
+    let safe = Remote::new("*\u{fe00}*\u{fffc}").block();
+    assert_eq!(self::safe(&flat(&parse(safe.as_str()))), Ok(()));
+}
+
+/// A variation selector whose character was markup goes with it, at the start of a line, of a
+/// code span, of a quote and of a code block line; one after a character stays.
+#[test]
+fn a_selector_goes_with_the_markup_it_selected() {
+    for (text, shown) in [
+        ("*\u{fe0f}*", ""),
+        ("_\u{fe0e}x_", "x"),
+        ("`\u{fe0f}`", ""),
+        ("&gt;\u{fe0f} x", ">  x"),
+        ("a\n~\u{fe00}~", "a\n"),
+        ("x\u{fe0f}*\u{fe00}*", "x\u{fe0f}"),
+    ] {
+        assert_eq!(flat(&parse(text)), shown, "{text:?}");
+    }
+    assert!(matches!(parse("```\u{fe0f}x```").as_slice(), [Block::Code(c)] if c == "x"));
+    assert_eq!(one("*\u{2764}\u{fe0f}*"), [t("\u{2764}\u{fe0f}", B)]);
+    assert_eq!(one("a \u{2764}\u{fe0f}"), [t("a \u{2764}\u{fe0f}", N)]);
+}
+
 /// A closing mark looked for past [`REACH`] bytes: the look-ahead ends inside a character of
 /// several bytes (Hangul, CJK, emoji) at every offset, behind every mark and every pass-over.
 #[test]
