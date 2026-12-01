@@ -42,8 +42,8 @@ pub use ctx::Ctx;
 pub use keys::{KeyChord, KeyError, parse_keys};
 
 use crate::action::{
-    Action, AppAction, CommandLineAction, ComposerAction, DialogAction, HelpAction, LinksAction, PaneAction,
-    SearchAction, ShellAction, SignInAction, TabAction,
+    Action, AppAction, CommandLineAction, ComposerAction, DialogAction, EmojiPickAction, HelpAction, LinksAction,
+    PaneAction, SearchAction, ShellAction, SignInAction, TabAction,
 };
 use crate::app::shell::View;
 /// The leader key of the non-text contexts: an unfinished `Space …` sequence is dropped.
@@ -98,6 +98,10 @@ const fn links(keys: &'static str, action: LinksAction) -> Binding {
 
 const fn search(keys: &'static str, action: SearchAction) -> Binding {
     bind(Ctx::Search, keys, Action::Search(action))
+}
+
+const fn pick(keys: &'static str, action: EmojiPickAction) -> Binding {
+    bind(Ctx::EmojiPick, keys, Action::EmojiPick(action))
 }
 
 const fn cmdline(ctx: Ctx, keys: &'static str, action: CommandLineAction) -> Binding {
@@ -285,6 +289,7 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "F", PaneAction::FilesCancel),
     pane(Ctx::PaneNormal, "K", PaneAction::Reactions),
     pane(Ctx::PaneNormal, "u", PaneAction::UndoReaction),
+    pane(Ctx::PaneNormal, "e", PaneAction::EmojiPick),
     pane(Ctx::PaneNormal, "V", PaneAction::Visual),
     tab(Ctx::PaneNormal, "t", TabAction::Open),
     pane(Ctx::PaneNormal, "v", PaneAction::SplitRight),
@@ -330,6 +335,18 @@ pub const DEFAULTS: &[Binding] = &[
     search("ctrl+u", SearchAction::Clear),
     search("esc", SearchAction::Close),
     search("ctrl+c", SearchAction::Close),
+    // The emoji picker: other keys type what to search (`Ctrl+P` stays the palette's).
+    pick("enter", EmojiPickAction::Pick),
+    pick("right", EmojiPickAction::Next),
+    pick("tab", EmojiPickAction::Next),
+    pick("ctrl+n", EmojiPickAction::Next),
+    pick("left", EmojiPickAction::Prev),
+    pick("shift+tab", EmojiPickAction::Prev),
+    pick("down", EmojiPickAction::Down),
+    pick("up", EmojiPickAction::Up),
+    pick("ctrl+u", EmojiPickAction::Clear),
+    pick("esc", EmojiPickAction::Close),
+    pick("ctrl+c", EmojiPickAction::Close),
     help(Ctx::Help, "j", HelpAction::Next),
     help(Ctx::Help, "down", HelpAction::Next),
     help(Ctx::Help, "k", HelpAction::Prev),

@@ -208,11 +208,12 @@ impl App {
 
     /// The popup goes once it can no longer be drawn (its message left the timeline, its pane
     /// is gone or shows another conversation, its area is too small), so it never takes a key,
-    /// the wheel or the hover unseen.
+    /// the wheel or the hover unseen; so does the emoji picker once its message has gone.
     pub(in crate::app) fn forget_unseen_reactions(&mut self) {
         if self.tips.detail.is_some() && self.reactions_popup().is_none() {
             self.tips.detail = None;
         }
+        self.forget_unseen_pick();
     }
 
     /// The popup is the top one.

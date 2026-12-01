@@ -33,6 +33,8 @@ pub mod composer;
 pub mod dialog;
 pub(crate) mod drafts;
 mod effects;
+pub mod emoji_pick;
+mod events;
 pub mod files;
 mod focus;
 pub mod help;
@@ -68,8 +70,7 @@ mod typing;
 pub(crate) mod work;
 
 use crate::action::{Action, AppAction, PaneAction};
-use crate::input::hangul;
-use crate::keymap::{Ctx, KeyChord, KeyState, Keymap, Resolved};
+use crate::keymap::{Ctx, KeyState, Keymap};
 use crate::screen;
 use crate::theme::{Look, Theme};
 pub(crate) use answers::failure as failure_label;
@@ -79,7 +80,6 @@ use help::Help;
 use model::Model;
 pub(crate) use overlay::Layer;
 pub use query::{Focus, Overlay, PaneHandle, PaneKind, PaneRef};
-use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
 use ratatui::layout::Rect;
 use shell::Shell;
 use slakio_core::backend::Capabilities;
@@ -186,6 +186,8 @@ pub struct App {
     pointer: hover::Pointer,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
+    /// The emoji the user reacts with most, per workspace (the binary keeps their files).
+    pub emoji_use: crate::emoji_use::EmojiUse,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -241,6 +243,7 @@ impl App {
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
             reacting: reacting::Reacting::default(),
+            emoji_use: crate::emoji_use::EmojiUse::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
@@ -276,7 +279,7 @@ impl App {
 
     pub fn mode(&self) -> Mode {
         match self.key_context() {
-            Ctx::CommandLine | Ctx::Search => Mode::Command,
+            Ctx::CommandLine | Ctx::Search | Ctx::EmojiPick => Mode::Command,
             Ctx::ComposerInsert => Mode::Insert,
             Ctx::PaneVisual => Mode::Visual,
             _ => Mode::Normal,
@@ -323,119 +326,6 @@ impl App {
         self.status.show(msg, Level::Info, now);
     }
 
-    /// Handle a terminal event at `now`. `true` when the screen may have changed.
-    pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
-        let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
-        let mouse = matches!(ev, Event::Mouse(_));
-        let changed = self.handle(ev, now);
-        if input {
-            self.input_seen(mouse, now);
-        }
-        self.forget_unseen_reactions();
-        self.watch_activity(now, true);
-        self.forget_zoomed(now);
-        self.landed(now);
-        self.forget_asked(false);
-        changed
-    }
-
-    /// Whatever showed every pane again (or another tab), "Zoomed" is no longer true.
-    fn forget_zoomed(&mut self, now: Instant) {
-        if !self.work.zoomed() {
-            self.status.forget(now, |m| matches!(m, Msg::StatusZoomed { .. }));
-        }
-    }
-
-    fn handle(&mut self, ev: Event, now: Instant) -> bool {
-        match ev {
-            // Release and repeat events come only with kitty flags this app never asks for; a press counts.
-            Event::Key(k) if k.kind == KeyEventKind::Press => {
-                self.tips.hush();
-                let key = KeyChord::from_event(&k);
-                // Outside text input, Hangul typed with a Korean input source means the QWERTY
-                // keys at the same places (`j` arrives as the jamo on that key); a syllable is
-                // several keys, each resolved where the previous one left off.
-                let mapped = match key.code {
-                    KeyCode::Char(c) if key.mods.is_empty() && !self.typing_text() => hangul::keys(c),
-                    _ => None,
-                };
-                match mapped {
-                    Some(keys) => {
-                        for k in keys {
-                            self.feed(KeyChord::char(k), now);
-                        }
-                    }
-                    None => self.feed(key, now),
-                }
-                true
-            }
-            Event::Paste(text) if self.key_context() == Ctx::Search => {
-                self.search_insert(&text, now);
-                true
-            }
-            Event::Paste(text) => {
-                self.paste(text);
-                true
-            }
-            Event::Resize(w, h) => {
-                self.resize(w, h);
-                true
-            }
-            Event::Mouse(m) => self.mouse(m, now),
-            Event::FocusLost => self.focus_changed(false, now),
-            Event::FocusGained => self.focus_changed(true, now),
-            _ => false,
-        }
-    }
-
-    /// Resolve one key in the current context.
-    fn feed(&mut self, key: KeyChord, now: Instant) {
-        if self.picker.is_some() {
-            return self.pick_key(key, now);
-        }
-        if self.file_picker.is_some() {
-            return self.file_key(key, now);
-        }
-        if self.reactions_on_top() {
-            return self.detail_key(key);
-        }
-        let ctx = self.key_context();
-        // While a sequence waits, `Backspace` takes its last key back (the popup goes up a
-        // level); a `?` that ends no sequence shows every key (below).
-        if !self.keys.pending().is_empty()
-            && !ctx.is_text_input()
-            && key.code == KeyCode::Backspace
-            && key.mods.is_empty()
-        {
-            self.keys.back();
-            if self.keys.pending().is_empty() {
-                self.guide = Guide::default();
-            }
-            return;
-        }
-        let pending = self.keys.pending().len();
-        match self.keymap.feed(&mut self.keys, ctx, key) {
-            Resolved::Action(a) => {
-                self.guide = Guide::default();
-                self.dispatch(a, now);
-            }
-            Resolved::Pending => {
-                if pending == 0 {
-                    self.guide = Guide { at: Some(now + WHICH_KEY_DELAY), shown: false };
-                }
-            }
-            Resolved::Unbound(seq) => {
-                self.guide = Guide::default();
-                match seq[..] {
-                    [key] if ctx == Ctx::Search => self.search_key(key.code, key.mods, now),
-                    [key] => self.type_key(ctx, key, now),
-                    [.., last] if last == KeyChord::char('?') => self.open_help(ctx),
-                    _ => {}
-                }
-            }
-        }
-    }
-
     /// Route `action` to the sub-state that owns it.
     pub fn dispatch(&mut self, action: Action, now: Instant) {
         match action {
@@ -450,6 +340,7 @@ impl App {
             Action::SignIn(a) => self.sign_in_action(a),
             Action::Links(a) => self.links_action(a, now),
             Action::Search(a) => self.search_action(a, now),
+            Action::EmojiPick(a) => self.emoji_pick_action(a, now),
         }
     }
 
@@ -568,7 +459,9 @@ impl App {
             PaneAction::Files => self.open_files(now),
             PaneAction::FilesCancel => self.cancel_downloads(now),
             PaneAction::Reactions => self.open_reactions(now),
-            PaneAction::React | PaneAction::Unreact => self.react_typed("", a == PaneAction::React, now),
+            PaneAction::React | PaneAction::Unreact | PaneAction::EmojiPick => {
+                self.react_typed("", a != PaneAction::Unreact, now)
+            }
             PaneAction::UndoReaction => self.undo_reaction(false, now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {

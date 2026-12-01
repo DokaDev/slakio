@@ -9,7 +9,7 @@
 //!   view switcher (and [`switcher`], the workspace switcher); [`tabbar`] — the work area's
 //!   tabs, when there are two or more; [`timeline`] — a pane's messages;
 //!   [`statusline`] — the bottom line with its hints; [`empty`] — empty states that list keys;
-//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`] — the popups; [`tips`] — the
+//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`], [`emoji_pick`] — the popups; [`tips`] — the
 //!   tip over what the pointer rests on, under them.
 //!
 //! Names and messages drawn here are remote text ([`slakio_core::sanitize::Remote`]): it can
@@ -18,6 +18,7 @@
 
 pub mod activity;
 mod dialog;
+mod emoji_pick;
 mod empty;
 mod files;
 mod guide;
@@ -110,6 +111,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 app.theme.dim_area(f.buffer_mut(), area);
                 dialog::draw(f, app, body);
             }
+            Layer::EmojiPick if !screen::too_small(area) => {
+                app.theme.dim_area(f.buffer_mut(), area);
+                statusline::badge(f, app, status);
+                emoji_pick::draw(f, app, now);
+            }
             Layer::Search if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);
                 statusline::badge(f, app, status);
@@ -125,7 +131,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 files::draw(f, app);
             }
             Layer::Reactions => tips::draw_detail(f, app, body),
-            Layer::WhichKey | Layer::Palette | Layer::Search | Layer::Switcher => {}
+            Layer::WhichKey | Layer::Palette | Layer::EmojiPick | Layer::Search | Layer::Switcher => {}
         }
     }
 }
@@ -253,6 +259,19 @@ fn avatar_chip(app: &App, ws: &WorkspaceId, id: &UserId, name: &str) -> Option<S
     }
     let handle = || app.model.user(ws, id).map(|u| u.name.line().as_str().to_string()).unwrap_or_default();
     Some(Span::styled(avatar::initials(name, handle), app.theme.avatar(avatar::slot(id))))
+}
+
+/// The cells after the wide character drawn at `(x, y)`, `w` cells wide, left to the terminal:
+/// never written on their own. Ratatui writes the second cell of an emoji with a variation
+/// selector (U+2764 U+FE0F, a keycap) right after it, for terminals that draw it one cell
+/// wide; every terminal tried draws it two (as [`crate::text::width`] counts it), so that write lands a cell
+/// too far right and shifts the rest of the row. The cursor moves past the skipped cells instead.
+pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u16) {
+    for k in 1..w {
+        if let Some(cell) = buf.cell_mut((x + k, y)) {
+            cell.diff_option = ratatui::buffer::CellDiffOption::Skip;
+        }
+    }
 }
 
 /// Nerd Font glyph `g` at `(x, y)` in its two-cell slot: one cell whose symbol is the glyph and a

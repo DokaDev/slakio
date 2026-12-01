@@ -226,6 +226,13 @@ fn signing_out_of_one_workspace_keeps_the_other_and_its_cache() {
     run.type_bytes(b" Wj\r");
     run.wait_for("B's channels", |t| t.contains(&b));
     run.quit();
+    // Each workspace's "Frequently used" emoji, kept on this machine.
+    let emoji_use = m.dir.join("state").join("slakio").join("emoji-use");
+    let ids: Vec<String> = m.world.snapshot().workspaces[..2].iter().map(|w| w.id.as_str().to_string()).collect();
+    std::fs::create_dir_all(&emoji_use).unwrap();
+    for id in &ids {
+        std::fs::write(emoji_use.join(format!("{id}.tsv")), "eyes\t1\t5\n").unwrap();
+    }
     // Several signed in, none named: nothing is signed out, both are listed.
     let out = m.cli(&["logout"], "");
     assert!(!out.status.success());
@@ -240,6 +247,8 @@ fn signing_out_of_one_workspace_keeps_the_other_and_its_cache() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains(&format!("Signed out of {}", m.name(1))), "{}", text(&out));
     assert!(!m.file().contains(HOSTS[1]) && m.file().contains(HOSTS[0]), "{}", m.file());
+    assert!(!emoji_use.join(format!("{}.tsv", ids[1])).exists(), "B's emoji use goes with it");
+    assert!(emoji_use.join(format!("{}.tsv", ids[0])).exists(), "A's stays");
     // A's part of the cache is still there: with the network off it is drawn from it.
     let before = m.methods(0).len();
     let Some(mut run) = m.start(2, (100, 30), &[("SLAKIO_NETWORK", "off")]) else { return };
@@ -255,6 +264,7 @@ fn signing_out_of_one_workspace_keeps_the_other_and_its_cache() {
     let out = m.cli(&["logout", "--all"], "");
     assert!(out.status.success(), "{}", text(&out));
     assert!(!m.workspaces_file().exists());
+    assert!(!emoji_use.exists(), "every emoji use goes");
 }
 
 #[test]

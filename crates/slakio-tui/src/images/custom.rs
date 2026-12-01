@@ -69,6 +69,8 @@ pub struct Customs {
     seen: RefCell<Vec<(WorkspaceId, bool)>>,
     /// The picture diagnostics (off unless asked for).
     pub diag: Diag,
+    /// One more each time a list, or whether one is on its way or failed, may have changed.
+    rev: u64,
 }
 
 impl Customs {
@@ -103,6 +105,17 @@ impl Customs {
         }
     }
 
+    /// How far the lists have changed: a new number whenever a list, or whether one is on its
+    /// way or failed, may have changed (what was read from them before may be out of date).
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    /// Workspace `ws`'s list has come (whole or cut at its cap).
+    pub fn came(&self, ws: &WorkspaceId) -> bool {
+        self.sets.contains_key(ws)
+    }
+
     /// Workspace `ws`'s list has come and names `name` (one of its own). Unlike
     /// [`Customs::get`], asking notes nothing: no frame wants the list for it.
     pub fn has(&self, ws: &WorkspaceId, name: &str) -> bool {
@@ -113,6 +126,35 @@ impl Customs {
     /// for a list cut at its cap).
     pub fn listed(&self, ws: &WorkspaceId) -> bool {
         self.sets.contains_key(ws) && !self.truncated.contains(ws)
+    }
+
+    /// What `name` draws in workspace `ws`, once its list came; unlike [`Customs::get`], asking
+    /// notes nothing.
+    pub fn lookup(&self, ws: &WorkspaceId, name: &str) -> Option<&Custom> {
+        self.sets.get(ws)?.get(name)
+    }
+
+    /// Workspace `ws`'s own emoji names, sorted, once its list came.
+    pub fn names(&self, ws: &WorkspaceId) -> Option<Vec<&str>> {
+        let mut names: Vec<&str> = self.sets.get(ws)?.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        Some(names)
+    }
+
+    /// Workspace `ws`'s list came cut at its cap: a name it lacks may still be one of its own.
+    pub fn truncated(&self, ws: &WorkspaceId) -> bool {
+        self.truncated.contains(ws)
+    }
+
+    /// A popup wants workspace `ws`'s list, as a frame showing one of its shortcodes does: asked
+    /// for after the frame ([`Customs::ask`]), once.
+    pub fn want(&self, ws: &WorkspaceId) {
+        self.seen.borrow_mut().push((ws.clone(), true));
+    }
+
+    /// Workspace `ws`'s list failed and is not on its way again.
+    pub fn unavailable(&self, ws: &WorkspaceId) -> bool {
+        self.failed.contains_key(ws) && !self.asked.values().any(|w| w == ws)
     }
 
     /// Where what frames note stands now ([`super::Images::mark`]).
@@ -173,6 +215,7 @@ impl Customs {
             self.read_at.insert(ws.clone(), now);
             let id = requests.ask(Some(ws.clone()), Command::Emoji);
             self.asked.insert(id, ws);
+            self.rev += 1;
             asked = true;
         }
         asked
@@ -182,6 +225,7 @@ impl Customs {
     /// of these.
     pub fn answered(&mut self, id: Generation, emoji: Vec<(String, Custom)>, truncated: bool) -> bool {
         let Some(ws) = self.asked.remove(&id) else { return false };
+        self.rev += 1;
         if self.diag.on() {
             let pictures = emoji.iter().filter(|(_, c)| matches!(c, Custom::Picture(_))).count().to_string();
             self.note(&ws, Stage::Applied, "ok", &[("names", &emoji.len().to_string()), ("pictures", &pictures)]);
@@ -206,6 +250,7 @@ impl Customs {
     /// List request `id` failed (`kind`) at `now`: `true` when it was one of these.
     pub fn failed(&mut self, id: Generation, kind: &FailKind, now: Instant) -> bool {
         let Some(ws) = self.asked.remove(&id) else { return false };
+        self.rev += 1;
         // What came meanwhile is patched into the list kept (if any) already; an unread one
         // marked it stale.
         self.pending.remove(&ws);
@@ -257,6 +302,7 @@ impl Customs {
     /// that passed). Neither cancels a read, nor lifts a failed list's wait, nor asks sooner.
     /// `true` when what is drawn may have changed.
     pub fn changed(&mut self, ws: &WorkspaceId, change: &Change) -> bool {
+        self.rev += 1;
         if self.asked.values().any(|w| w == ws) {
             let kept = self.pending.entry(ws.clone()).or_default();
             if kept.len() < PENDING_MAX {
@@ -280,6 +326,7 @@ impl Customs {
     /// Workspace `ws` was signed in again: its list is read again when next wanted (one asked
     /// for before is not waited for: its answer is the old sign-in's).
     pub fn forget(&mut self, ws: &WorkspaceId) {
+        self.rev += 1;
         self.sets.remove(ws);
         self.truncated.remove(ws);
         self.failed.remove(ws);

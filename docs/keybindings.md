@@ -187,6 +187,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `F` | Stop the downloads on their way | `pane.files_cancel` |
 | `K` | Show who reacted to a message | `pane.reactions` |
 | `u` | Undo last reaction | `pane.undo_reaction` |
+| `e` | React to message… | `pane.emoji_pick` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |
 | `v` | Split right (thread, else same) | `pane.split_right` |
@@ -319,6 +320,22 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `Ctrl+U` | Clear the words | `search.clear` |
 | `Esc` | Close the search | `search.close` |
 | `Ctrl+C` | Close the search | `search.close` |
+
+## Emoji picker (`emoji_pick`) **[text]**
+
+| Keys | Action | Id |
+|---|---|---|
+| `Enter` | React with the emoji, or take yours back | `emoji_pick.pick` |
+| `Right` | Next emoji | `emoji_pick.next` |
+| `Tab` | Next emoji | `emoji_pick.next` |
+| `Ctrl+N` | Next emoji | `emoji_pick.next` |
+| `Left` | Previous emoji | `emoji_pick.prev` |
+| `Shift+Tab` | Previous emoji | `emoji_pick.prev` |
+| `Down` | Emoji below | `emoji_pick.down` |
+| `Up` | Emoji above | `emoji_pick.up` |
+| `Ctrl+U` | Clear the search | `emoji_pick.clear` |
+| `Esc` | Close the emoji picker | `emoji_pick.close` |
+| `Ctrl+C` | Close the emoji picker | `emoji_pick.close` |
 
 ## Commands
 

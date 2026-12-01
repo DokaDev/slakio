@@ -531,9 +531,13 @@ fn colon_react_already_mine_sends_nothing() {
     command(&mut s, "unreact eyes");
     assert_eq!(writes(&s), 1);
     assert!(s.d.status_line().contains("You have not reacted with :eyes:"), "{}", s.d.status_line());
-    command(&mut s, "react");
+    command(&mut s, "unreact");
     assert_eq!(writes(&s), 1);
     assert!(s.d.status_line().contains("Name an emoji"), "{}", s.d.status_line());
+    // `:react` alone opens the emoji picker instead.
+    command(&mut s, "react");
+    assert_eq!(writes(&s), 1);
+    assert!(s.d.screen().contains("Frequently used"), "{}", s.d.screen());
 }
 
 #[test]
@@ -594,4 +598,52 @@ fn at_80_columns_a_long_emoji_name_is_cut_before_the_ko_undo_key() {
     let after = whole.split_once('\u{1}').expect("where the emoji goes").1.to_string();
     let line = s.d.status_line();
     assert!(line.contains(":south_") && line.contains(&format!("\u{2026}{after}")), "{line}");
+}
+
+/// The "Frequently used" score of `name` in workspace `ws` now (0 when it has none).
+fn used(s: &Scripted, ws: &WorkspaceId, name: &str) -> f32 {
+    let now = s.d.app.now_ts().secs();
+    s.d.app.emoji_use.list(ws).and_then(|l| l.get(name)).map_or(0.0, |e| e.decayed(now))
+}
+
+#[test]
+fn a_reaction_added_counts_once_for_frequently_used_and_one_removed_lowers_nothing() {
+    use slakio_tui::emoji_use::{SEEN, SENT};
+    let (mut s, at) = opened("deploys");
+    // The user's own reactions on the messages read count a little, once each.
+    let p = s.d.app.focused_pane().unwrap();
+    let own: Vec<(Ts, String)> = (p.messages().iter())
+        .flat_map(|m| m.reactions.iter().filter(|r| r.mine).map(move |r| (m.ts, r.name.as_str().to_string())))
+        .collect();
+    assert!(!own.is_empty(), "the world has reactions of the user's own");
+    let (_, first) = &own[0];
+    let times = own.iter().filter(|(_, n)| n == first).count() as f32;
+    assert!((used(&s, &at.ws, first) - times * SEEN).abs() < 1e-3, "{first}: {}", used(&s, &at.ws, first));
+    // A reaction sent: one more, under Slack's name, once Slack applied it.
+    let before = used(&s, &at.ws, "rocket");
+    command(&mut s, "react rocket");
+    assert_eq!(writes(&s), 1);
+    assert!((used(&s, &at.ws, "rocket") - before).abs() < 1e-3, "not while it is on its way");
+    answer_write(&mut s, WriteOutcome::Applied);
+    assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3);
+    command(&mut s, "react rocket");
+    assert_eq!(writes(&s), 1, "already there: nothing sent");
+    assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3, "and nothing counted");
+    // Removed: sent, and the score stays.
+    command(&mut s, "unreact rocket");
+    assert_eq!(writes(&s), 2);
+    assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3);
+    let top = s.d.app.emoji_use.top(&at.ws, 8, s.d.app.now_ts().secs(), |_| true);
+    assert!(top.iter().any(|n| n == "rocket") && top.iter().any(|n| n == first), "{top:?}");
+}
+
+#[test]
+fn a_reaction_slack_refused_is_not_learnt_as_frequently_used() {
+    let (mut s, at) = opened("deploys");
+    command(&mut s, "react rocket");
+    assert_eq!(writes(&s), 1);
+    answer_write(&mut s, refused("invalid_name"));
+    assert_eq!(used(&s, &at.ws, "rocket"), 0.0, "refused: not counted");
+    let top = s.d.app.emoji_use.top(&at.ws, 8, s.d.app.now_ts().secs(), |_| true);
+    assert!(!top.iter().any(|n| n == "rocket"), "{top:?}");
 }

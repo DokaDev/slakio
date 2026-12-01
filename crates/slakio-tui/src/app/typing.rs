@@ -42,6 +42,7 @@ impl App {
                 _ => {}
             },
             Ctx::Settings => self.settings_key(key, now),
+            Ctx::EmojiPick => self.emoji_pick_key(key),
             Ctx::HelpFilter => {
                 let Some(h) = self.help.as_mut() else { return };
                 match (typed, key.code) {

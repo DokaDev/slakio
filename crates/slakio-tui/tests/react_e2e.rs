@@ -1,7 +1,8 @@
 //! Reacting with the real binary in a pseudo terminal, against the tests' fake Slack: `:react`
 //! and `:unreact` on the newest message of the open conversation each send one write and the
-//! chip follows; with the network switched off while a write is on its way, the status line says
-//! it is not sure the reaction was sent, and nothing is sent again. Unix only.
+//! chip follows, and so does an emoji picked in the picker by its Korean name; with the network
+//! switched off while a write is on its way, the status line says it is not sure the reaction
+//! was sent, and nothing is sent again. Unix only.
 //!
 //! When `script` cannot start, each test prints a visible `SKIPPED` line and passes; with
 //! `SLAKIO_REQUIRE_PTY=1` (CI on Linux and macOS) it fails instead.
@@ -119,6 +120,25 @@ fn react_and_unreact_round_trip_against_the_fake() {
     holds_for_a_while("no chip back, no write more", || {
         !run.output().contains(SLOTH) && (m.calls("reactions.add"), m.calls("reactions.remove")) == (1, 1)
     });
+    run.quit();
+}
+
+#[test]
+fn pick_an_emoji_by_korean_name_and_it_reaches_the_fake() {
+    let m = Machine::new("picker");
+    let Some(mut run) = m.start() else { return };
+    m.open_deploys(&mut run);
+    run.type_bytes(b"e");
+    run.wait_for("the picker", |t| t.contains("Frequently used"));
+    // The sloth's Korean name, typed as text.
+    run.type_bytes("\u{B098}\u{BB34}\u{B298}\u{BCF4}".as_bytes());
+    run.wait_for("found", |t| t.contains(":sloth:"));
+    run.type_bytes(b"\r");
+    run.wait_for("applied", |t| t.contains("Reacted with :sloth:") && chip(t, 1));
+    let adds: Vec<_> = m.fake.log().into_iter().filter(|l| l.method() == "reactions.add").collect();
+    assert_eq!(adds.len(), 1);
+    assert!(adds[0].body.split('&').any(|p| p == "name=sloth"), "{}", adds[0].body);
+    holds_for_a_while("one write only", || m.calls("reactions.add") == 1);
     run.quit();
 }
 

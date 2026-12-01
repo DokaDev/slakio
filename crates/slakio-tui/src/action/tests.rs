@@ -93,6 +93,7 @@ fn every_action_is_registered() {
             React,
             Unreact,
             UndoReaction,
+            EmojiPick,
             SplitRight,
             SplitBelow,
             OpenBeside,
@@ -172,6 +173,10 @@ fn every_action_is_registered() {
         use SearchAction::*;
         [Run, Next, Prev, PageNext, PagePrev, ScopeNext, ScopePrev, Clear, Close].map(Action::Search)
     };
+    let pick = {
+        use EmojiPickAction::*;
+        [Pick, Next, Prev, Down, Up, Clear, Close].map(Action::EmojiPick)
+    };
     let all = app
         .into_iter()
         .chain(
@@ -192,7 +197,8 @@ fn every_action_is_registered() {
         .chain(dialog)
         .chain(sign_in)
         .chain(links)
-        .chain(search);
+        .chain(search)
+        .chain(pick);
     let mut n = 0;
     for a in all {
         assert_eq!(spec(a).action, a);

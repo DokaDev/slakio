@@ -23,6 +23,7 @@ pub enum Action {
     SignIn(SignInAction),
     Links(LinksAction),
     Search(SearchAction),
+    EmojiPick(EmojiPickAction),
 }
 
 impl Action {
@@ -184,11 +185,14 @@ pub enum PaneAction {
     /// The selected message's reactions and who reacted, and its author's status, in a popup.
     Reactions,
     /// Add the user's reaction to the selected message (`:react <name>`), or remove it
-    /// (`:unreact <name>`); alone, how to name the emoji.
+    /// (`:unreact <name>`); `:react` alone opens the emoji picker, `:unreact` alone says how to
+    /// name the emoji.
     React,
     Unreact,
     /// Undo the last reaction added or removed, while its notice shows in its pane.
     UndoReaction,
+    /// Pick an emoji to react to the selected message with, or to take back (the emoji picker).
+    EmojiPick,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).
@@ -321,6 +325,21 @@ pub enum SearchAction {
     Close,
 }
 
+/// Actions of the emoji picker. Other keys type what to search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EmojiPickAction {
+    /// React with the highlighted emoji, or take the user's own back; the picker closes.
+    Pick,
+    Next,
+    Prev,
+    /// The emoji on the row below (above).
+    Down,
+    Up,
+    /// Clear what was typed.
+    Clear,
+    Close,
+}
+
 /// Actions of the sign-in screen's picker of the Slack desktop app's workspaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SignInAction {
@@ -381,6 +400,10 @@ const fn dialog(a: DialogAction, id: &'static str, label: Label) -> ActionSpec {
 
 const fn find(a: SearchAction, id: &'static str, label: Label) -> ActionSpec {
     spec_of(Action::Search(a), id, label, &[])
+}
+
+const fn pick(a: EmojiPickAction, id: &'static str, label: Label) -> ActionSpec {
+    spec_of(Action::EmojiPick(a), id, label, &[])
 }
 
 /// Every action, in the order the docs and the key help list them.
@@ -472,6 +495,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::React, "pane.react", Label::ActionPaneReact, &["react"]),
     pane(PaneAction::Unreact, "pane.unreact", Label::ActionPaneUnreact, &["unreact"]),
     pane(PaneAction::UndoReaction, "pane.undo_reaction", Label::ActionPaneUndoReaction, &["undo"]),
+    pane(PaneAction::EmojiPick, "pane.emoji_pick", Label::ActionPaneEmojiPick, &[]),
     pane(PaneAction::Escape, "pane.escape", Label::ActionPaneEscape, &[]),
     pane(PaneAction::Left, "pane.left", Label::ActionPaneLeft, &[]),
     pane(PaneAction::Right, "pane.right", Label::ActionPaneRight, &[]),
@@ -549,6 +573,13 @@ pub const REGISTRY: &[ActionSpec] = &[
     find(SearchAction::ScopePrev, "search.scope_prev", Label::ActionSearchScopePrev),
     find(SearchAction::Clear, "search.clear", Label::ActionSearchClear),
     find(SearchAction::Close, "search.close", Label::ActionSearchClose),
+    pick(EmojiPickAction::Pick, "emoji_pick.pick", Label::ActionEmojiPickPick),
+    pick(EmojiPickAction::Next, "emoji_pick.next", Label::ActionEmojiPickNext),
+    pick(EmojiPickAction::Prev, "emoji_pick.prev", Label::ActionEmojiPickPrev),
+    pick(EmojiPickAction::Down, "emoji_pick.down", Label::ActionEmojiPickDown),
+    pick(EmojiPickAction::Up, "emoji_pick.up", Label::ActionEmojiPickUp),
+    pick(EmojiPickAction::Clear, "emoji_pick.clear", Label::ActionEmojiPickClear),
+    pick(EmojiPickAction::Close, "emoji_pick.close", Label::ActionEmojiPickClose),
 ];
 
 /// The registry entry of `action` (every action has one; a test checks it).

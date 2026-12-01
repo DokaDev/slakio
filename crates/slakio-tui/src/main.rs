@@ -2,6 +2,7 @@
 
 mod cli;
 mod effects;
+mod emoji_files;
 mod inapp;
 mod pictures;
 mod saving;
@@ -252,7 +253,8 @@ fn main() -> ExitCode {
                 app.layout_unreadable(Instant::now());
             }
         }
-        let saved = Saved { config: config_path.filter(|_| writable), errors: paths.errors_log(), layout };
+        let emoji = emoji_files::Files::new(paths.state.as_deref(), demo, wiring.workspaces.as_deref());
+        let saved = Saved { config: config_path.filter(|_| writable), errors: paths.errors_log(), layout, emoji };
         run(&mut terminal, app, backend, &mut stats, saved, &mut wiring).await
     });
     // What the cache was asked to keep is written before the process ends.
@@ -529,6 +531,7 @@ async fn run(
         let running = effects::Running { signing_in: &mut signing_in, scanning: &mut scanning, decodes: &decodes };
         redraw |= effects::apply(&mut app, &mut saved, wiring, running)?;
         saved.keep_layout(&app, false);
+        saved.keep_emoji_use(&mut app);
         // The pictures a frame would have shown are asked for at once (the backend's turn
         // comes first again).
         if redraw && frame(terminal, &mut app, &mut cursor, stats, panic_after_frame)? {
@@ -578,5 +581,6 @@ async fn run(
         };
     }
     saved.keep_layout(&app, true);
+    saved.keep_emoji_use(&mut app);
     Ok(())
 }

@@ -39,6 +39,8 @@ pub enum Ctx {
     Links,
     /// The search popup's words (text input) and its results.
     Search,
+    /// The emoji picker: what to search (text input) and the emoji to react with.
+    EmojiPick,
     /// The settings screen (modal: it reads its keys itself, none are bound here).
     Settings,
 }
@@ -62,6 +64,7 @@ impl Ctx {
         Ctx::Switcher,
         Ctx::Links,
         Ctx::Search,
+        Ctx::EmojiPick,
         Ctx::Settings,
     ];
 
@@ -84,6 +87,7 @@ impl Ctx {
             Ctx::Switcher => "switcher",
             Ctx::Links => "links",
             Ctx::Search => "search",
+            Ctx::EmojiPick => "emoji_pick",
             Ctx::Settings => "settings",
         }
     }
@@ -106,6 +110,7 @@ impl Ctx {
             Ctx::Switcher => Label::CtxSwitcher,
             Ctx::Links => Label::CtxLinks,
             Ctx::Search => Label::CtxSearch,
+            Ctx::EmojiPick => Label::CtxEmojiPick,
             Ctx::Settings => Label::CtxSettings,
         }
     }
@@ -124,6 +129,7 @@ impl Ctx {
             | Ctx::Switcher
             | Ctx::Links
             | Ctx::Search
+            | Ctx::EmojiPick
             | Ctx::Settings => None,
             Ctx::Shell | Ctx::SignIn => Some(Ctx::Root),
             Ctx::ViewSwitcher | Ctx::List | Ctx::PaneNormal => Some(Ctx::Shell),
@@ -138,7 +144,7 @@ impl Ctx {
 
     /// Characters typed here are text, not commands.
     pub fn is_text_input(self) -> bool {
-        matches!(self, Ctx::CommandLine | Ctx::ComposerInsert | Ctx::HelpFilter | Ctx::Search)
+        matches!(self, Ctx::CommandLine | Ctx::ComposerInsert | Ctx::HelpFilter | Ctx::Search | Ctx::EmojiPick)
     }
 
     /// Only its own keys (and the global ones) work here.

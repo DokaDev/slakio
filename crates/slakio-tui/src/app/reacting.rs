@@ -83,6 +83,11 @@ pub(crate) struct Reacting {
     rereads: HashMap<Generation, (WorkspaceId, ConversationId, Ts)>,
     /// The last reaction Slack applied in this run, to undo.
     undo: Option<undo::Undo>,
+    /// The emoji picker, while it is open ([`super::emoji_pick`]).
+    pub(crate) pick: Option<super::emoji_pick::EmojiPick>,
+    /// When the `Enter` that picked in the picker came, or the last one dropped since
+    /// ([`super::emoji_pick::HELD_ENTER`]).
+    pub(crate) picked_enter: Option<std::time::Instant>,
 }
 
 /// `me` added (`add`) or removed reaction `name` on a message whose reactions are `list`.
@@ -143,7 +148,9 @@ impl App {
             return true;
         }
         let ws = key.0.clone();
-        if !sendable(&key.3, |base| self.images.customs.has(&ws, base)) {
+        // A list cut at its cap may lack the name: Slack decides (an unknown one is refused).
+        let customs = &self.images.customs;
+        if !sendable(&key.3, |base| customs.has(&ws, base) || customs.truncated(&ws)) {
             self.warn(Msg::ReactUnsendable { emoji: words::emoji(&key.3) }, now);
             return true;
         }
@@ -155,6 +162,19 @@ impl App {
         self.reacting.marks.insert(key.clone(), Mark::Pending { add, request });
         self.reacting.sent.insert(request, Sent { key, pane, target });
         true
+    }
+
+    /// The user's own reactions on the messages of `page`, read: each counts once for
+    /// "Frequently used".
+    pub(in crate::app) fn learn_own_reactions(&mut self, page: &slakio_core::backend::Page) {
+        let (ws, now) = (page.target.workspace(), self.now_ts().secs());
+        for m in &page.messages {
+            for r in m.reactions.iter().filter(|r| r.mine) {
+                if let Some(name) = EmojiName::parse(r.name.unsanitized()) {
+                    self.emoji_use.seen_mine(ws, m.ts, &name, now);
+                }
+            }
+        }
     }
 
     /// The user's reaction `name` on the message at `ts` of `target` was sent, and Slack's answer
@@ -206,9 +226,13 @@ impl App {
 
     /// `:react <name>` (`add`) or `:unreact <name>` (`typed`, with or without its colons) on the
     /// selected message of the active pane. One the user has (or has not) reacted with already
-    /// is said, and nothing is sent.
+    /// is said, and nothing is sent. `:react` alone opens the emoji picker.
     pub(crate) fn react_typed(&mut self, typed: &str, add: bool, now: Instant) {
         let typed = typed.trim().trim_matches(':');
+        if typed.is_empty() && add {
+            self.open_emoji_pick(now);
+            return;
+        }
         if typed.is_empty() {
             self.say(Label::ReactUsage, now);
             return;

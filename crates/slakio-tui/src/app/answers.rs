@@ -224,6 +224,7 @@ impl App {
             Event::History(page) => {
                 // Its authors' names first: a page's messages are drawn with them as it arrives.
                 self.model.add_users(page.target.workspace(), &page.users);
+                self.learn_own_reactions(&page);
                 if let Some(changed) = self.reread_answered(id, &page) {
                     changed
                 } else {
