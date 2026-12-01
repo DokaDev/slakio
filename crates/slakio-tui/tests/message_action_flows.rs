@@ -278,6 +278,56 @@ fn the_menu_opens_on_a_read_row_and_enter_there_sends_nothing() {
     assert!(s.d.app.message_menu().is_none());
 }
 
+/// Press and let go the left button on the menu's row that shows `text`.
+fn click_row(s: &mut Scripted, text: &str) {
+    let screen = s.d.screen();
+    let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(text)).expect("the row");
+    let x = line.chars().take_while(|c| *c != ':').count() as u16;
+    mouse(s, MouseEventKind::Down(MouseButton::Left), (x, y as u16));
+    mouse(s, MouseEventKind::Up(MouseButton::Left), (x, y as u16));
+}
+
+#[test]
+fn losing_the_focus_closes_the_menu() {
+    use ratatui::crossterm::event::Event as Term;
+    let mut s = ready(true);
+    s.keys("m m");
+    assert!(s.d.app.message_menu().is_some());
+    assert!(s.d.app.handle_event(Term::FocusLost, s.d.now), "drawn away");
+    assert!(s.d.app.message_menu().is_none());
+    assert!(writes(&s).is_empty());
+}
+
+#[test]
+fn a_click_on_a_quick_reaction_row_right_after_the_focus_came_back_sends_nothing() {
+    use ratatui::crossterm::event::Event as Term;
+    use std::time::Duration;
+    let mut s = ready(true);
+    s.keys("m m");
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += Duration::from_millis(100);
+    click_row(&mut s, ":eyes:");
+    assert!(writes(&s).is_empty(), "too soon after the focus came back");
+    assert!(s.d.app.message_menu().is_some(), "the menu stays");
+    s.d.now += Duration::from_millis(200);
+    click_row(&mut s, ":eyes:");
+    assert_eq!(writes(&s), [("eyes".to_string(), true)]);
+}
+
+#[test]
+fn without_focus_events_the_first_click_on_a_quick_reaction_row_after_2s_idle_sends_nothing() {
+    use std::time::Duration;
+    let mut s = ready(true);
+    s.keys("m m");
+    s.d.now += Duration::from_secs(3);
+    click_row(&mut s, ":eyes:");
+    assert!(writes(&s).is_empty(), "the click that brought the window forward");
+    assert!(s.d.app.message_menu().is_some(), "the menu stays");
+    s.d.now += Duration::from_millis(500);
+    click_row(&mut s, ":eyes:");
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "the next one sends");
+}
+
 #[test]
 fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
     let mut s = ready(true);

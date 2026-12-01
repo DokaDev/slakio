@@ -2,10 +2,12 @@
 //! offers ([`super::offered`]), one per row with its key after `m`, in a small box hanging from
 //! the message's first row. It opens on the first row that sends nothing (a stray `Enter` never
 //! reacts). `j`/`k` and the arrows move, `Enter` runs the row under the cursor (so the thread's
-//! row shows no key of its own), an action's own key runs it, `Esc`, `q` and `Ctrl+C` close. With the mouse: a release over
-//! the row pressed runs it, a press outside closes it. It takes the keys before any context,
-//! as the list of files does ([`crate::app::files`]), so a Korean input source's jamo work too.
-
+//! row shows no key of its own), an action's own key runs it, `Esc`, `q` and `Ctrl+C` close.
+//! With the mouse: a release over the row pressed runs it, a press outside closes it; a row that
+//! sends something follows the chips' guards ([`crate::app::mouse::chips`]): not just after the
+//! terminal got the focus back, not the first press after a long idle. The terminal losing the
+//! focus closes it. It takes the keys before any context, as the list of files does
+//! ([`crate::app::files`]), so a Korean input source's jamo work too.
 use super::{App, MENU, MessageAction, QUICK, drawn_emoji, offered};
 use crate::action::{Action, LinksAction, PaneAction};
 use crate::app::Focus;
@@ -29,8 +31,9 @@ pub struct Menu {
     /// The quick reactions as they were when it opened (what `1` to `3` send).
     pub quick: Vec<String>,
     pub cursor: usize,
-    /// The row the left button went down on.
-    pressed: Option<usize>,
+    /// The row the left button went down on, and whether a row that sends something may run on
+    /// its release (the press was the user's, not the one that brought the window forward).
+    pressed: Option<(usize, bool)>,
     /// The cell it hangs from: the message's first row as drawn.
     anchor: Position,
 }
@@ -188,6 +191,7 @@ impl App {
     pub(in crate::app) fn menu_mouse(&mut self, kind: MouseEventKind, at: Position, now: Instant) -> Option<bool> {
         let (rect, inner) = self.menu_rects()?;
         let top = self.menu_top(usize::from(inner.height));
+        let (fresh, focused) = (self.pointer.clicks.fresh(now), self.pointer.clicks.focused(now));
         let m = self.menu.as_mut()?;
         let row = inner.contains(at).then(|| top + usize::from(at.y - inner.y)).filter(|&i| i < m.items.len());
         let last = m.items.len().saturating_sub(1);
@@ -199,12 +203,14 @@ impl App {
             MouseEventKind::ScrollDown => m.cursor = (m.cursor + 1).min(last),
             MouseEventKind::ScrollUp => m.cursor = m.cursor.saturating_sub(1),
             MouseEventKind::Down(MouseButton::Left) if rect.contains(at) => {
-                m.pressed = row;
+                m.pressed = row.map(|i| (i, fresh));
                 return Some(false);
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 let pressed = m.pressed.take();
-                match row.filter(|i| pressed == Some(*i)) {
+                // A row that sends something: only on a press of the user's, with the focus.
+                let runs = |i: usize, armed: bool| !m.items[i].write || (armed && focused);
+                match row.filter(|&i| pressed.is_some_and(|(p, armed)| p == i && runs(i, armed))) {
                     Some(i) => {
                         let m = self.menu.take()?;
                         self.run_menu(&m, i, now);

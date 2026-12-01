@@ -158,19 +158,21 @@ impl App {
     }
 
     /// The terminal got (`gained`) or lost the focus at `now`. `true` when the screen changed
-    /// (a strip of actions comes back with the focus, and goes with it).
+    /// (a strip of actions comes back with the focus, and goes with it; the menu of a message's
+    /// actions closes when it goes).
     pub(in crate::app) fn focus_changed(&mut self, gained: bool, now: Instant) -> bool {
         let c = &mut self.pointer.clicks;
         let was_away = c.away;
         (c.focus_seen, c.away, c.press) = (true, !gained, None);
         self.pointer.strip.end();
+        let menu = !gained && self.menu.take().is_some();
         if gained {
             self.pointer.clicks.gained = Some(now);
             return was_away && self.strip_allowed();
         }
         let strip =
             self.work.ids().into_iter().any(|id| self.work.pane(id).is_some_and(|p| p.strip_on.get().is_some()));
-        self.pointer_gone() || strip
+        self.pointer_gone() || strip || menu
     }
 
     /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
