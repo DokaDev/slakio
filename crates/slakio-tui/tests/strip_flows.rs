@@ -442,6 +442,25 @@ fn a_release_within_150ms_of_the_strip_appearing_only_selects() {
 }
 
 #[test]
+fn a_press_within_150ms_of_the_strip_appearing_only_selects_however_late_the_release() {
+    for action in [ADD, THREAD] {
+        let mut s = ready();
+        let y = rows_of(&s, 0)[rows_of(&s, 0).len() - 1];
+        let x = pane_x(&s);
+        mouse(&mut s, MouseEventKind::Moved, (x, y));
+        s.d.screen();
+        let spot = item(&s, action);
+        s.d.now += Duration::from_millis(10);
+        mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (spot.x0, spot.y));
+        s.d.now += Duration::from_millis(150);
+        mouse(&mut s, MouseEventKind::Up(MouseButton::Left), (spot.x0, spot.y));
+        assert_eq!(selected(&s), Some(0), "{action:?}: it selects");
+        assert!(!s.d.screen().lines().any(|l| l.contains("\u{256D} React ")), "{action:?}: no picker");
+        assert!(s.d.pane(PaneKind::Thread).is_none(), "{action:?}: no thread");
+    }
+}
+
+#[test]
 fn thread_pane_strip_has_no_thread_item() {
     let mut s = ready();
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();

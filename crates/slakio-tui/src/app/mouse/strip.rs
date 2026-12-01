@@ -1,9 +1,9 @@
 //! A click on an item of a message's strip of actions ([`crate::ui::timeline::strip`]): a left
 //! release over the item pressed, with no modifier and nothing else in between, runs it on its
 //! message (selected by the press, as every press on a message is). A press on an item never
-//! starts nor ends a double click. A release within [`STRIP_SETTLE`] of the strip coming onto
-//! that message, or after it came there since the press, only selects (it came where the user
-//! was aiming). A quick reaction follows the chip's guards too ([`super::chips`]): not within
+//! starts nor ends a double click. A press or a release within [`STRIP_SETTLE`] of the strip
+//! coming onto that message, or a release after it came there since the press, only selects (it
+//! came where the user was aiming). A quick reaction follows the chip's guards too ([`super::chips`]): not within
 //! [`LINK_SETTLE`] of the strip's items moving, not just after the terminal got the focus back,
 //! not the first press after a long idle, not twice within a double click's time; and one
 //! reaction on its way per emoji ([`App::react_to`]). The menu's item opens the menu; nothing
@@ -96,8 +96,10 @@ impl App {
         }
         let Item { pane, ts, action, name, .. } = press.item.clone();
         let Some(p) = self.work.pane(pane) else { return false };
-        // The strip came onto the message just now, or since the press.
-        let came = p.strip_came.get().is_some_and(|t| t >= press.at || now.duration_since(t) < STRIP_SETTLE);
+        // The strip came onto the message just before the press, just now, or since the press.
+        let came = p.strip_came.get().is_some_and(|t| {
+            t >= press.at || press.at.duration_since(t) < STRIP_SETTLE || now.duration_since(t) < STRIP_SETTLE
+        });
         if came || p.strip_on.get() != Some(ts) {
             return false;
         }
