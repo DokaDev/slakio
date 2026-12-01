@@ -150,20 +150,27 @@ impl App {
         let drawn = (self.drawn_reactions(&p.target, m).iter())
             .filter_map(|r| Some((canonical(r.name.as_str())?, r.count, r.mine)))
             .collect();
+        let frequent = self.frequent_emoji(&ws, FREQUENT);
+        let query = pick.query.trim().trim_matches(':').to_string();
+        let customs = self.images.customs.rev();
+        Some(Inputs { ws, query, drawn, frequent, customs, size: self.size, pictures: self.images.on })
+    }
+
+    /// The `n` emoji the user of workspace `ws` reacts with most ([`crate::emoji_use::EmojiUse::top`]),
+    /// for "Frequently used" and the quick reactions.
+    pub(in crate::app) fn frequent_emoji(&self, ws: &WorkspaceId, n: usize) -> Vec<String> {
         let customs = &self.images.customs;
-        let came = customs.came(&ws);
+        let came = customs.came(ws);
         if !came {
             // Asked once; a failed list again once its wait is over.
-            customs.want(&ws);
+            customs.want(ws);
         }
         // A workspace's own emoji its list no longer has is left out (kept while it has not come,
         // and while the list is cut at its cap, when it may be one sent as typed).
-        let cut = customs.truncated(&ws);
+        let cut = customs.truncated(ws);
         let lacked = |n: &str| cut && EmojiName::parse(n).is_some_and(|e| e.write_safe());
-        let keep = |n: &str| emoji::get(n).is_some() || !came || customs.has(&ws, n) || lacked(n);
-        let frequent = self.emoji_use.top(&ws, FREQUENT, self.now_ts().secs(), keep);
-        let query = pick.query.trim().trim_matches(':').to_string();
-        Some(Inputs { ws, query, drawn, frequent, customs: customs.rev(), size: self.size, pictures: self.images.on })
+        let keep = |n: &str| emoji::get(n).is_some() || !came || customs.has(ws, n) || lacked(n);
+        self.emoji_use.top(ws, n, self.now_ts().secs(), keep)
     }
 
     /// What the picker lists for `inputs`.
