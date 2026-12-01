@@ -85,6 +85,9 @@ pub(crate) struct Reacting {
     undo: Option<undo::Undo>,
     /// The emoji picker, while it is open ([`super::emoji_pick`]).
     pub(crate) pick: Option<super::emoji_pick::EmojiPick>,
+    /// When the `Enter` that picked in the picker came, or the last one dropped since
+    /// ([`super::emoji_pick::HELD_ENTER`]).
+    pub(crate) picked_enter: Option<std::time::Instant>,
 }
 
 /// `me` added (`add`) or removed reaction `name` on a message whose reactions are `list`.

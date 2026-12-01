@@ -36,8 +36,11 @@ impl App {
         match ev {
             // Release and repeat events come only with kitty flags this app never asks for; a press counts.
             Event::Key(k) if k.kind == KeyEventKind::Press => {
-                self.tips.hush();
                 let key = KeyChord::from_event(&k);
+                if self.enter_held(key, now) {
+                    return false;
+                }
+                self.tips.hush();
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
                 // several keys, each resolved where the previous one left off.

@@ -7,7 +7,7 @@
 //! What is typed searches (text: Hangul typed is text, a paste is inserted with its line breaks
 //! and other control and format characters left out, so it never acts as `Enter`). The arrows, `Tab` and
 //! `Ctrl+N` move the highlight, which stays on its emoji when the list moves under it (someone
-//! reacts meanwhile); `Enter` picks it and closes the picker (a held `Enter` sends once), and
+//! reacts meanwhile); `Enter` picks it and closes the picker (a held `Enter` sends once, and goes no further: [`HELD_ENTER`]), and
 //! picks nothing once that emoji is no longer listed, until the highlight moves; `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on (the
 //! same one still under the pointer); the wheel moves the highlight a row; a press outside closes it. It goes by itself once its
 //! message or pane is gone. While no reaction may be sent it does not open (it says why).
@@ -29,7 +29,14 @@ use slakio_core::images::emoji::format as emoji_format;
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Target, Ts};
 use slakio_core::sanitize::Remote;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How soon after the `Enter` that picked (or the last one dropped since) another `Enter` is the
+/// same key held: terminals repeat a held key as presses, first after a delay (about half a
+/// second by default, on every system), then many times a second. Each is dropped, so the
+/// timeline under the picker never takes it (a thread would open); an `Enter` after a pause
+/// this long, or any other key, is the user's again.
+pub const HELD_ENTER: Duration = Duration::from_millis(700);
 
 /// The most characters typed.
 pub const TYPED_MAX: usize = 100;
@@ -173,6 +180,19 @@ impl App {
         let view = self.emoji_pick_view();
         let Some(item) = view.and_then(|v| v.items.get(v.highlighted()?).cloned()) else { return };
         self.pick_item(item, now);
+        self.reacting.picked_enter = Some(now);
+    }
+
+    /// `key`, at `now`, is the `Enter` that picked still held: dropped. Any other key, or an
+    /// `Enter` after [`HELD_ENTER`], ends that.
+    pub(in crate::app) fn enter_held(&mut self, key: KeyChord, now: Instant) -> bool {
+        let Some(last) = self.reacting.picked_enter.take() else { return false };
+        let held =
+            key.code == KeyCode::Enter && key.mods.is_empty() && now.saturating_duration_since(last) < HELD_ENTER;
+        if held {
+            self.reacting.picked_enter = Some(now);
+        }
+        held
     }
 
     /// `item` sent (the user's own taken back, another one added), and the picker closed.

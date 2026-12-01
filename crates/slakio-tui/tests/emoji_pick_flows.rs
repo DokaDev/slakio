@@ -451,3 +451,23 @@ fn enter_sends_nothing_once_the_emoji_highlighted_is_gone() {
     s.keys("right enter");
     assert_eq!(sent(&s), [("+1".to_string(), false)]);
 }
+
+#[test]
+fn a_held_enter_opens_no_thread_once_the_picker_closed() {
+    use slakio_tui::app::PaneKind;
+    use std::time::Duration;
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e enter");
+    assert_eq!(sent(&s).len(), 1);
+    // The terminal repeats the held Enter as presses, a little apart, for a while.
+    for _ in 0..40 {
+        s.d.now += Duration::from_millis(40);
+        s.keys("enter");
+    }
+    assert!(s.d.pane(PaneKind::Thread).is_none(), "no thread opened:\n{}", s.d.screen());
+    assert_eq!(sent(&s).len(), 1);
+    // Let go, then pressed again: the timeline's Enter.
+    s.d.now += Duration::from_secs(1);
+    s.keys("enter");
+    assert!(s.d.pane(PaneKind::Thread).is_some(), "{}", s.d.screen());
+}
