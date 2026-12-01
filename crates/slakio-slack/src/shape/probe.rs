@@ -131,7 +131,7 @@ pub(super) fn reactions(diag: &Diag, messages: &[Value], page: &str) {
 pub(crate) const REACTOR_LINES_MAX: usize = 32;
 
 /// The people who reacted to a page's messages: how many the reactions name besides the user
-/// (`ids`), how many of them are looked up with the authors (`kept`: a reaction's first few), and
+/// (`ids`), how many of them are looked up after the page (`kept`: a reaction's first few), and
 /// where those stand before the lookup (`standings`, [`People::standing`] words: `pictured`,
 /// `unpictured`, `unnamed`, `unknown`). Counts only, never an id or a name.
 ///

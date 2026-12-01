@@ -485,10 +485,14 @@ fn the_reactor_probe_counts_who_reacted_by_standing_and_logs_no_id() {
         // The first page names one of them; the next has them all, and the user.
         r.fake.fail_next("conversations.history", Fault::Answer(page("1700000100.000000", vec![ids[0]])));
         let before = Some(slakio_core::model::Ts(1_800_000_000_000_000));
-        let Event::History(first) = r.ask(Command::History { target: general(), before, limit: 28 }).await else {
+        let Event::History(_) = r.ask(Command::History { target: general(), before, limit: 28 }).await else {
             panic!("a page")
         };
-        let known = first.users.iter().find(|u| u.id.as_str() == ids[0]).expect("named");
+        // Who reacted is named after the page.
+        let named = tokio::time::timeout(Duration::from_secs(20), r.handle.rx.recv()).await.expect("named").unwrap();
+        let Event::Live(live) = named.event else { panic!("who reacted, named") };
+        let slakio_core::backend::Live::Named { users, .. } = *live else { panic!("who reacted, named") };
+        let known = users.iter().find(|u| u.id.as_str() == ids[0]).expect("named");
         let standing = if known.avatar.is_some() { "pictured=1 unpictured=0" } else { "pictured=0 unpictured=1" };
         let all = vec![me.as_str(), ids[0], ids[1], ids[2], ids[3]];
         r.fake.fail_next("conversations.history", Fault::Answer(page("1700000200.000000", all)));

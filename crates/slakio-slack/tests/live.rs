@@ -1056,7 +1056,7 @@ fn a_live_reaction_takes_its_workspace_from_the_socket_not_the_frame() {
 }
 
 #[test]
-fn a_live_message_names_the_first_three_who_reacted_to_it_where_the_user_reads() {
+fn a_live_message_names_the_first_three_who_reacted_to_it_after_it_where_the_user_reads() {
     rt().block_on(async {
         let mut r = Run::new(QUICK).await;
         r.boot().await;
@@ -1086,7 +1086,9 @@ fn a_live_message_names_the_first_three_who_reacted_to_it_where_the_user_reads()
         r.fake.push(&json!({"type": "message", "subtype": "message_changed", "channel": c,
             "message": {"type": "message", "user": me.as_str(), "text": "x", "ts": "1900000000.000100",
                 "reactions": [{"name": "eyes", "count": 4, "users": people}]}}));
-        let Live::Message { users, message, .. } = r.live().await else { panic!("a message") };
+        let Live::Message { message, .. } = r.live().await else { panic!("a message") };
+        // Who reacted is named after the message, which never waits for them.
+        let Live::Named { users, .. } = r.live().await else { panic!("who reacted, named") };
         assert_eq!(r.calls("users/info"), before + 1, "looked up in one batch");
         let named: Vec<&str> = users.iter().map(|u| u.id.as_str()).collect();
         for id in &people[..3] {

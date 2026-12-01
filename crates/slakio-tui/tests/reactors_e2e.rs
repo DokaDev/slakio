@@ -1,5 +1,5 @@
 //! Who reacted, by name, with the real binary in a pseudo terminal against the tests' fake Slack:
-//! the first three people of a reaction are looked up with the page's authors (one edge
+//! the first three people of a reaction are looked up after the page is shown (one edge
 //! `users/info` lookup, never the rest), so the reactions popup (`K`) and the tip over the
 //! reaction name those Slack names; the others, one Slack has no name for among them, are
 //! counted, never dropped. Unix only. The message is synthetic, written here.

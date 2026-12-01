@@ -5,7 +5,9 @@
 //! not kept, so the id shows until a later page asks again; unknown is not absent. An id Slack
 //! answered for without a name to show is not asked again this session; one it left out, listed as
 //! pending (not ready yet) or as failed (which may pass) is asked again by a later lookup, at most
-//! [`OMITTED_MAX`] times. Only what a lookup asked for is taken from its answer.
+//! [`OMITTED_MAX`] times. Only what a lookup asked for is taken from its answer. The people who
+//! reacted are asked in the background, after their page ([`People::reactors`]), each once a
+//! session whatever the answer (unless the request failed).
 
 use crate::client::Client;
 use crate::governor::Priority;
@@ -35,6 +37,9 @@ pub(crate) struct People {
     unnamed: Mutex<HashSet<String>>,
     /// Ids lookups left out or listed as pending or failed, and how many times.
     omitted: Mutex<HashMap<String, u8>>,
+    /// Ids of people who reacted that a lookup of them was answered for (or is on its way)
+    /// without naming them: never asked again for a reaction this session ([`People::reactors`]).
+    tried: Mutex<HashSet<String>>,
     team: Mutex<Option<String>>,
     /// How many lookup status lines the diagnostics were given this session.
     status_lines: AtomicUsize,
@@ -105,7 +110,26 @@ impl People {
         if let Some(u) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(id) {
             return if u.avatar.is_some() { "pictured" } else { "unpictured" };
         }
-        if self.unnamed.lock().unwrap_or_else(PoisonError::into_inner).contains(id) { "unnamed" } else { "unknown" }
+        let unnamed = self.unnamed.lock().unwrap_or_else(PoisonError::into_inner).contains(id)
+            || self.tried.lock().unwrap_or_else(PoisonError::into_inner).contains(id);
+        if unnamed { "unnamed" } else { "unknown" }
+    }
+
+    /// The people of `ids` known now: nothing is asked.
+    pub(crate) fn held(&self, ids: &[String]) -> Vec<User> {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        ids.iter().filter_map(|id| known.get(id).cloned()).collect()
+    }
+
+    /// The people of `ids` (who reacted, [`reactors`]) not known yet, looked up in the background
+    /// share: those it named. Each is asked once a session: one a lookup answered for without
+    /// naming them (left out too) is not asked for a reaction again; one whose lookup failed is.
+    pub(crate) async fn reactors(&self, client: &Client, ids: &[String]) -> Vec<User> {
+        let missing: Vec<String> = ids.iter().filter(|id| self.standing(id) == "unknown").cloned().collect();
+        if missing.is_empty() {
+            return Vec::new();
+        }
+        self.ask(client, &missing, Priority::Background, None, true).await.0
     }
 
     /// Tell the diagnostics where the people of `kept` (of `ids` who reacted, [`reactors`])
@@ -137,6 +161,19 @@ impl People {
         priority: Priority,
         watched: Option<&str>,
     ) -> (Vec<User>, Option<bool>) {
+        self.ask(client, ids, priority, watched, false).await
+    }
+
+    /// [`People::lookup`]; `once`: for people who reacted, each asked once a session
+    /// ([`People::reactors`]).
+    async fn ask(
+        &self,
+        client: &Client,
+        ids: &[String],
+        priority: Priority,
+        watched: Option<&str>,
+        once: bool,
+    ) -> (Vec<User>, Option<bool>) {
         let Some(team) = self.team() else { return (Vec::new(), None) };
         let mut wanted: Vec<&String> = ids.iter().collect();
         wanted.sort_unstable();
@@ -144,7 +181,10 @@ impl People {
         let missing: Vec<&String> = {
             let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
             let unnamed = self.unnamed.lock().unwrap_or_else(PoisonError::into_inner);
-            wanted.iter().copied().filter(|id| !known.contains_key(*id) && !unnamed.contains(*id)).collect()
+            let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+            // For a reaction, an id is marked asked as it is taken, so two lookups never both ask.
+            let fresh = |id: &&String| !known.contains_key(*id) && !unnamed.contains(*id);
+            wanted.iter().copied().filter(fresh).filter(|id| !once || tried.insert((*id).clone())).collect()
         };
         let mut answer = None;
         for batch in missing.chunks(LOOKUP_BATCH) {
@@ -157,6 +197,10 @@ impl People {
             let found = match client.call::<wire::EdgeUsers>(&Call::json(Method::EdgeUsersInfo, body), priority).await {
                 Ok(found) => found,
                 Err(e) => {
+                    if once {
+                        let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+                        batch.iter().for_each(|id| _ = tried.remove(*id));
+                    }
                     let asked = batch.len().to_string();
                     crate::shape::failed(
                         client.diag(),
@@ -213,7 +257,7 @@ impl People {
     }
 }
 
-/// The people who reacted to `messages` that a tip may name, to be looked up with the authors:
+/// The people who reacted to `messages` that a tip may name, to be looked up after the authors:
 /// of each reaction the first [`REACTION_NAMED_MAX`] other than the user (`me`), each once; and
 /// how many people other than the user the reactions name in all (each once).
 pub(crate) fn reactors(messages: &[Message], me: Option<&UserId>) -> (Vec<String>, usize) {

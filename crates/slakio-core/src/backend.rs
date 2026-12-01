@@ -395,6 +395,9 @@ pub enum Live {
     /// People of `workspace` whose profile changed (a new photo, none of their own any more, a
     /// new name): each replaces what the UI knows of them; one it does not know is left out.
     People { workspace: WorkspaceId, users: Vec<User> },
+    /// People of `workspace` who reacted to messages the UI was given, named after those came
+    /// (a page never waits for them): added to what the UI knows, like a page's people.
+    Named { workspace: WorkspaceId, users: Vec<User> },
     /// The own emoji of `workspace` changed (one added, removed or renamed): its list, when the
     /// UI has it, is patched in place ([`crate::images::emoji::apply`]), nothing asked.
     Emoji { workspace: WorkspaceId, change: crate::images::emoji::Change },

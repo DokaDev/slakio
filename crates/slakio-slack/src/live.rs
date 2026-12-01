@@ -139,8 +139,7 @@ enum End {
     SignedOut,
 }
 
-/// An update on its way to the UI, and the people whose names it waits for (its author, and the
-/// first few who reacted to it).
+/// An update on its way to the UI, and the people whose names it waits for (its author).
 type Out = (Live, Vec<String>);
 
 /// Run the live updates of `client`'s workspace until the network is switched off or the UI is
@@ -304,9 +303,11 @@ pub(crate) async fn push(tx: &mpsc::Sender<Envelope>, live: Live) -> Result<(), 
     tx.send(envelope).await.map_err(|_| ())
 }
 
-/// Hand the updates on `rx` to the UI on `tx`, in order. The new people of those waiting are
+/// Hand the updates on `rx` to the UI on `tx`, in order. The new authors of those waiting are
 /// looked up together (in the background share of the budget, [`NAME_WAIT`] at most), each once
-/// a run, so their messages show their names.
+/// a run, so their messages show their names. The first few who reacted to a message of a
+/// conversation the user read are looked up after it is handed on, on a task of their own
+/// ([`crate::adapter::reacted`]): a message never waits for them.
 async fn outbox(client: Arc<Client>, ctx: Arc<Session>, mut rx: mpsc::Receiver<Out>, tx: mpsc::Sender<Envelope>) {
     let mut asked: HashSet<String> = HashSet::new();
     while let Some(first) = rx.recv().await {
@@ -327,10 +328,28 @@ async fn outbox(client: Arc<Client>, ctx: Arc<Session>, mut rx: mpsc::Receiver<O
                 }
             }
         }
+        let reacted: Vec<_> = {
+            let opened = ctx.opened.lock().unwrap_or_else(PoisonError::into_inner);
+            (held.iter())
+                .filter_map(|(live, _)| match live {
+                    Live::Message { conversation, message, .. }
+                        if !message.reactions.is_empty() && opened.contains(conversation) =>
+                    {
+                        Some(message.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         for (live, _) in held {
             if push(&tx, live).await.is_err() {
                 return;
             }
+        }
+        let who = crate::adapter::reactors(&ctx, &reacted);
+        if !who.is_empty() {
+            let (client, ctx, tx) = (Arc::clone(&client), Arc::clone(&ctx), tx.clone());
+            tokio::spawn(async move { crate::adapter::reacted(&client, &ctx, &tx, &who).await });
         }
     }
 }
@@ -473,8 +492,8 @@ fn reacted(ws: &WorkspaceId, f: Frame) -> Option<Live> {
     Some(Live::Reaction { workspace: ws.clone(), conversation, ts, name, user, added })
 }
 
-/// Message frame `f` as the UI's update, and the people who should be named first: its author
-/// and the first few who reacted to it ([`crate::people::reactors`]), never the user (`me`).
+/// Message frame `f` as the UI's update, and the people who should be named first: its author,
+/// never the user (`me`). Who reacted to it is named after it ([`outbox`]).
 fn posted(ctx: &Session, ws: &WorkspaceId, me: Option<&UserId>, f: Frame) -> Option<(Live, Vec<String>)> {
     let Frame::Message { conversation, thread, broadcast, changed, mention, message, bots } = f else { return None };
     let author = message.user.as_str().to_string();
@@ -484,16 +503,8 @@ fn posted(ctx: &Session, ws: &WorkspaceId, me: Option<&UserId>, f: Frame) -> Opt
     // conversation's messages, and a large workspace has many authors.
     let opened = ctx.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(&conversation);
     let mut who = Vec::new();
-    if opened {
-        if users.is_empty() && !author.is_empty() && me.is_none_or(|m| m.as_str() != author) {
-            who.push(author);
-        }
-        let (reactors, _) = crate::people::reactors(std::slice::from_ref(&message), me);
-        for r in reactors {
-            if !who.contains(&r) {
-                who.push(r);
-            }
-        }
+    if opened && users.is_empty() && !author.is_empty() && me.is_none_or(|m| m.as_str() != author) {
+        who.push(author);
     }
     let workspace = ws.clone();
     Some((Live::Message { workspace, conversation, thread, broadcast, changed, mention, message, users }, who))

@@ -35,7 +35,7 @@ async fn picture(
     let max = max.min(slakio_core::images::BYTES_MAX);
     let work =
         async move { crate::picture::picture(&client, &source, max, list).await.map(|bytes| Event::Image { bytes }) };
-    pictures.push((spawn_once(tasks, tx, id, work), preview));
+    pictures.push((spawn_once(tasks, tx, id, None, work), preview));
     true
 }
 
@@ -61,7 +61,7 @@ pub(super) async fn downloads(
         Command::Image { source, max, list } => picture(tasks, pictures, (client, tx), id, (source, max, list)).await,
         // The workspace's own emoji ([`crate::emoji`]), on a task of its own.
         Command::Emoji => {
-            spawn_once(tasks, tx, id, async move { crate::emoji::emoji(&client).await });
+            spawn_once(tasks, tx, id, None, async move { crate::emoji::emoji(&client).await });
             true
         }
         // The other commands have arms of their own in `run`: none comes here.

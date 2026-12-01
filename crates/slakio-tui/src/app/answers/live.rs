@@ -112,6 +112,11 @@ impl App {
             Live::Connection { workspace, state } => self.on_connection(workspace, state, now),
             Live::Sections { workspace, sections, places } => self.model.resection(&workspace, sections, &places),
             // The workspace's own emoji: its text is drawn again with them.
+            // Who reacted, named after their page: kept like a page's people, so a tip names them.
+            Live::Named { workspace, users } => {
+                self.model.add_users(&workspace, &users);
+                !users.is_empty()
+            }
             Live::Emoji { workspace, change } => self.images.customs.changed(&workspace, &change),
         }
     }
