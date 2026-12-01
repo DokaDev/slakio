@@ -156,8 +156,13 @@ impl App {
         if !on_message.is_empty() {
             blocks.push(Block { section: Section::Message, items: on_message, note: None });
         }
-        // A workspace's own emoji its list no longer has is left out (kept while it has not come).
-        let keep = |n: &str| emoji::get(n).is_some() || names.as_ref().is_none_or(|all| all.binary_search(&n).is_ok());
+        // A workspace's own emoji its list no longer has is left out (kept while it has not come,
+        // and while the list is cut at its cap, when it may be one sent as typed).
+        let cut = customs.truncated(&ws);
+        let lacked = |n: &str| cut && EmojiName::parse(n).is_some_and(|e| e.write_safe());
+        let keep = |n: &str| {
+            emoji::get(n).is_some() || names.as_ref().is_none_or(|all| all.binary_search(&n).is_ok() || lacked(n))
+        };
         let frequent = self.emoji_use.top(&ws, FREQUENT, self.now_ts().secs(), keep);
         blocks.push(Block { section: Section::Frequent, items: frequent.into_iter().map(item).collect(), note: None });
         let (custom, note) = match &names {

@@ -11,10 +11,10 @@ mod scripted;
 
 use ratatui::crossterm::event::{Event as Term, MouseButton, MouseEventKind};
 use scripted::Scripted;
-use slakio_core::backend::{Command, Envelope, Event, Request};
+use slakio_core::backend::{Command, Envelope, Event, Generation, Live, Request};
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::images::emoji::Custom;
-use slakio_core::model::{Message, Reaction, Ts, WorkspaceId};
+use slakio_core::model::{Message, Reaction, Target, Ts, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 
 /// The party popper and the sloth, as drawn.
@@ -23,26 +23,35 @@ const SLOTH: &str = "\u{1F9A5}";
 /// The thumbs up.
 const THUMBS: &str = "\u{1F44D}";
 
+/// The one message's time.
+const TS: Ts = Ts(1_767_603_600_000_000);
+
 /// Booted over a backend that may react (as Slack's), `deploys` open with one message whose
 /// reactions are `reactions` (name, mine), selected; its workspace.
 fn opened(reactions: &[(&str, bool)]) -> (Scripted, WorkspaceId) {
+    let (s, target) = opened_at(reactions);
+    (s, target.workspace().clone())
+}
+
+/// As [`opened`]; the conversation's target.
+fn opened_at(reactions: &[(&str, bool)]) -> (Scripted, Target) {
     let mut s = Scripted::booted(true, None);
     s.b.caps.reactions = true;
     s.d.app.backend = Some(s.b.caps);
-    let ws = open(&mut s, reactions);
-    (s, ws)
+    let target = open(&mut s, reactions);
+    (s, target)
 }
 
-/// `deploys` opened with one message reacted to with `reactions`, selected; its workspace.
-fn open(s: &mut Scripted, reactions: &[(&str, bool)]) -> WorkspaceId {
+/// `deploys` opened with one message reacted to with `reactions`, selected; its target.
+fn open(s: &mut Scripted, reactions: &[(&str, bool)]) -> Target {
     s.d.list_cursor_on("deploys");
     s.keys("enter");
     let mut e = s.b.reply(0);
     let Event::History(page) = &mut e.event else { panic!("a page") };
-    let ws = page.target.workspace().clone();
+    let target = page.target.clone();
     let author = page.messages[0].user.clone();
     page.messages = vec![Message {
-        ts: Ts(1_767_603_600_000_000),
+        ts: TS,
         user: author,
         text: Remote::new("the deploy went out"),
         thread: None,
@@ -58,7 +67,30 @@ fn open(s: &mut Scripted, reactions: &[(&str, bool)]) -> WorkspaceId {
     s.b.push(e);
     s.pump();
     s.keys("k");
-    ws
+    target
+}
+
+/// Slack's live word that `user`, someone else, took reaction `name` back from the message.
+fn unreacted(s: &mut Scripted, target: &Target, name: &str, user: &str) {
+    let live = Live::Reaction {
+        workspace: target.workspace().clone(),
+        conversation: target.conversation().clone(),
+        ts: TS,
+        name: EmojiName::parse(name).unwrap(),
+        user: UserId::new(user),
+        added: false,
+    };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
+/// Where `symbol` is drawn on the row under the first row that says `heading`.
+fn cell_of(s: &Scripted, heading: &str, symbol: &str) -> (u16, u16) {
+    let buf = s.d.buffer();
+    let screen = s.d.screen();
+    let y = screen.lines().position(|l| l.contains(heading)).expect("the heading") as u16 + 1;
+    let x = (0..buf.area.width).find(|&x| buf[(x, y)].symbol() == symbol).expect("the cell");
+    (x, y)
 }
 
 /// The reactions sent, as (name, add).
@@ -309,4 +341,71 @@ fn a_custom_list_that_failed_says_so() {
     s.b.fail(i, slakio_core::backend::FailKind::Api { code: "not_authed".to_string() });
     s.pump();
     assert!(s.d.screen().contains("Custom emoji unavailable"), "{}", s.d.screen());
+}
+
+#[test]
+fn a_click_sends_the_emoji_pressed_though_the_highlight_moved() {
+    let (mut s, _) = opened(&[("tada", false), ("+1", false)]);
+    s.keys("e");
+    let (x, y) = cell_of(&s, "On this message", TADA);
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.keys("right");
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert_eq!(sent(&s), [("tada".to_string(), true)], "the one clicked, not the one highlighted");
+}
+
+#[test]
+fn a_click_sends_nothing_when_another_emoji_took_the_place_pressed() {
+    let (mut s, target) = opened_at(&[("tada", false), ("+1", false)]);
+    s.keys("e");
+    let (x, y) = cell_of(&s, "On this message", TADA);
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    // Both who reacted with it take it back: it goes, and the next one takes its place.
+    unreacted(&mut s, &target, "tada", "U0OTHER1");
+    unreacted(&mut s, &target, "tada", "U0OTHER2");
+    assert_eq!(cell_of(&s, "On this message", THUMBS), (x, y), "{}", s.d.screen());
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert!(sent(&s).is_empty(), "{:?}", sent(&s));
+    assert!(picker_open(&s));
+}
+
+#[test]
+fn enter_or_a_click_sends_nothing_while_the_picker_is_not_drawn() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    let (x, y) = cell_of(&s, "On this message", TADA);
+    let size = s.d.app.size;
+    s.d.app.resize(size.width, 8);
+    s.keys("enter");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert!(sent(&s).is_empty(), "{:?}", sent(&s));
+    s.keys("esc");
+    s.d.app.resize(size.width, size.height);
+    assert!(!picker_open(&s), "Esc closes it all the same");
+    assert!(sent(&s).is_empty());
+}
+
+#[test]
+fn format_characters_typed_or_pasted_are_left_out_of_the_search() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    paste(&mut s, "\u{202E}sl\u{200B}o");
+    s.d.type_text("\u{2066}th\u{FEFF}");
+    assert_eq!(s.d.app.emoji_pick_query(), Some("sloth"));
+}
+
+#[test]
+fn frequently_used_keeps_a_name_a_cut_custom_list_may_lack() {
+    let (mut s, ws) = opened(&[]);
+    let now = s.d.app.now_ts().secs();
+    s.d.app.emoji_use.sent(&ws, &EmojiName::parse("ship-it-now").unwrap(), now);
+    s.keys("e");
+    let lists = frame(&mut s);
+    give_list(&mut s, &lists[0], &["party-blob"], true);
+    let row = row_under(&s, "Frequently used");
+    assert!(row.contains(":ship-it-now:"), "{}", s.d.screen());
 }

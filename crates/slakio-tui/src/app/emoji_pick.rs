@@ -5,10 +5,10 @@
 //! or leaves the first one.
 //!
 //! What is typed searches (text: Hangul typed is text, a paste is inserted with its line breaks
-//! and other control characters left out, so it never acts as `Enter`). The arrows, `Tab` and
+//! and other control and format characters left out, so it never acts as `Enter`). The arrows, `Tab` and
 //! `Ctrl+N` move the highlight; `Enter` picks it and closes the picker (a held `Enter` sends
-//! once); `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on; the
-//! wheel moves the highlight a row; a press outside closes it. It goes by itself once its
+//! once); `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on (the
+//! same one still under the pointer); the wheel moves the highlight a row; a press outside closes it. It goes by itself once its
 //! message or pane is gone. While no reaction may be sent it does not open (it says why).
 
 mod items;
@@ -24,6 +24,7 @@ use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, 
 use ratatui::layout::Position;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{Label, Msg};
+use slakio_core::images::emoji::format as emoji_format;
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Target, Ts};
 use slakio_core::sanitize::Remote;
@@ -43,8 +44,8 @@ pub(crate) struct EmojiPick {
     at: usize,
     /// The first line of the list shown.
     top: usize,
-    /// The emoji a left press went down on: let go on it, it is picked.
-    pressed: Option<usize>,
+    /// The emoji a left press went down on (its index and name): let go on it, it is picked.
+    pressed: Option<(usize, String)>,
 }
 
 impl App {
@@ -93,11 +94,11 @@ impl App {
     }
 
     /// Type `text` in the picker's search line (a paste too): control characters, line breaks
-    /// among them, are left out.
+    /// among them, and format characters (bidi controls among them) are left out.
     pub(in crate::app) fn emoji_pick_insert(&mut self, text: &str) {
         let Some(p) = self.reacting.pick.as_mut() else { return };
         let room = TYPED_MAX.saturating_sub(p.query.chars().count());
-        p.query.extend(text.chars().filter(|c| !c.is_control()).take(room));
+        p.query.extend(text.chars().filter(|c| !c.is_control() && !emoji_format(*c)).take(room));
         (p.at, p.top) = (0, 0);
     }
 
@@ -138,15 +139,16 @@ impl App {
         }
     }
 
-    /// The highlighted emoji sent (the user's own taken back, another one added), and the picker
-    /// closed.
+    /// The highlighted emoji, as drawn, sent and the picker closed. While the picker is not
+    /// drawn (the screen too small) nothing is picked.
     fn pick_highlighted(&mut self, now: Instant) {
-        let item = self.emoji_pick_blocks().and_then(|(_, blocks)| {
-            let at = self.reacting.pick.as_ref()?.at;
-            flat(&blocks).nth(at).cloned()
-        });
         // Nothing found: nothing to pick, the picker stays.
-        let Some(item) = item else { return };
+        let Some(item) = self.emoji_pick_view().and_then(|v| v.items.get(v.at).cloned()) else { return };
+        self.pick_item(item, now);
+    }
+
+    /// `item` sent (the user's own taken back, another one added), and the picker closed.
+    fn pick_item(&mut self, item: Item, now: Instant) {
         let Some(pick) = self.reacting.pick.take() else { return };
         match EmojiName::parse(&item.name) {
             Some(name) => {
@@ -170,16 +172,22 @@ impl App {
             MouseEventKind::ScrollUp => self.emoji_pick_action(EmojiPickAction::Up, now),
             MouseEventKind::Down(MouseButton::Left) if !v.rect.contains(at) => self.reacting.pick = None,
             MouseEventKind::Down(MouseButton::Left) => {
-                p.pressed = hit;
+                p.pressed = hit.and_then(|i| Some((i, v.items.get(i)?.name.clone())));
                 let Some(i) = hit else { return false };
                 p.at = i;
             }
             // Dragged off the emoji pressed: letting go picks nothing.
-            MouseEventKind::Drag(MouseButton::Left) if p.pressed.is_some() && p.pressed != hit => p.pressed = None,
-            MouseEventKind::Up(MouseButton::Left) => match p.pressed.take() {
-                Some(i) if hit == Some(i) => self.pick_highlighted(now),
-                pressed => return pressed.is_some(),
-            },
+            MouseEventKind::Drag(MouseButton::Left) if p.pressed.as_ref().is_some_and(|(i, _)| hit != Some(*i)) => {
+                p.pressed = None;
+            }
+            // Let go on the emoji pressed, the same one still there (the list or the highlight may
+            // have moved meanwhile): that one is sent.
+            MouseEventKind::Up(MouseButton::Left) => {
+                let Some((_, name)) = p.pressed.take() else { return false };
+                if let Some(item) = hit.and_then(|i| v.items.get(i)).filter(|item| item.name == name) {
+                    self.pick_item(item.clone(), now);
+                }
+            }
             _ => return false,
         }
         true
