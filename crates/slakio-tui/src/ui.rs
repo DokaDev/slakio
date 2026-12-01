@@ -9,7 +9,7 @@
 //!   view switcher (and [`switcher`], the workspace switcher); [`tabbar`] — the work area's
 //!   tabs, when there are two or more; [`timeline`] — a pane's messages;
 //!   [`statusline`] — the bottom line with its hints; [`empty`] — empty states that list keys;
-//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`] — the popups; [`tips`] — the
+//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`], [`emoji_pick`] — the popups; [`tips`] — the
 //!   tip over what the pointer rests on, under them.
 //!
 //! Names and messages drawn here are remote text ([`slakio_core::sanitize::Remote`]): it can
@@ -18,6 +18,7 @@
 
 pub mod activity;
 mod dialog;
+mod emoji_pick;
 mod empty;
 mod files;
 mod guide;
@@ -110,6 +111,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 app.theme.dim_area(f.buffer_mut(), area);
                 dialog::draw(f, app, body);
             }
+            Layer::EmojiPick if !screen::too_small(area) => {
+                app.theme.dim_area(f.buffer_mut(), area);
+                statusline::badge(f, app, status);
+                emoji_pick::draw(f, app);
+            }
             Layer::Search if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);
                 statusline::badge(f, app, status);
@@ -125,7 +131,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 files::draw(f, app);
             }
             Layer::Reactions => tips::draw_detail(f, app, body),
-            Layer::WhichKey | Layer::Palette | Layer::Search | Layer::Switcher => {}
+            Layer::WhichKey | Layer::Palette | Layer::EmojiPick | Layer::Search | Layer::Switcher => {}
         }
     }
 }

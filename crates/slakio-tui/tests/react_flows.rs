@@ -531,9 +531,13 @@ fn colon_react_already_mine_sends_nothing() {
     command(&mut s, "unreact eyes");
     assert_eq!(writes(&s), 1);
     assert!(s.d.status_line().contains("You have not reacted with :eyes:"), "{}", s.d.status_line());
-    command(&mut s, "react");
+    command(&mut s, "unreact");
     assert_eq!(writes(&s), 1);
     assert!(s.d.status_line().contains("Name an emoji"), "{}", s.d.status_line());
+    // `:react` alone opens the emoji picker instead.
+    command(&mut s, "react");
+    assert_eq!(writes(&s), 1);
+    assert!(s.d.screen().contains("Frequently used"), "{}", s.d.screen());
 }
 
 #[test]

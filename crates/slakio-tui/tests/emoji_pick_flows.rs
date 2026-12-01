@@ -1,0 +1,312 @@
+//! The emoji picker (`e`, `:react` alone, the palette's "React to message…") over a scripted
+//! backend that may react: it opens with the selected message's reactions first, so `e` then
+//! `Enter` joins or leaves the first one; typing searches Slack's names and aliases, the Korean
+//! names and the workspace's own emoji; `Enter` or a click (on release) sends one reaction and
+//! closes it. The search line is text: Hangul typed and pasted lines never act as keys.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/scripted.rs"]
+mod scripted;
+
+use ratatui::crossterm::event::{Event as Term, MouseButton, MouseEventKind};
+use scripted::Scripted;
+use slakio_core::backend::{Command, Envelope, Event, Request};
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::images::emoji::Custom;
+use slakio_core::model::{Message, Reaction, Ts, WorkspaceId};
+use slakio_core::sanitize::Remote;
+
+/// The party popper and the sloth, as drawn.
+const TADA: &str = "\u{1F389}";
+const SLOTH: &str = "\u{1F9A5}";
+/// The thumbs up.
+const THUMBS: &str = "\u{1F44D}";
+
+/// Booted over a backend that may react (as Slack's), `deploys` open with one message whose
+/// reactions are `reactions` (name, mine), selected; its workspace.
+fn opened(reactions: &[(&str, bool)]) -> (Scripted, WorkspaceId) {
+    let mut s = Scripted::booted(true, None);
+    s.b.caps.reactions = true;
+    s.d.app.backend = Some(s.b.caps);
+    let ws = open(&mut s, reactions);
+    (s, ws)
+}
+
+/// `deploys` opened with one message reacted to with `reactions`, selected; its workspace.
+fn open(s: &mut Scripted, reactions: &[(&str, bool)]) -> WorkspaceId {
+    s.d.list_cursor_on("deploys");
+    s.keys("enter");
+    let mut e = s.b.reply(0);
+    let Event::History(page) = &mut e.event else { panic!("a page") };
+    let ws = page.target.workspace().clone();
+    let author = page.messages[0].user.clone();
+    page.messages = vec![Message {
+        ts: Ts(1_767_603_600_000_000),
+        user: author,
+        text: Remote::new("the deploy went out"),
+        thread: None,
+        reactions: (reactions.iter())
+            .map(|(name, mine)| Reaction { name: Remote::new(*name), count: 2, mine: *mine, users: Vec::new() })
+            .collect(),
+        edited: false,
+        emoji_pictures: Vec::new(),
+        system: None,
+        files: Vec::new(),
+    }];
+    page.complete = true;
+    s.b.push(e);
+    s.pump();
+    s.keys("k");
+    ws
+}
+
+/// The reactions sent, as (name, add).
+fn sent(s: &Scripted) -> Vec<(String, bool)> {
+    (s.b.held.iter().chain(&s.b.log))
+        .filter_map(|r| match &r.command {
+            Command::React { name, add, .. } => Some((name.as_str().to_string(), *add)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Draw a frame and ask for what it wanted, as the binary's loop does: the emoji lists asked
+/// for (taken from those the backend holds).
+fn frame(s: &mut Scripted) -> Vec<Request> {
+    s.d.screen();
+    s.d.app.ask_images(s.d.now);
+    s.pump();
+    let (asked, kept) = s.b.held.drain(..).partition(|r| r.command == Command::Emoji);
+    s.b.held = kept;
+    asked
+}
+
+/// Answer list request `r` with `names` (each a picture), cut at the cap when `truncated`.
+fn give_list(s: &mut Scripted, r: &Request, names: &[&str], truncated: bool) {
+    let emoji =
+        (names.iter()).map(|n| (n.to_string(), Custom::Picture(slakio_world::emoji::picture("T1", n)))).collect();
+    s.b.push(Envelope { generation: r.id, event: Event::Emoji { emoji, truncated } });
+    s.pump();
+}
+
+/// The picker open: its search line shows.
+fn picker_open(s: &Scripted) -> bool {
+    s.d.screen().lines().any(|l| l.contains("\u{256D} React "))
+}
+
+/// The screen's row under the first row that says `heading`.
+fn row_under(s: &Scripted, heading: &str) -> String {
+    let screen = s.d.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    let at = lines.iter().position(|l| l.contains(heading)).unwrap_or_else(|| panic!("no {heading}:\n{screen}"));
+    lines[at + 1].to_string()
+}
+
+fn paste(s: &mut Scripted, text: &str) {
+    s.d.app.handle_event(Term::Paste(text.to_string()), s.d.now);
+    s.pump();
+}
+
+#[test]
+fn e_opens_the_picker_and_the_dubeolsik_jamo_for_e_does_too() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    assert!(picker_open(&s), "e opens it:\n{}", s.d.screen());
+    s.keys("esc");
+    assert!(!picker_open(&s), "Esc closes it");
+    // With a Korean input source, the key of `e` types this jamo.
+    s.d.type_text("\u{3137}");
+    assert!(picker_open(&s), "the jamo opens it too:\n{}", s.d.screen());
+    s.keys("ctrl+c");
+    assert!(!picker_open(&s), "Ctrl+C closes it");
+    assert!(sent(&s).is_empty());
+}
+
+#[test]
+fn no_reaction_binding_is_a_shift_letter() {
+    use slakio_tui::action::spec;
+    let ids = ["pane.react", "pane.unreact", "pane.undo_reaction", "pane.emoji_pick"];
+    let writes: Vec<_> = (slakio_tui::keymap::DEFAULTS.iter()).filter(|b| ids.contains(&spec(b.action).id)).collect();
+    assert!(writes.iter().any(|b| spec(b.action).id == "pane.emoji_pick" && b.keys == "e"), "e opens the picker");
+    for b in writes {
+        assert!(!b.keys.chars().any(|c| c.is_ascii_uppercase()), "{} is bound to {}", spec(b.action).id, b.keys);
+    }
+}
+
+#[test]
+fn opens_with_the_messages_reactions_first_enter_toggles_the_first() {
+    let (mut s, _) = opened(&[("tada", false), ("+1", true)]);
+    s.keys("e");
+    assert!(row_under(&s, "On this message").contains(TADA), "{}", s.d.screen());
+    s.keys("enter");
+    assert_eq!(sent(&s), [("tada".to_string(), true)], "the first one, joined");
+    assert!(!picker_open(&s), "and the picker closed");
+    // The next one is the user's own: Enter removes it, as its chip would.
+    s.keys("e");
+    s.keys("right");
+    assert!(s.d.screen().contains("Enter remove"), "{}", s.d.screen());
+    s.keys("enter");
+    assert_eq!(sent(&s)[1], ("+1".to_string(), false));
+}
+
+#[test]
+fn search_matches_shortcode_alias_korean_name_and_custom_hangul_name() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    assert_eq!(lists.len(), 1, "the workspace's own emoji asked for");
+    give_list(&mut s, &lists[0], &["party-blob", "\u{CE6D}\u{CC2C}"], false);
+    s.d.type_text("tad");
+    assert!(row_under(&s, "Results").contains(":tada:"), "a prefix of a name:\n{}", s.d.screen());
+    s.keys("ctrl+u");
+    s.d.type_text("thumbsup");
+    assert!(row_under(&s, "Results").contains(":+1:"), "an alias, as Slack keeps it:\n{}", s.d.screen());
+    s.keys("ctrl+u");
+    // A Korean name: the result says which.
+    s.d.type_text("\u{C5C4}\u{C9C0}");
+    let screen = s.d.screen();
+    assert!(screen.lines().any(|l| l.contains(":+1:") && l.contains("\u{C5C4}\u{C9C0}")), "{screen}");
+    s.keys("ctrl+u");
+    // A workspace's own Hangul name, typed composed or not.
+    s.d.type_text("\u{CE6D}");
+    assert!(row_under(&s, "Results").contains(":\u{CE6D}\u{CC2C}:"), "{}", s.d.screen());
+    s.keys("ctrl+u");
+    s.d.type_text("\u{110E}\u{1175}\u{11BC}");
+    assert!(row_under(&s, "Results").contains(":\u{CE6D}\u{CC2C}:"), "{}", s.d.screen());
+    assert!(sent(&s).is_empty());
+}
+
+#[test]
+fn an_alias_result_toggles_the_canonical_chip() {
+    let (mut s, _) = opened(&[("+1", true)]);
+    s.keys("e");
+    s.d.type_text("thumbsup");
+    s.keys("enter");
+    assert_eq!(sent(&s), [("+1".to_string(), false)], "the user's own +1, removed under its own name");
+}
+
+#[test]
+fn typing_hangul_in_the_search_is_text_not_keys() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    // The jamo on the keys of `e` and `j`: text here, never a key.
+    s.d.type_text("\u{3137}\u{3153}");
+    assert!(picker_open(&s));
+    assert!(s.d.screen().contains("> \u{3137}\u{3153}"), "{}", s.d.screen());
+    assert!(sent(&s).is_empty());
+}
+
+#[test]
+fn a_pasted_newline_is_text_and_never_submits() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    paste(&mut s, "sloth\n\r");
+    assert!(picker_open(&s), "a paste never closes it");
+    assert!(s.d.screen().contains("> sloth"), "{}", s.d.screen());
+    assert!(sent(&s).is_empty(), "nor sends");
+    s.keys("enter");
+    assert_eq!(sent(&s), [("sloth".to_string(), true)], "Enter does");
+}
+
+#[test]
+fn custom_list_not_yet_loaded_asks_once_and_says_loading() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    assert!(s.d.screen().contains("Custom emoji loading"), "{}", s.d.screen());
+    let lists = frame(&mut s);
+    assert_eq!(lists.len(), 1, "asked once");
+    assert!(frame(&mut s).is_empty(), "not again while it is on its way");
+    s.keys("esc");
+    s.keys("e");
+    assert!(frame(&mut s).is_empty(), "nor when it opens again");
+    give_list(&mut s, &lists[0], &["party-blob"], false);
+    assert!(!s.d.screen().contains("Custom emoji loading"));
+    assert!(row_under(&s, "Custom").contains(":party-blob:"), "{}", s.d.screen());
+}
+
+#[test]
+fn truncated_custom_list_offers_use_name() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    give_list(&mut s, &lists[0], &["party-blob"], true);
+    s.d.type_text("ship-it-now");
+    assert!(s.d.screen().contains("Use :ship-it-now:"), "{}", s.d.screen());
+    s.keys("enter");
+    assert_eq!(sent(&s), [("ship-it-now".to_string(), true)]);
+}
+
+#[test]
+fn enter_closes_so_a_held_enter_sends_once() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e enter enter enter");
+    assert_eq!(sent(&s).len(), 1);
+}
+
+#[test]
+fn a_click_on_a_cell_picks_it() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    s.keys("e");
+    let buf = s.d.buffer();
+    let screen = s.d.screen();
+    let heading = screen.lines().position(|l| l.contains("On this message")).expect("the heading") as u16;
+    let y = heading + 1;
+    let x = (0..buf.area.width).find(|&x| buf[(x, y)].symbol() == TADA).expect("the cell");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    assert!(sent(&s).is_empty(), "a press sends nothing");
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x + 9, y);
+    assert!(sent(&s).is_empty(), "nor a release away from it");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert_eq!(sent(&s), [("tada".to_string(), true)]);
+    assert!(!picker_open(&s));
+    // A press outside closes it, sending nothing.
+    s.keys("e");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(!picker_open(&s));
+    assert_eq!(sent(&s).len(), 1);
+}
+
+#[test]
+fn writes_off_the_picker_is_not_offered() {
+    let (mut s, _) = opened(&[("tada", false)]);
+    let offered = |s: &Scripted| s.d.app.palette_rows().iter().any(|r| r.label == "React to message\u{2026}");
+    s.keys("ctrl+p");
+    assert!(offered(&s), "offered while reactions may be sent");
+    s.keys("ctrl+p");
+    s.b.caps.reactions = false;
+    s.d.app.backend = Some(s.b.caps);
+    s.keys("ctrl+p");
+    assert!(!offered(&s), "not offered when none may be");
+    s.keys("ctrl+p");
+    s.keys("e");
+    assert!(!picker_open(&s));
+    assert!(s.d.status_line().contains("Not allowed here"), "{}", s.d.status_line());
+}
+
+#[test]
+fn frequently_used_row_comes_from_the_store() {
+    let (mut s, ws) = opened(&[]);
+    let now = s.d.app.now_ts().secs();
+    let sloth = EmojiName::parse("sloth").unwrap();
+    s.d.app.emoji_use.sent(&ws, &sloth, now);
+    s.keys("e");
+    let row = row_under(&s, "Frequently used");
+    let at = |e: &str| row.find(e).unwrap_or_else(|| panic!("no {e}: {row}"));
+    assert!(at(SLOTH) < at("\u{1F440}"), "the one used first, before the defaults: {row}");
+    assert!(row.contains(THUMBS), "topped up from the defaults: {row}");
+}
+
+#[test]
+fn a_custom_list_that_failed_says_so() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    s.b.held.push(lists[0].clone());
+    let i = s.b.held.len() - 1;
+    s.b.fail(i, slakio_core::backend::FailKind::Api { code: "not_authed".to_string() });
+    s.pump();
+    assert!(s.d.screen().contains("Custom emoji unavailable"), "{}", s.d.screen());
+}

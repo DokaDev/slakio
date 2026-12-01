@@ -1,0 +1,182 @@
+//! What the emoji picker lists. With nothing typed: the selected message's own reactions ("On
+//! this message", the user's own marked), the emoji the user reacts with most ("Frequently
+//! used", [`crate::emoji_use`]) and the workspace's own emoji ("Custom", asked for once while
+//! its list has not come). With words typed: what they find ("Results"), by prefix before
+//! substring, any case, over Slack's names and their aliases, the Korean names
+//! ([`slakio_core::emoji_name::ko_names`]) and the workspace's own names (Hangul ones in their
+//! composed form); a name its list may lack (a list cut at its cap) is offered as typed.
+
+use super::super::App;
+use crate::emoji;
+use slakio_core::emoji_name::{ALIASES, EmojiName, ko_names, nfc, standard};
+use slakio_core::i18n::Label;
+use slakio_core::model::WorkspaceId;
+use std::collections::HashSet;
+
+/// The most results listed.
+pub const RESULTS_MAX: usize = 200;
+
+/// The most of a workspace's own emoji listed with nothing typed (typing finds every one).
+pub const CUSTOM_MAX: usize = 1_000;
+
+/// How many "Frequently used" lists.
+pub const FREQUENT: usize = 8;
+
+/// A part of the picker's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    /// The selected message's own reactions.
+    Message,
+    Frequent,
+    Custom,
+    /// What the words typed found.
+    Results,
+}
+
+impl Section {
+    pub fn label(self) -> Label {
+        match self {
+            Section::Message => Label::EmojiPickOnMessage,
+            Section::Frequent => Label::EmojiPickFrequent,
+            Section::Custom => Label::EmojiPickCustom,
+            Section::Results => Label::EmojiPickResults,
+        }
+    }
+}
+
+/// An emoji to pick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// The name a reaction carries (Slack's, without colons).
+    pub name: String,
+    /// How many reacted with it ("On this message" only, else 0).
+    pub count: u32,
+    /// The user reacted with it on the message: picking it takes the reaction back.
+    pub mine: bool,
+    /// The Korean name it was found by.
+    pub korean: Option<&'static str>,
+    /// A name typed that the picker does not know: offered as "Use :name:".
+    pub typed: bool,
+}
+
+/// A section: its emoji, or what it says instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub section: Section,
+    pub items: Vec<Item>,
+    pub note: Option<Label>,
+}
+
+/// The emoji of `blocks`, in the order they show (the highlight's order).
+pub fn flat(blocks: &[Block]) -> impl Iterator<Item = &Item> {
+    blocks.iter().flat_map(|b| &b.items)
+}
+
+/// How `name` matches `q` (both lowercase): 0 its start, 1 inside it.
+fn tier(name: &str, q: &str) -> Option<u8> {
+    if name.starts_with(q) {
+        Some(0)
+    } else if name.contains(q) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// The emoji `query` finds, as Slack names them, and the Korean name each one was found by:
+/// prefix matches before the others, then shorter names first; at most [`RESULTS_MAX`].
+/// `custom` is the workspace's own names.
+pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>)> {
+    let q = nfc(&query.to_lowercase()).into_owned();
+    let mut hits: Vec<(u8, String, Option<&'static str>)> = Vec::new();
+    for e in emojis::iter() {
+        let Some(name) = e.shortcode().and_then(EmojiName::parse) else { continue };
+        let latin = e.shortcodes().filter_map(|n| tier(n, &q)).chain(tier(name.as_str(), &q)).min();
+        let korean = (ko_names(e.as_str()).into_iter().flat_map(|k| k.split(" | ")))
+            .filter_map(|k| Some((tier(k, &q)?, k)))
+            .min_by_key(|(t, _)| *t);
+        let hit = match (latin, korean) {
+            (Some(t), Some((k, term))) if k < t => (k, Some(term)),
+            (Some(t), _) => (t, None),
+            (None, Some((k, term))) => (k, Some(term)),
+            (None, None) => continue,
+        };
+        hits.push((hit.0, name.as_str().to_string(), hit.1));
+    }
+    for (alias, to) in ALIASES {
+        if let (Some(t), Some(name)) = (tier(alias, &q), EmojiName::parse(to)) {
+            hits.push((t, name.as_str().to_string(), None));
+        }
+    }
+    for name in custom {
+        if let Some(t) = tier(&nfc(&name.to_lowercase()), &q) {
+            hits.push((t, (*name).to_string(), None));
+        }
+    }
+    hits.sort_by(|a, b| (a.0, a.1.len(), &a.1).cmp(&(b.0, b.1.len(), &b.1)));
+    let mut seen = HashSet::new();
+    hits.retain(|h| seen.insert(h.1.clone()));
+    hits.truncate(RESULTS_MAX);
+    hits.into_iter().map(|(_, name, korean)| (name, korean)).collect()
+}
+
+impl App {
+    /// What the picker lists now, and its workspace; `None` while it is closed, or once its
+    /// message is gone (its pane closed or showing another conversation too).
+    pub(crate) fn emoji_pick_blocks(&self) -> Option<(WorkspaceId, Vec<Block>)> {
+        let pick = self.reacting.pick.as_ref()?;
+        let p = self.work.pane(pick.pane).filter(|p| p.target == pick.target)?;
+        let m = self.work.timeline(p).items.iter().find(|m| m.ts == pick.ts)?;
+        let ws = p.target.workspace().clone();
+        let drawn = self.drawn_reactions(&p.target, m);
+        let canonical = |name: &str| EmojiName::parse(name).map(|n| n.as_str().to_string());
+        let mine: HashSet<String> =
+            drawn.iter().filter(|r| r.mine).filter_map(|r| canonical(r.name.as_str())).collect();
+        let item = |name: String| Item { mine: mine.contains(&name), name, count: 0, korean: None, typed: false };
+        let customs = &self.images.customs;
+        let names = customs.names(&ws);
+        if names.is_none() {
+            // Asked once; a failed list again once its wait is over.
+            customs.want(&ws);
+        }
+        let query = pick.query.trim().trim_matches(':');
+        if !query.is_empty() {
+            let found = search(query, names.as_deref().unwrap_or_default());
+            let mut items: Vec<Item> = found.into_iter().map(|(name, korean)| Item { korean, ..item(name) }).collect();
+            if let Some(typed) = self.typed_name(&ws, query).filter(|t| !items.iter().any(|i| i.name == *t)) {
+                items.push(Item { typed: true, ..item(typed) });
+            }
+            let note = items.is_empty().then_some(Label::EmojiPickNothing);
+            return Some((ws, vec![Block { section: Section::Results, items, note }]));
+        }
+        let mut blocks = Vec::new();
+        let on_message: Vec<Item> = (drawn.iter())
+            .filter_map(|r| Some(Item { count: r.count, mine: r.mine, ..item(canonical(r.name.as_str())?) }))
+            .collect();
+        if !on_message.is_empty() {
+            blocks.push(Block { section: Section::Message, items: on_message, note: None });
+        }
+        // A workspace's own emoji its list no longer has is left out (kept while it has not come).
+        let keep = |n: &str| emoji::get(n).is_some() || names.as_ref().is_none_or(|all| all.binary_search(&n).is_ok());
+        let frequent = self.emoji_use.top(&ws, FREQUENT, self.now_ts().secs(), keep);
+        blocks.push(Block { section: Section::Frequent, items: frequent.into_iter().map(item).collect(), note: None });
+        let (custom, note) = match &names {
+            Some(all) => (all.iter().take(CUSTOM_MAX).map(|n| item((*n).to_string())).collect(), None),
+            None if customs.unavailable(&ws) => (Vec::new(), Some(Label::EmojiPickUnavailable)),
+            None => (Vec::new(), Some(Label::EmojiPickLoading)),
+        };
+        if !custom.is_empty() || note.is_some() {
+            blocks.push(Block { section: Section::Custom, items: custom, note });
+        }
+        Some((ws, blocks))
+    }
+
+    /// `query` as a name to send as typed: one a reaction may carry, neither a standard emoji's
+    /// nor in the workspace's list, while that list is cut at its cap (Slack decides).
+    fn typed_name(&self, ws: &WorkspaceId, query: &str) -> Option<String> {
+        let name = EmojiName::parse(query)?;
+        let customs = &self.images.customs;
+        let unknown = standard(name.base()).is_none() && !customs.has(ws, name.base());
+        (customs.truncated(ws) && name.write_safe() && unknown).then(|| name.as_str().to_string())
+    }
+}

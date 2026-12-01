@@ -336,6 +336,7 @@ impl App {
                     c.insert(&text);
                 }
             }
+            Ctx::EmojiPick => self.emoji_pick_insert(&text),
             Ctx::HelpFilter => {
                 if let Some(h) = self.help.as_mut() {
                     h.filter.extend(text.chars().filter(|c| !c.is_control()));

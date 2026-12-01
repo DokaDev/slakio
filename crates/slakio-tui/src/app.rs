@@ -33,6 +33,7 @@ pub mod composer;
 pub mod dialog;
 pub(crate) mod drafts;
 mod effects;
+pub mod emoji_pick;
 pub mod files;
 mod focus;
 pub mod help;
@@ -279,7 +280,7 @@ impl App {
 
     pub fn mode(&self) -> Mode {
         match self.key_context() {
-            Ctx::CommandLine | Ctx::Search => Mode::Command,
+            Ctx::CommandLine | Ctx::Search | Ctx::EmojiPick => Mode::Command,
             Ctx::ComposerInsert => Mode::Insert,
             Ctx::PaneVisual => Mode::Visual,
             _ => Mode::Normal,
@@ -453,6 +454,7 @@ impl App {
             Action::SignIn(a) => self.sign_in_action(a),
             Action::Links(a) => self.links_action(a, now),
             Action::Search(a) => self.search_action(a, now),
+            Action::EmojiPick(a) => self.emoji_pick_action(a, now),
         }
     }
 
@@ -571,7 +573,9 @@ impl App {
             PaneAction::Files => self.open_files(now),
             PaneAction::FilesCancel => self.cancel_downloads(now),
             PaneAction::Reactions => self.open_reactions(now),
-            PaneAction::React | PaneAction::Unreact => self.react_typed("", a == PaneAction::React, now),
+            PaneAction::React | PaneAction::Unreact | PaneAction::EmojiPick => {
+                self.react_typed("", a != PaneAction::Unreact, now)
+            }
             PaneAction::UndoReaction => self.undo_reaction(false, now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {

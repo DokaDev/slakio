@@ -115,6 +115,35 @@ impl Customs {
         self.sets.contains_key(ws) && !self.truncated.contains(ws)
     }
 
+    /// What `name` draws in workspace `ws`, once its list came; unlike [`Customs::get`], asking
+    /// notes nothing.
+    pub fn lookup(&self, ws: &WorkspaceId, name: &str) -> Option<&Custom> {
+        self.sets.get(ws)?.get(name)
+    }
+
+    /// Workspace `ws`'s own emoji names, sorted, once its list came.
+    pub fn names(&self, ws: &WorkspaceId) -> Option<Vec<&str>> {
+        let mut names: Vec<&str> = self.sets.get(ws)?.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        Some(names)
+    }
+
+    /// Workspace `ws`'s list came cut at its cap: a name it lacks may still be one of its own.
+    pub fn truncated(&self, ws: &WorkspaceId) -> bool {
+        self.truncated.contains(ws)
+    }
+
+    /// A popup wants workspace `ws`'s list, as a frame showing one of its shortcodes does: asked
+    /// for after the frame ([`Customs::ask`]), once.
+    pub fn want(&self, ws: &WorkspaceId) {
+        self.seen.borrow_mut().push((ws.clone(), true));
+    }
+
+    /// Workspace `ws`'s list failed and is not on its way again.
+    pub fn unavailable(&self, ws: &WorkspaceId) -> bool {
+        self.failed.contains_key(ws) && !self.asked.values().any(|w| w == ws)
+    }
+
     /// Where what frames note stands now ([`super::Images::mark`]).
     pub fn mark(&self) -> usize {
         self.seen.borrow().len()

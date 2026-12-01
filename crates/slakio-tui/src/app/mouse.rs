@@ -48,6 +48,7 @@ impl App {
             // The settings screen takes keys only.
             Some(Overlay::Dialog(_) | Overlay::Settings) => return false,
             Some(Overlay::Palette) => return self.palette_mouse(m, now),
+            Some(Overlay::EmojiPick) => return self.emoji_pick_mouse(m, now),
             Some(Overlay::Search) => return self.search_mouse(m, now),
             Some(Overlay::Switcher) => return self.switcher_mouse(m),
             _ => {}

@@ -83,6 +83,8 @@ pub(crate) struct Reacting {
     rereads: HashMap<Generation, (WorkspaceId, ConversationId, Ts)>,
     /// The last reaction Slack applied in this run, to undo.
     undo: Option<undo::Undo>,
+    /// The emoji picker, while it is open ([`super::emoji_pick`]).
+    pub(crate) pick: Option<super::emoji_pick::EmojiPick>,
 }
 
 /// `me` added (`add`) or removed reaction `name` on a message whose reactions are `list`.
@@ -143,7 +145,9 @@ impl App {
             return true;
         }
         let ws = key.0.clone();
-        if !sendable(&key.3, |base| self.images.customs.has(&ws, base)) {
+        // A list cut at its cap may lack the name: Slack decides (an unknown one is refused).
+        let customs = &self.images.customs;
+        if !sendable(&key.3, |base| customs.has(&ws, base) || customs.truncated(&ws)) {
             self.warn(Msg::ReactUnsendable { emoji: words::emoji(&key.3) }, now);
             return true;
         }
@@ -223,9 +227,13 @@ impl App {
 
     /// `:react <name>` (`add`) or `:unreact <name>` (`typed`, with or without its colons) on the
     /// selected message of the active pane. One the user has (or has not) reacted with already
-    /// is said, and nothing is sent.
+    /// is said, and nothing is sent. `:react` alone opens the emoji picker.
     pub(crate) fn react_typed(&mut self, typed: &str, add: bool, now: Instant) {
         let typed = typed.trim().trim_matches(':');
+        if typed.is_empty() && add {
+            self.open_emoji_pick(now);
+            return;
+        }
         if typed.is_empty() {
             self.say(Label::ReactUsage, now);
             return;

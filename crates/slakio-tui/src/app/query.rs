@@ -59,6 +59,8 @@ pub enum Overlay {
     Dialog(Question),
     Help,
     Palette,
+    /// The emoji picker.
+    EmojiPick,
     /// The search popup.
     Search,
     /// The workspace switcher.
