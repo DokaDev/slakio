@@ -403,6 +403,29 @@ fn a_notice_of_slacks_offers_no_reaction() {
 }
 
 #[test]
+fn a_key_the_menu_does_not_handle_closes_it_and_the_rest_of_its_sequence_is_dropped() {
+    let mut s = ready(true);
+    // A reaction sent and applied: undo is offered (`u` in the pane and in the menu).
+    s.keys("m 1");
+    applied(&mut s);
+    let tabs = s.d.app.tab_titles();
+    // `space 2` (go to tab 2) typed into the menu: its `2` is not the second quick reaction.
+    s.keys("m m");
+    s.keys("space 2");
+    assert!(s.d.app.message_menu().is_none(), "a key it does not handle closes it");
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "nothing more sent");
+    // `space t u` (reopen a tab): its `u` is not the undo, in the menu nor in the pane.
+    s.keys("m m");
+    s.keys("space t u");
+    assert!(s.d.app.message_menu().is_none());
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "nothing undone");
+    assert_eq!(s.d.app.tab_titles(), tabs, "the sequence is dropped, not run");
+    // The next key is the pane's again.
+    s.keys("u");
+    assert_eq!(writes(&s)[1], ("eyes".to_string(), false));
+}
+
+#[test]
 fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
     let mut s = ready(true);
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();

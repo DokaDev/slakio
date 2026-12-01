@@ -2,7 +2,8 @@
 //! offers ([`super::offered`]), one per row with its key after `m`, in a small box hanging from
 //! the message's first row. It opens on the first row that sends nothing (a stray `Enter` never
 //! reacts). `j`/`k` and the arrows move, `Enter` runs the row under the cursor (so the thread's
-//! row shows no key of its own), an action's own key runs it, `Esc`, `q` and `Ctrl+C` close.
+//! row shows no key of its own), an action's own key runs it, `Esc`, `q` and `Ctrl+C` close,
+//! and any other key closes it and is dropped (with the rest of a sequence it begins).
 //! With the mouse: a release over the row pressed runs it, a press outside closes it; a row that
 //! sends something follows the chips' guards ([`crate::app::mouse::chips`]): not just after the
 //! terminal got the focus back, not the first press after a long idle. The terminal losing the
@@ -11,7 +12,7 @@
 use super::{App, MENU, MessageAction, QUICK, offered};
 use crate::action::{Action, LinksAction, PaneAction};
 use crate::app::Focus;
-use crate::keymap::{Ctx, KeyChord, parse_keys};
+use crate::keymap::{Ctx, KeyChord, Resolved, parse_keys};
 use crate::text::width;
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -61,6 +62,7 @@ impl App {
         let quick = self.quick_reactions(&ws);
         let anchor = self.message_anchor(pane, i);
         let cursor = items.iter().position(|a| !a.write).unwrap_or(0);
+        self.menu_tail = false;
         self.menu = Some(Menu { pane, ts, items, quick, cursor, pressed: None, anchor });
         true
     }
@@ -166,9 +168,24 @@ impl App {
         match bound {
             Some(Action::Links(LinksAction::Down)) => m.cursor = (m.cursor + 1).min(last),
             Some(Action::Links(LinksAction::Up)) => m.cursor = m.cursor.saturating_sub(1),
-            _ => {}
+            // Any other key closes it and is dropped, with the rest of a sequence it begins in
+            // the pane (`space 2` sends no quick reaction, `space t u` undoes nothing).
+            _ => return self.menu_tail_key(key),
         }
         self.menu = Some(m);
+    }
+
+    /// A key dropped after the menu closed: while it continues a sequence of the pane's, the
+    /// keys after it are dropped as well.
+    pub(in crate::app) fn menu_tail_key(&mut self, key: KeyChord) {
+        if !self.menu_tail {
+            self.keys.clear();
+        }
+        let ctx = self.key_context();
+        self.menu_tail = matches!(self.keymap.feed(&mut self.keys, ctx, key), Resolved::Pending);
+        if !self.menu_tail {
+            self.keys.clear();
+        }
     }
 
     /// Run row `i` of menu `m` (closed already) on its message.

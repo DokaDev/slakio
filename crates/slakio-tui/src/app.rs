@@ -171,6 +171,9 @@ pub struct App {
     file_picker: Option<files::FilePicker>,
     /// The menu of a message's actions (`m m`, a right-click), while it is open.
     menu: Option<actions::menu::Menu>,
+    /// A key the menu did not handle closed it and began a sequence: the rest of that sequence
+    /// is dropped too, never run in the pane.
+    menu_tail: bool,
     /// Where files are downloaded to, and the downloads on their way.
     pub downloads: files::Downloads,
     /// The pictures shown, asked for and held by the terminal.
@@ -237,6 +240,7 @@ impl App {
             picker: None,
             file_picker: None,
             menu: None,
+            menu_tail: false,
             downloads: files::Downloads::default(),
             images: crate::images::Images::default(),
             search: search::Search::default(),

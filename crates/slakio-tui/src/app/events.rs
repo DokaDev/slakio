@@ -88,6 +88,9 @@ impl App {
         if self.menu.is_some() {
             return self.menu_key(key, now);
         }
+        if self.menu_tail {
+            return self.menu_tail_key(key);
+        }
         if self.reactions_on_top() {
             return self.detail_key(key);
         }
