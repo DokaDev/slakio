@@ -146,3 +146,29 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_built_link_reads_back_for_a_message_a_reply_and_a_thread_root() {
+    let (root, reply) = (Ts(1_700_000_000_123_456), Ts(1_700_000_100_000_200));
+    let url = build("acme.slack.com", "C0123ABCD", root, None);
+    assert_eq!(url, "https://acme.slack.com/archives/C0123ABCD/p1700000000123456");
+    let l = parse(&url).unwrap();
+    assert_eq!((l.place, l.message, l.thread), (host("acme.slack.com"), Some(root), None));
+    let url = build("acme.slack.com", "C0123ABCD", reply, Some(root));
+    assert_eq!(
+        url,
+        "https://acme.slack.com/archives/C0123ABCD/p1700000100000200?thread_ts=1700000000.123456&cid=C0123ABCD"
+    );
+    let l = parse(&url).unwrap();
+    assert_eq!((l.conversation.as_str(), l.message, l.thread), ("C0123ABCD", Some(reply), Some(root)));
+    // A thread's own message: no thread_ts.
+    assert_eq!(
+        build("acme.slack.com", "C0123ABCD", root, Some(root)),
+        build("acme.slack.com", "C0123ABCD", root, None)
+    );
+    // A small time keeps its 16 digits.
+    assert!(
+        parse(&build("acme.slack.com", "C0123ABCD", Ts(1_000_001), None))
+            .is_some_and(|l| l.message == Some(Ts(1_000_001)))
+    );
+}
