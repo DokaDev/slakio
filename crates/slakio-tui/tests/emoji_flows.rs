@@ -84,6 +84,7 @@ fn open_with(
                 .collect(),
             edited: false,
             emoji_pictures: given.clone(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         })

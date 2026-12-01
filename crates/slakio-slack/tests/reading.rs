@@ -740,3 +740,52 @@ fn a_message_keeps_sixty_four_reactions_at_most() {
         assert_eq!(names, want, "the first sixty-four, in order");
     });
 }
+
+/// Each message's `client_msg_id` is read from a history page and a thread's replies when it is
+/// a lowercase UUID's text; one of another form, of another type or absent is none, and its
+/// message is still read. A reply sent also to the channel (`thread_broadcast`, with its `root`,
+/// `blocks` and `team`) is a message like any other, in both lists.
+#[test]
+fn client_msg_id_is_read_from_history_and_replies_and_bad_ones_are_none() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.boot().await;
+        let target = r.target("deploys");
+        let id = "0f8e2c1a-5b3d-4e6f-9a7b-1c2d3e4f5a6b";
+        let other = "6b5a4f3e-2d1c-4b7a-8f6e-5d4c3b2a1f0e";
+        let root = json!({"type": "message", "ts": "1700000800.000000", "user": "UDEMOA001", "text": "root",
+            "thread_ts": "1700000800.000000", "reply_count": 1, "latest_reply": "1700000900.000000",
+            "client_msg_id": other, "team": "TDEMO", "blocks": [{"type": "rich_text", "elements": []}]});
+        let broadcast = json!({"type": "message", "subtype": "thread_broadcast", "ts": "1700000900.000000",
+            "thread_ts": "1700000800.000000", "user": "UDEMOA001", "text": "also here", "client_msg_id": id,
+            "root": root.clone(), "blocks": [{"type": "rich_text", "elements": []}]});
+        let odd = |ts: &str, v: serde_json::Value| {
+            json!({"type": "message", "ts": ts, "user": "UDEMOA001", "text": "odd", "client_msg_id": v})
+        };
+        let messages = json!([
+            broadcast.clone(),
+            odd("1700000850.000000", json!(id.to_uppercase())),
+            odd("1700000840.000000", json!(7)),
+            odd("1700000830.000000", json!("123abc456-...")),
+            {"type": "message", "ts": "1700000820.000000", "user": "UDEMOA001", "text": "none"},
+            root.clone(),
+        ]);
+        r.fake.fail_next("conversations.history", Fault::Answer(json!({"ok": true, "messages": messages})));
+        let p = r.page(&target, Some(Ts(1_700_001_000_000_000))).await;
+        let ids: Vec<Option<&str>> = p.messages.iter().map(|m| m.client_msg_id.as_ref().map(|c| c.as_str())).collect();
+        assert_eq!(ids, [Some(other), None, None, None, None, Some(id)], "oldest first");
+        assert_eq!(p.messages[5].text.unsanitized(), "also here");
+        let thread = Target::Thread {
+            workspace: target.workspace().clone(),
+            conversation: target.conversation().clone(),
+            thread: Ts(1_700_000_800_000_000),
+        };
+        r.fake.fail_next(
+            "conversations.replies",
+            Fault::Answer(json!({"ok": true, "messages": [root, broadcast], "has_more": false})),
+        );
+        let p = r.page(&thread, None).await;
+        let ids: Vec<Option<&str>> = p.messages.iter().map(|m| m.client_msg_id.as_ref().map(|c| c.as_str())).collect();
+        assert_eq!(ids, [Some(other), Some(id)]);
+    });
+}

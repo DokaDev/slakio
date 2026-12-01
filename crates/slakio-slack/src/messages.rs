@@ -3,8 +3,8 @@
 
 use crate::wire;
 use slakio_core::model::{
-    EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, REACTIONS_MAX, Reaction, System, ThreadSummary, Ts, User,
-    UserId, WorkspaceId,
+    ClientMsgId, EMOJI_PICTURES_MAX, File, FileId, Message, Org, Presence, REACTIONS_MAX, Reaction, System,
+    ThreadSummary, Ts, User, UserId, WorkspaceId,
 };
 use slakio_core::sanitize::Remote;
 use std::collections::HashMap;
@@ -130,6 +130,7 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
         files,
         emoji_pictures,
         system,
+        client_msg_id: m.client_msg_id.as_deref().and_then(ClientMsgId::parse),
     })
 }
 

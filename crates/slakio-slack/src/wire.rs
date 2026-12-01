@@ -424,6 +424,10 @@ pub struct Message {
     pub name: Option<String>,
     #[serde(default, deserialize_with = "loose")]
     pub old_name: Option<String>,
+    /// The id the client that sent it gave it (Slack's own clients give one); any value is
+    /// read, a valid one kept ([`slakio_core::model::ClientMsgId::parse`]).
+    #[serde(default, deserialize_with = "loose")]
+    pub client_msg_id: Option<String>,
 }
 
 /// A file shared with a message: what its card shows, and where it is downloaded from.

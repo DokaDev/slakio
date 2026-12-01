@@ -224,6 +224,7 @@ fn a_live_message_does_not_move_a_view_the_wheel_moved() {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         };
@@ -270,6 +271,7 @@ fn post(s: &mut Scripted, ts: u64) {
         reactions: Vec::new(),
         edited: false,
         emoji_pictures: Vec::new(),
+        client_msg_id: None,
         system: None,
         files: Vec::new(),
     };

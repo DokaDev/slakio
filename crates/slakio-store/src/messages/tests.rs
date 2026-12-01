@@ -307,3 +307,20 @@ fn a_live_reaction_looks_only_through_its_conversation_s_places() {
         .unwrap();
     assert!(plan.iter().any(|p| p.contains("conversation>?") && p.contains("conversation<?")), "{plan:?}");
 }
+
+#[test]
+fn client_msg_id_survives_the_cache_and_old_rows_read_as_none() {
+    let world = World::new(9);
+    let mut store = writer("msg-client-id");
+    let t = target(&world, "general");
+    let mut p = page(&world, &t, None, 8);
+    p.messages[1].client_msg_id = slakio_core::model::ClientMsgId::parse("0f8e2c1a-5b3d-4e6f-9a7b-1c2d3e4f5a6b");
+    assert!(p.messages[1].client_msg_id.is_some());
+    store.put_page(&p, None, 1_000).unwrap();
+    assert_eq!(store.newest_page(&t, 8).unwrap().unwrap().messages, p.messages);
+    // A row kept before ids were (NULL), or holding one of another form: none, not damage.
+    store.conn.execute("UPDATE messages SET client_msg_id = NULL", []).unwrap();
+    assert!(store.newest_page(&t, 8).unwrap().unwrap().messages.iter().all(|m| m.client_msg_id.is_none()));
+    store.conn.execute("UPDATE messages SET client_msg_id = 'NOT-AN-ID'", []).unwrap();
+    assert!(store.newest_page(&t, 8).unwrap().unwrap().messages.iter().all(|m| m.client_msg_id.is_none()));
+}

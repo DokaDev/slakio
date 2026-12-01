@@ -334,6 +334,7 @@ fn the_picker_names_a_reply_link_apart_from_a_message_link() {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         });
@@ -393,6 +394,7 @@ fn every_link_of_a_long_message_gets_its_letters() {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         });

@@ -106,6 +106,9 @@ pub const MIGRATIONS: &[&str] = &[
     // 10: who reacted to a message (packed: one part per reaction, its people's ids joined by
     // ' '; '' when no reaction names anyone); kept before: unknown.
     "ALTER TABLE messages ADD COLUMN reaction_users TEXT NOT NULL DEFAULT '';",
+    // 11: the id the client that sent a message gave it (NULL: none, or not known); kept
+    // before: none.
+    "ALTER TABLE messages ADD COLUMN client_msg_id TEXT;",
 ];
 
 /// Where a database stands against `migrations`.

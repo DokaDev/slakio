@@ -200,7 +200,23 @@ fn a_message_kept_before_reactors_were_names_nobody() {
     )
     .unwrap();
     assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), Schema::Current);
-    assert_eq!(version(&conn).unwrap(), 10);
+    assert_eq!(version(&conn).unwrap() as usize, MIGRATIONS.len());
     let users: String = conn.query_row("SELECT reaction_users FROM messages", [], |r| r.get(0)).unwrap();
     assert_eq!(users, "");
+}
+
+#[test]
+fn a_message_kept_before_client_ids_were_has_none() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..10]).unwrap();
+    conn.execute(
+        "INSERT INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited, files)
+         VALUES ('T', 'C', 1, 'U', 'old', NULL, NULL, '', 0, '')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(migrate(&mut conn, MIGRATIONS).unwrap(), Schema::Current);
+    assert_eq!(version(&conn).unwrap(), 11);
+    let id: Option<String> = conn.query_row("SELECT client_msg_id FROM messages", [], |r| r.get(0)).unwrap();
+    assert_eq!(id, None);
 }

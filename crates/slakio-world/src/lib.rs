@@ -311,8 +311,8 @@ impl World {
         }
         let edited = r.chance(5);
         let files = files::of(self.seed, &plan.team, conversation.as_str(), &plan.name, index);
-        let mut m =
-            Message { ts, user, text, thread, reactions, edited, files, emoji_pictures: Vec::new(), system: None };
+        let (emoji_pictures, system, client_msg_id) = (Vec::new(), None, None);
+        let mut m = Message { ts, user, text, thread, reactions, edited, files, emoji_pictures, system, client_msg_id };
         own::note(plan, conversation, index, &mut m);
         Some(m)
     }
@@ -415,6 +415,7 @@ impl World {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         })

@@ -353,6 +353,13 @@ impl Model {
         self.snapshot.conversations.iter().find(|c| &c.workspace == workspace && &c.id == conversation)
     }
 
+    /// Whether the user may write in `target` as far as slakio knows before Slack answers: its
+    /// conversation is in the user's own list (the channels they are in, unarchived, and their
+    /// DMs). One opened from search or a link and not listed is likely one they are not in.
+    pub fn can_post(&self, target: &Target) -> bool {
+        self.target(target).is_some()
+    }
+
     /// A message by someone else came live into conversation `id` of `ws`: one more unread (and
     /// one more mention when it mentions the user, or every message of a DM does), posted at
     /// `at` (its newest message now), and a closed DM is open again. Muting
