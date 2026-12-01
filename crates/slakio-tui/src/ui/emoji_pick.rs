@@ -29,8 +29,10 @@ use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::sanitize::Remote;
 
-pub(super) fn draw(f: &mut Frame, app: &App) {
+pub(super) fn draw(f: &mut Frame, app: &App, now: std::time::Instant) {
     let Some(v) = app.emoji_pick_view() else { return };
+    // A click just after the list moved only highlights.
+    app.emoji_pick_drawn(&v, now);
     let t = &app.theme;
     let highlighted = v.highlighted().and_then(|i| v.built.items.get(i));
     let keys = if highlighted.is_some_and(|i| i.mine) { Label::EmojiPickKeysRemove } else { Label::EmojiPickKeys };

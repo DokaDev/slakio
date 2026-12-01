@@ -114,7 +114,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             Layer::EmojiPick if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);
                 statusline::badge(f, app, status);
-                emoji_pick::draw(f, app);
+                emoji_pick::draw(f, app, now);
             }
             Layer::Search if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);

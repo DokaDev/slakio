@@ -299,6 +299,7 @@ fn a_click_on_a_cell_picks_it() {
     let heading = screen.lines().position(|l| l.contains("On this message")).expect("the heading") as u16;
     let y = heading + 1;
     let x = (0..buf.area.width).find(|&x| buf[(x, y)].symbol() == TADA).expect("the cell");
+    settled(&mut s);
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
     assert!(sent(&s).is_empty(), "a press sends nothing");
     s.d.mouse(MouseEventKind::Up(MouseButton::Left), x + 9, y);
@@ -362,6 +363,7 @@ fn a_click_sends_the_emoji_pressed_though_the_highlight_moved() {
     let (mut s, _) = opened(&[("tada", false), ("+1", false)]);
     s.keys("e");
     let (x, y) = cell_of(&s, "On this message", TADA);
+    settled(&mut s);
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
     s.keys("right");
     s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
@@ -374,6 +376,7 @@ fn a_click_sends_nothing_when_another_emoji_took_the_place_pressed() {
     let (mut s, target) = opened_at(&[("tada", false), ("+1", false)]);
     s.keys("e");
     let (x, y) = cell_of(&s, "On this message", TADA);
+    settled(&mut s);
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
     // Both who reacted with it take it back: it goes, and the next one takes its place.
     unreacted(&mut s, &target, "tada", "U0OTHER1");
@@ -562,4 +565,73 @@ fn emoji_with_a_variation_selector_keep_their_rows_in_place() {
     assert!(s.d.screen().contains(":hash:"), "{}", s.d.screen());
     let differs = terminal_differs(&frames);
     assert!(differs.is_empty(), "{differs:?}\n{}", s.d.screen());
+}
+
+/// Where `text` starts on the screen (its first row with it).
+fn text_at(s: &Scripted, text: &str) -> (u16, u16) {
+    let screen = s.d.screen();
+    let y = screen.lines().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text}:\n{screen}"));
+    let line = screen.lines().nth(y).unwrap();
+    (slakio_tui::text::width(&line[..line.find(text).unwrap()]) as u16, y as u16)
+}
+
+/// The screen drawn, then the time a list that moved takes to settle passed.
+fn settled(s: &mut Scripted) {
+    s.d.screen();
+    s.d.now += std::time::Duration::from_millis(500);
+}
+
+#[test]
+fn a_click_right_after_the_list_scrolled_only_highlights() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    let names: Vec<String> = (0..180).map(|i| format!("sand-{i:03}")).collect();
+    give_list(&mut s, &lists[0], &names.iter().map(String::as_str).collect::<Vec<_>>(), false);
+    s.d.type_text("sand-1");
+    settled(&mut s);
+    let (x, y) = text_at(&s, ":sand-104:");
+    // The wheel turns, and the click comes with it, before the list is drawn again.
+    for _ in 0..20 {
+        s.d.mouse(MouseEventKind::ScrollDown, x, y);
+    }
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert!(sent(&s).is_empty(), "sent what was never seen there: {:?}", sent(&s));
+    assert!(picker_open(&s));
+    // Drawn, but just now: still only a highlight.
+    s.d.screen();
+    s.d.now += std::time::Duration::from_millis(100);
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert!(sent(&s).is_empty(), "{:?}", sent(&s));
+    // Once it has stayed put, a click picks what is shown there.
+    settled(&mut s);
+    let shown = s.d.screen().lines().nth(usize::from(y)).unwrap().to_string();
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    let got = sent(&s);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(shown.contains(&format!(":{}:", got[0].0)), "{got:?} not in {shown}");
+}
+
+#[test]
+fn a_scroll_between_press_and_release_sends_nothing() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    let names: Vec<String> = (0..180).map(|i| format!("sand-{i:03}")).collect();
+    give_list(&mut s, &lists[0], &names.iter().map(String::as_str).collect::<Vec<_>>(), false);
+    s.d.type_text("sand-1");
+    settled(&mut s);
+    let (x, y) = text_at(&s, ":sand-104:");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.d.mouse(MouseEventKind::ScrollDown, x, y);
+    s.d.mouse(MouseEventKind::ScrollUp, x, y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y);
+    s.pump();
+    assert!(sent(&s).is_empty(), "{:?}", sent(&s));
 }

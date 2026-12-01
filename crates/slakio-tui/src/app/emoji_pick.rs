@@ -9,9 +9,10 @@
 //! `Ctrl+N` move the highlight, which stays on its emoji when the list moves under it (someone
 //! reacts meanwhile); `Enter` picks it and closes the picker (a held `Enter` sends once, and goes no further: [`HELD_ENTER`]), and
 //! picks nothing once that emoji is no longer listed, until the highlight moves; `Esc` or `Ctrl+C` closes it. A click picks the emoji it is pressed and let go on (the
-//! same one still under the pointer); the wheel moves the highlight a row; a press outside closes it. It goes by itself once its
+//! same one still under the pointer), only once the list has stayed put a moment ([`click`]); the wheel moves the highlight a row; a press outside closes it. It goes by itself once its
 //! message or pane is gone. While no reaction may be sent it does not open (it says why).
 
+mod click;
 mod items;
 mod view;
 
@@ -21,8 +22,7 @@ pub use view::{Built, Cell, Face, LIST_MAX, Line, PickView};
 use super::App;
 use crate::action::EmojiPickAction;
 use crate::keymap::KeyChord;
-use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::Position;
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::images::emoji::format as emoji_format;
@@ -58,8 +58,12 @@ pub(crate) struct EmojiPick {
     chosen: Option<(Section, String)>,
     /// The first line of the list shown.
     top: usize,
-    /// The emoji a left press went down on (its index and name): let go on it, it is picked.
-    pressed: Option<(usize, String)>,
+    /// The left press on an emoji that a release on it picks ([`click`]).
+    pressed: Option<click::Press>,
+    /// The list as last drawn, and when it last showed other emoji or the same ones elsewhere
+    /// ([`click`]).
+    drawn: RefCell<Option<click::Shown>>,
+    moved: std::cell::Cell<Option<Instant>>,
     /// The list as last built ([`view::Built`]).
     built: RefCell<Option<Rc<view::Built>>>,
     /// How many times the list was built.
@@ -107,6 +111,8 @@ impl App {
             top: 0,
             chosen: None,
             pressed: None,
+            drawn: RefCell::default(),
+            moved: std::cell::Cell::default(),
             built: RefCell::default(),
             builds: std::cell::Cell::default(),
         });
@@ -227,50 +233,6 @@ impl App {
                 self.warn(Msg::ReactUnsendable { emoji }, now);
             }
         }
-    }
-
-    /// The mouse over the picker. `true` when the screen changed.
-    pub(in crate::app) fn emoji_pick_mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
-        // The pointer moving (and any other button) does nothing here: nothing to look up.
-        let wanted = matches!(
-            m.kind,
-            MouseEventKind::ScrollDown
-                | MouseEventKind::ScrollUp
-                | MouseEventKind::Down(MouseButton::Left)
-                | MouseEventKind::Drag(MouseButton::Left)
-                | MouseEventKind::Up(MouseButton::Left)
-        );
-        if !wanted {
-            return false;
-        }
-        let Some(v) = self.emoji_pick_view() else { return false };
-        let at = Position { x: m.column, y: m.row };
-        let hit = v.item_at(at);
-        let Some(p) = self.reacting.pick.as_mut() else { return false };
-        match m.kind {
-            MouseEventKind::ScrollDown => self.emoji_pick_action(EmojiPickAction::Down, now),
-            MouseEventKind::ScrollUp => self.emoji_pick_action(EmojiPickAction::Up, now),
-            MouseEventKind::Down(MouseButton::Left) if !v.rect.contains(at) => self.reacting.pick = None,
-            MouseEventKind::Down(MouseButton::Left) => {
-                p.pressed = hit.and_then(|i| Some((i, v.built.items.get(i)?.name.clone())));
-                let Some(i) = hit else { return false };
-                (p.at, p.chosen) = (i, v.id(i));
-            }
-            // Dragged off the emoji pressed: letting go picks nothing.
-            MouseEventKind::Drag(MouseButton::Left) if p.pressed.as_ref().is_some_and(|(i, _)| hit != Some(*i)) => {
-                p.pressed = None;
-            }
-            // Let go on the emoji pressed, the same one still there (the list or the highlight may
-            // have moved meanwhile): that one is sent.
-            MouseEventKind::Up(MouseButton::Left) => {
-                let Some((_, name)) = p.pressed.take() else { return false };
-                if let Some(item) = hit.and_then(|i| v.built.items.get(i)).filter(|item| item.name == name) {
-                    self.pick_item(item.clone(), now);
-                }
-            }
-            _ => return false,
-        }
-        true
     }
 
     /// The picker goes once its message is gone (its pane closed, or showing another
