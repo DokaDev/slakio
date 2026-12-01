@@ -301,8 +301,12 @@ fn generated_code_types_the_arguments() {
 
 #[test]
 fn shipped_catalogs_pass() {
-    let en = locale("en", Policy::Source, include_str!("../../../locales/en.toml"));
-    let ko = locale("ko", Policy::Required, include_str!("../../../locales/ko.toml"));
+    let mut en = locale("en", Policy::Source, include_str!("../../../locales/en.toml"));
+    let mut ko = locale("ko", Policy::Required, include_str!("../../../locales/ko.toml"));
+    // As build.rs does: the emoji search names are taken out first.
+    assert!(emoji_names::take(&mut en).0.is_empty());
+    let (names, problems) = emoji_names::take(&mut ko);
+    assert!(problems.is_empty() && names.len() > 1000, "{problems:?}");
     assert_eq!(catalog::check(&[en, ko]), (vec![], vec![]));
 }
 

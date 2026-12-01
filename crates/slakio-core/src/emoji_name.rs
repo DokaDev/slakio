@@ -14,11 +14,14 @@
 //!   is kept as it is.
 //! * A name a write may carry is checked once more ([`sendable`]): allowed letters only, and a
 //!   standard name or one of the workspace's own.
+//! * Standard emoji have Korean search names ([`ko_names`], [`ko_named`]), never sent.
 
+mod korean;
 mod nfc;
 mod safe;
 mod standard;
 
+pub use korean::{ko_named, ko_names, name_key};
 pub use nfc::nfc;
 pub use safe::{WRITABLE, sendable};
 pub use standard::{ALIASES, SPELLED, standard};
