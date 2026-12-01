@@ -40,11 +40,12 @@ pub struct Menu {
 
 impl App {
     /// Open the menu for the message at `ts` of pane `pane` (the strip's `⋯`, a right-click,
-    /// `m m`): the message is selected and its pane gets the keyboard; nothing is sent. `false`
-    /// when the message is not there.
+    /// `m m`): the message is selected and its pane gets the keyboard, out of its composer (as a
+    /// click on a message leaves it); nothing is sent. `false` when the message is not there.
     pub(crate) fn open_message_menu(&mut self, pane: PaneId, ts: Ts) -> bool {
         let Some(i) = self.work.pane(pane).and_then(|p| self.work.timeline(p).position(ts)) else { return false };
         self.set_focus(Focus::on(pane));
+        self.work.set_insert(false);
         self.work.with_pane(|p, tl| {
             p.select_index(i, tl);
             p.visual = None;

@@ -329,6 +329,27 @@ fn without_focus_events_the_first_click_on_a_quick_reaction_row_after_2s_idle_se
 }
 
 #[test]
+fn a_right_click_while_writing_leaves_the_composer_and_jamo_run_in_the_menu() {
+    let mut s = ready(true);
+    // A click in the composer: Insert mode.
+    let screen = s.d.screen();
+    let input = screen.lines().position(|l| l.contains("\u{203A} Read only")).expect("the composer") as u16;
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (60, input));
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), (60, input));
+    assert!(s.d.app.typing_text(), "in the composer");
+    let (_, y) = s.d.pane(PaneKind::Conversation).unwrap().drawn_rows().into_iter().find(|r| r.0 == 0).unwrap();
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Right), (60, y));
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Right), (60, y));
+    assert!(s.d.app.message_menu().is_some());
+    assert!(!s.d.app.typing_text(), "the menu takes the keys, not the composer");
+    copied(&mut s);
+    // The jamo of c: copy link.
+    jamo(&mut s, "\u{314A}");
+    assert_eq!(copied(&mut s).len(), 1, "a link copied");
+    assert!(s.d.app.message_menu().is_none());
+}
+
+#[test]
 fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
     let mut s = ready(true);
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();
