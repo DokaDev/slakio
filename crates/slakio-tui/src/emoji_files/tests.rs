@@ -1,0 +1,123 @@
+use super::*;
+use slakio_core::emoji_name::EmojiName;
+use slakio_core::model::WorkspaceId;
+
+const NOW: u64 = 1_800_000_000;
+
+/// A scratch state directory of its own, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("slakio-emoji-use-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn sent(uses: &mut EmojiUse, team: &str, name: &str) {
+    uses.sent(&WorkspaceId::new(team), &EmojiName::parse(name).unwrap(), NOW);
+}
+
+#[test]
+fn the_file_name_passes_valid_team_and_is_created_0600_exclusive_no_follow_then_renamed() {
+    let s = Scratch::new("file");
+    let files = Files::new(Some(&s.0), false);
+    let dir = s.0.join(DIR);
+    // A team id that may not name a file: kept in memory, nothing on disk.
+    for bad in ["../T1", "T1/x", "", "T 1", ".T1"] {
+        assert_eq!(files.path(bad), None, "{bad:?}");
+    }
+    let mut uses = EmojiUse::default();
+    sent(&mut uses, "../T1", "eyes");
+    files.keep(&mut uses).unwrap();
+    assert!(!dir.exists(), "nothing written for a bad team id");
+    assert!(uses.list(&WorkspaceId::new("../T1")).is_some());
+
+    sent(&mut uses, "T1", "eyes");
+    files.keep(&mut uses).unwrap();
+    let path = dir.join("T1.tsv");
+    assert_eq!(files.path("T1"), Some(path.clone()));
+    assert_eq!(load(&path), *uses.list(&WorkspaceId::new("T1")).unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        // A link planted at the file's name is replaced by the file, never written through.
+        let victim = s.0.join("victim");
+        std::fs::write(&victim, "keep me").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&victim, &path).unwrap();
+        assert_eq!(load(&path), Frecency::default(), "a link is not read");
+        sent(&mut uses, "T1", "tada");
+        files.keep(&mut uses).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        let meta = std::fs::symlink_metadata(&path).unwrap();
+        assert!(meta.file_type().is_file(), "the link was replaced");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
+    // Only the file is left: no temporary one.
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(names, ["T1.tsv"]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_an_empty_list_written_again_at_the_next_change() {
+    let s = Scratch::new("garbage");
+    let files = Files::new(Some(&s.0), false);
+    std::fs::create_dir_all(s.0.join(DIR)).unwrap();
+    let path = s.0.join(DIR).join("T1.tsv");
+    std::fs::write(&path, vec![0xff; 64]).unwrap();
+    let mut uses = EmojiUse::default();
+    uses.want(&WorkspaceId::new("T1"));
+    files.keep(&mut uses).unwrap();
+    assert!(uses.list(&WorkspaceId::new("T1")).unwrap().is_empty());
+    sent(&mut uses, "T1", "eyes");
+    files.keep(&mut uses).unwrap();
+    assert_eq!(load(&path).ranked(NOW), ["eyes"]);
+    // Too big: not read.
+    std::fs::write(&path, "eyes\t1\t5\n".repeat(4000)).unwrap();
+    assert!(load(&path).is_empty());
+}
+
+#[test]
+fn the_demo_writes_nothing() {
+    let s = Scratch::new("demo");
+    let files = Files::new(Some(&s.0), true);
+    assert_eq!(files.path("T1"), None);
+    let mut uses = EmojiUse::default();
+    sent(&mut uses, "T1", "eyes");
+    files.keep(&mut uses).unwrap();
+    assert!(!s.0.join(DIR).exists());
+    // Kept in memory all the same.
+    assert_eq!(uses.top(&WorkspaceId::new("T1"), 1, NOW, |_| true), ["eyes"]);
+}
+
+#[test]
+fn logout_removes_the_workspaces_file_or_every_one() {
+    let s = Scratch::new("logout");
+    let files = Files::new(Some(&s.0), false);
+    let mut uses = EmojiUse::default();
+    sent(&mut uses, "T1", "eyes");
+    sent(&mut uses, "T2", "tada");
+    files.keep(&mut uses).unwrap();
+    let dir = s.0.join(DIR);
+    forget_team(&s.0, "T1").unwrap();
+    assert!(!dir.join("T1.tsv").exists() && dir.join("T2.tsv").exists());
+    // None there, or a team id that names no file: nothing to do.
+    forget_team(&s.0, "T1").unwrap();
+    forget_team(&s.0, "../T2").unwrap();
+    assert!(dir.join("T2.tsv").exists());
+    forget_all(&s.0).unwrap();
+    assert!(!dir.exists());
+    forget_all(&s.0).unwrap();
+}

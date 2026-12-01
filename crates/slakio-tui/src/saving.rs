@@ -1,5 +1,5 @@
 //! Where the binary's loop saves what the app asks it to: the config file, the tabs and panes
-//! for the next run, and the error log for a save that fails.
+//! for the next run, the emoji used most, and the error log for a save that fails.
 
 use slakio_core::config;
 use slakio_core::fault::ErrorLog;
@@ -13,6 +13,8 @@ pub(crate) struct Saved {
     pub errors: Option<std::path::PathBuf>,
     /// The tabs and panes, kept for the next run.
     pub layout: LayoutFile,
+    /// The "Frequently used" emoji of each workspace.
+    pub emoji: crate::emoji_files::Files,
 }
 
 impl Saved {
@@ -27,6 +29,13 @@ impl Saved {
 }
 
 impl Saved {
+    /// Read the emoji-use files the app now needs and write the lists that changed.
+    pub fn keep_emoji_use(&mut self, app: &mut App) {
+        if let Err(e) = self.emoji.keep(&mut app.emoji_use) {
+            ErrorLog::new(self.errors.clone()).record("emoji-use", &slakio_core::fault::Fault::io(&e));
+        }
+    }
+
     /// Open `url` in the browser; a failure is said and goes to the error log.
     pub fn open(&self, url: &str, app: &mut App) {
         if let Err(e) = slakio_tui::opener::open(url) {
