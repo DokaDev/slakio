@@ -354,8 +354,9 @@ impl Model {
     }
 
     /// Whether the user may write in `target` as far as slakio knows before Slack answers: its
-    /// conversation is in the user's own list (the channels they are in, unarchived, and their
-    /// DMs). One opened from search or a link and not listed is likely one they are not in.
+    /// conversation is in the user's own list (the channels they were in and not archived at the
+    /// start, and their DMs). One opened from search or a link and not listed is likely one they
+    /// are not in; one left, archived or closed to posting since is learnt from Slack's refusal.
     pub fn can_post(&self, target: &Target) -> bool {
         self.target(target).is_some()
     }
