@@ -20,7 +20,9 @@ use crate::snapshot::{put_user, user};
 use rusqlite::{Row, params};
 use slakio_core::backend::Page;
 use slakio_core::emoji_name::EmojiName;
-use slakio_core::model::{File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId, react};
+use slakio_core::model::{
+    ClientMsgId, File, FileId, Message, Reaction, System, Target, ThreadSummary, Ts, UserId, react,
+};
 use slakio_core::sanitize::Remote;
 
 fn reactions(rs: &[Reaction]) -> String {
@@ -183,6 +185,8 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         edited: r.get("edited")?,
         emoji_pictures: Vec::new(),
         system: unsystem(&r.get::<_, String>("system")?).map(Box::new),
+        // Kept before ids were (NULL), or not one: none.
+        client_msg_id: r.get::<_, Option<String>>("client_msg_id")?.as_deref().and_then(ClientMsgId::parse),
         files: unfiles(&r.get::<_, String>("files")?, &r.get::<_, String>("thumbs")?)?,
     })
 }
@@ -223,8 +227,8 @@ impl Store {
         for m in &page.messages {
             tx.execute(
                 "INSERT OR REPLACE INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited,
-                     files, thumbs, system, reaction_users)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                     files, thumbs, system, reaction_users, client_msg_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     ws,
                     conv,
@@ -238,7 +242,8 @@ impl Store {
                     files(&m.files),
                     thumbs(&m.files),
                     system(m.system.as_deref()),
-                    reaction_users(&m.reactions)
+                    reaction_users(&m.reactions),
+                    m.client_msg_id.as_ref().map(ClientMsgId::as_str)
                 ],
             )?;
         }

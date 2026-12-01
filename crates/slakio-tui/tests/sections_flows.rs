@@ -176,6 +176,7 @@ fn booted_reordered() -> (Scripted, usize) {
         reactions: Vec::new(),
         edited: false,
         emoji_pictures: Vec::new(),
+        client_msg_id: None,
         system: None,
         files: Vec::new(),
     };
@@ -366,6 +367,7 @@ fn a_message_in_a_closed_dm_opens_it_again() {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         };

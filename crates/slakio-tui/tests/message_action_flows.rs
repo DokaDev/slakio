@@ -85,6 +85,7 @@ fn open_notice(s: &mut Scripted) {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system,
             files: Vec::new(),
         })
@@ -547,6 +548,7 @@ fn copy_link_builds_a_link_permalink_parses_back_for_a_message_and_a_reply() {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: Vec::new(),
         })

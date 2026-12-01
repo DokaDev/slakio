@@ -42,6 +42,7 @@ pub(crate) fn message(plan: &Plan, index: usize, ts: Ts) -> Option<Message> {
         edited: false,
         files: Vec::new(),
         emoji_pictures: Vec::new(),
+        client_msg_id: None,
         system: Some(Box::new(system)),
     })
 }

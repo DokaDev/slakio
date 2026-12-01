@@ -51,6 +51,7 @@ fn shown(w: u16, h: u16, on: bool) -> (Scripted, UserId) {
         reactions: Vec::new(),
         edited: false,
         emoji_pictures: Vec::new(),
+        client_msg_id: None,
         system: None,
         files: vec![picture_file()],
     }];
@@ -412,6 +413,7 @@ fn tall_shown(n: usize, lines: usize) -> Scripted {
             reactions: Vec::new(),
             edited: false,
             emoji_pictures: Vec::new(),
+            client_msg_id: None,
             system: None,
             files: vec![File {
                 id: FileId::new(format!("F{k}")),

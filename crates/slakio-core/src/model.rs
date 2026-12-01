@@ -354,6 +354,9 @@ pub const REACTIONS_MAX: usize = 64;
 mod reacted;
 pub use reacted::{Tally, react};
 
+mod client_msg_id;
+pub use client_msg_id::ClientMsgId;
+
 /// The replies of a thread, as its parent message shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreadSummary {
@@ -381,6 +384,8 @@ pub struct Message {
     /// (someone joined, the topic was set) rather than something someone wrote. Boxed: most
     /// messages are not one, and a message travels inside the backend's events.
     pub system: Option<Box<System>>,
+    /// The id the client that sent it gave it, when Slack kept a valid one.
+    pub client_msg_id: Option<ClientMsgId>,
 }
 
 /// A notice of Slack's about the conversation, by the message's author; the texts it carries

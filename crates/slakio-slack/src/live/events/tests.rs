@@ -360,3 +360,36 @@ fn an_alias_in_a_frame_is_matched_by_its_canonical_name() {
         ("C0000000001", Ts(1_700_000_000_000_100), "U0000000003", false)
     );
 }
+
+/// A live message carries its `client_msg_id` (a new one, a broadcast reply with its `root`, and
+/// the inner message of an edit or a reply count); outer ids are not the message's, and a bad
+/// one is none.
+#[test]
+fn an_edited_or_replied_frame_keeps_the_inner_client_msg_id() {
+    let id = "0f8e2c1a-5b3d-4e6f-9a7b-1c2d3e4f5a6b";
+    let other = "6b5a4f3e-2d1c-4b7a-8f6e-5d4c3b2a1f0e";
+    let of_id = |v: serde_json::Value| match of(&v) {
+        Frame::Message { message, broadcast, .. } => (message.client_msg_id.map(|c| c.as_str().to_string()), broadcast),
+        other => panic!("{other:?}"),
+    };
+    let new = json!({"type": "message", "channel": "C1", "user": "U2", "text": "hi", "ts": "1.000001",
+        "client_msg_id": id, "team": "T1"});
+    assert_eq!(of_id(new), (Some(id.to_string()), false));
+    let broadcast = json!({"type": "message", "subtype": "thread_broadcast", "channel": "C1", "user": "U2",
+        "text": "also", "ts": "2.000000", "thread_ts": "1.000001", "client_msg_id": id,
+        "root": {"type": "message", "ts": "1.000001", "client_msg_id": other, "user": "U2", "text": "root"},
+        "blocks": [{"type": "rich_text", "elements": []}]});
+    assert_eq!(of_id(broadcast), (Some(id.to_string()), true));
+    let edit = json!({"type": "message", "subtype": "message_changed", "channel": "C1", "hidden": true,
+        "ts": "9.000000", "client_msg_id": other,
+        "message": {"user": "U2", "text": "fixed", "ts": "1.000001", "client_msg_id": id,
+            "edited": {"user": "U2", "ts": "9.000000"}}});
+    assert_eq!(of_id(edit).0.as_deref(), Some(id));
+    let replied = json!({"type": "message", "subtype": "message_replied", "channel": "C1", "hidden": true,
+        "client_msg_id": other,
+        "message": {"user": "U2", "text": "parent", "ts": "1.000001", "reply_count": 1, "latest_reply": "2.000000"}});
+    assert_eq!(of_id(replied).0, None, "the outer id is not the message's");
+    let bad = json!({"type": "message", "channel": "C1", "user": "U2", "text": "hi", "ts": "3.000000",
+        "client_msg_id": {"x": 1}});
+    assert_eq!(of_id(bad).0, None, "read, with no id");
+}

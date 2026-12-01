@@ -52,6 +52,7 @@ fn message(secs: u64, user: &UserId, text: &str, system: Option<System>) -> Mess
         edited: false,
         files: Vec::new(),
         emoji_pictures: Vec::new(),
+        client_msg_id: None,
         system: system.map(Box::new),
     }
 }
