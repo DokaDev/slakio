@@ -8,7 +8,7 @@
 //! terminal got the focus back, not the first press after a long idle. The terminal losing the
 //! focus closes it. It takes the keys before any context, as the list of files does
 //! ([`crate::app::files`]), so a Korean input source's jamo work too.
-use super::{App, MENU, MessageAction, QUICK, drawn_emoji, offered};
+use super::{App, MENU, MessageAction, QUICK, offered};
 use crate::action::{Action, LinksAction, PaneAction};
 use crate::app::Focus;
 use crate::keymap::{Ctx, KeyChord, parse_keys};
@@ -114,7 +114,11 @@ impl App {
                 };
                 let label = match a.action {
                     Action::Pane(PaneAction::QuickReact(n)) => (m.quick.get(usize::from(n).wrapping_sub(1)))
-                        .map_or_else(String::new, |name| format!("{}  :{name}:", drawn_emoji(name))),
+                        .map_or_else(String::new, |name| match crate::emoji::get(name) {
+                            Some(glyph) => format!("{glyph}  :{name}:"),
+                            // A workspace's own: its name once.
+                            None => format!(":{name}:"),
+                        }),
                     a => self.i18n.label(crate::action::spec(a).label).to_string(),
                 };
                 (key, label)

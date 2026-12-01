@@ -340,6 +340,20 @@ fn custom_quick_reaction_is_a_cached_picture_or_clipped_text_and_never_fetches()
 }
 
 #[test]
+fn the_menu_names_a_custom_quick_reaction_once() {
+    let mut s = booted(120, 40, false);
+    s.b.caps.reactions = true;
+    s.d.app.backend = Some(s.b.caps);
+    let ws = open(&mut s, vec![("first", Vec::new()), ("ship it", Vec::new())], 3600);
+    party_first(&mut s, &ws);
+    s.d.app.select_message(1);
+    s.keys("m m");
+    let rows = s.d.app.menu_rows();
+    assert_eq!(rows[0].1, ":party-blob:", "{rows:?}");
+    assert_eq!(rows[1].1, "\u{1F440}  :eyes:", "an emoji with a glyph keeps its name after it: {rows:?}");
+}
+
+#[test]
 fn a_wide_glyph_that_does_not_fit_is_dropped_not_cut() {
     let mut s = ready();
     let mut partial = false;
