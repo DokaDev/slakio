@@ -5,9 +5,10 @@
 //! no link (`O_EXCL`), then renamed over it, so a link planted at its name is replaced, never
 //! followed. It is read as a plain file of at most [`MAX_BYTES`]; one that cannot be read is an
 //! empty list. The demo has none. `slakio logout` removes them ([`forget_team`],
-//! [`forget_all`]).
+//! [`forget_all`]); a list is written only while the workspaces file still names its workspace,
+//! so a slakio still running after a logout never writes the removed list again.
 
-use slakio_auth::account::valid_team;
+use slakio_auth::account::{self, valid_team};
 use slakio_core::fsutil::{atomic_replace_private_nofollow, own_private_dir, read_plain};
 use slakio_tui::emoji_use::{EmojiUse, Frecency};
 use std::io;
@@ -23,12 +24,15 @@ pub const MAX_BYTES: u64 = 16 * 1024;
 #[derive(Debug, Default)]
 pub struct Files {
     dir: Option<PathBuf>,
+    /// The workspaces file: a list is written only while it names the list's workspace.
+    accounts: Option<PathBuf>,
 }
 
 impl Files {
-    /// The lists in `<state>/emoji-use`; `demo`: none (kept in memory only).
-    pub fn new(state: Option<&Path>, demo: bool) -> Self {
-        Self { dir: state.filter(|_| !demo).map(|s| s.join(DIR)) }
+    /// The lists in `<state>/emoji-use` of the workspaces the file at `accounts` names; `demo`:
+    /// none (kept in memory only).
+    pub fn new(state: Option<&Path>, demo: bool, accounts: Option<&Path>) -> Self {
+        Self { dir: state.filter(|_| !demo).map(|s| s.join(DIR)), accounts: accounts.map(Path::to_path_buf) }
     }
 
     /// The file of team `team`, when its id may name one.
@@ -44,9 +48,16 @@ impl Files {
             let file = self.path(ws.as_str()).map_or_else(Frecency::default, |p| load(&p));
             uses.read(&ws, &file, now);
         }
+        let changed = uses.take_changed();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        // Read at each write: `slakio logout` (of one workspace or all, while this one runs)
+        // takes the workspace off the file and removes its list, which is then never written again.
+        let signed_in = self.accounts.as_deref().and_then(|p| account::load(p).ok()).unwrap_or_default();
         let mut result = Ok(());
-        for (ws, text) in uses.take_changed() {
-            if let Some(path) = self.path(ws.as_str()) {
+        for (ws, text) in changed {
+            if let Some(path) = self.path(ws.as_str()).filter(|_| signed_in.iter().any(|a| a.team == ws.as_str())) {
                 let wrote = self.dir_ready().and_then(|()| atomic_replace_private_nofollow(&path, text.as_bytes()));
                 result = result.and(wrote);
             }
@@ -72,7 +83,7 @@ pub fn load(path: &Path) -> Frecency {
 /// Remove team `team`'s file from state directory `state` (`slakio logout <workspace>`). None
 /// there is no failure.
 pub fn forget_team(state: &Path, team: &str) -> io::Result<()> {
-    match Files::new(Some(state), false).path(team).map(std::fs::remove_file) {
+    match Files::new(Some(state), false, None).path(team).map(std::fs::remove_file) {
         Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }

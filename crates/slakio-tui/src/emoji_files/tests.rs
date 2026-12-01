@@ -22,6 +22,21 @@ impl Drop for Scratch {
     }
 }
 
+/// A workspaces file in `s` naming `teams`; its path.
+fn signed_in(s: &Scratch, teams: &[&str]) -> PathBuf {
+    let path = s.0.join("workspaces.toml");
+    let accounts: Vec<slakio_auth::account::Account> = (teams.iter())
+        .map(|t| slakio_auth::account::Account {
+            team: (*t).to_string(),
+            name: (*t).to_string(),
+            host: format!("{t}.slack.com"),
+            user: "U1".to_string(),
+        })
+        .collect();
+    slakio_auth::account::save(&path, &accounts).unwrap();
+    path
+}
+
 fn sent(uses: &mut EmojiUse, team: &str, name: &str) {
     uses.sent(&WorkspaceId::new(team), &EmojiName::parse(name).unwrap(), NOW);
 }
@@ -29,7 +44,7 @@ fn sent(uses: &mut EmojiUse, team: &str, name: &str) {
 #[test]
 fn the_file_name_passes_valid_team_and_is_created_0600_exclusive_no_follow_then_renamed() {
     let s = Scratch::new("file");
-    let files = Files::new(Some(&s.0), false);
+    let files = Files::new(Some(&s.0), false, Some(&signed_in(&s, &["T1"])));
     let dir = s.0.join(DIR);
     // A team id that may not name a file: kept in memory, nothing on disk.
     for bad in ["../T1", "T1/x", "", "T 1", ".T1"] {
@@ -73,7 +88,7 @@ fn the_file_name_passes_valid_team_and_is_created_0600_exclusive_no_follow_then_
 #[test]
 fn a_file_that_cannot_be_read_is_an_empty_list_written_again_at_the_next_change() {
     let s = Scratch::new("garbage");
-    let files = Files::new(Some(&s.0), false);
+    let files = Files::new(Some(&s.0), false, Some(&signed_in(&s, &["T1"])));
     std::fs::create_dir_all(s.0.join(DIR)).unwrap();
     let path = s.0.join(DIR).join("T1.tsv");
     std::fs::write(&path, vec![0xff; 64]).unwrap();
@@ -92,7 +107,7 @@ fn a_file_that_cannot_be_read_is_an_empty_list_written_again_at_the_next_change(
 #[test]
 fn the_demo_writes_nothing() {
     let s = Scratch::new("demo");
-    let files = Files::new(Some(&s.0), true);
+    let files = Files::new(Some(&s.0), true, Some(&signed_in(&s, &["T1"])));
     assert_eq!(files.path("T1"), None);
     let mut uses = EmojiUse::default();
     sent(&mut uses, "T1", "eyes");
@@ -105,7 +120,7 @@ fn the_demo_writes_nothing() {
 #[test]
 fn logout_removes_the_workspaces_file_or_every_one() {
     let s = Scratch::new("logout");
-    let files = Files::new(Some(&s.0), false);
+    let files = Files::new(Some(&s.0), false, Some(&signed_in(&s, &["T1", "T2"])));
     let mut uses = EmojiUse::default();
     sent(&mut uses, "T1", "eyes");
     sent(&mut uses, "T2", "tada");
@@ -120,4 +135,36 @@ fn logout_removes_the_workspaces_file_or_every_one() {
     forget_all(&s.0).unwrap();
     assert!(!dir.exists());
     forget_all(&s.0).unwrap();
+}
+
+#[test]
+fn a_running_slakio_writes_no_list_once_signed_out() {
+    let s = Scratch::new("signed-out");
+    let accounts = signed_in(&s, &["T1", "T2"]);
+    let files = Files::new(Some(&s.0), false, Some(&accounts));
+    let dir = s.0.join(DIR);
+    let mut uses = EmojiUse::default();
+    sent(&mut uses, "T1", "eyes");
+    sent(&mut uses, "T2", "eyes");
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(dir.join("T1.tsv").exists() && dir.join("T2.tsv").exists());
+    // `slakio logout <T1>` while this one ran (as a later run's would): T1 is no longer named.
+    signed_in(&s, &["T2"]);
+    forget_team(&s.0, "T1").unwrap();
+    sent(&mut uses, "T1", "tada");
+    sent(&mut uses, "T2", "tada");
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(!dir.join("T1.tsv").exists(), "T1's list written again after its logout");
+    assert_eq!(load(&dir.join("T2.tsv")).len(), 2, "T2's still is");
+    // `slakio logout --all`: the workspaces file and every list gone; nothing comes back.
+    std::fs::remove_file(&accounts).unwrap();
+    forget_all(&s.0).unwrap();
+    sent(&mut uses, "T2", "joy");
+    files.keep(&mut uses, NOW).unwrap();
+    assert!(!dir.exists(), "the lists written again after logout --all");
+    // Without a workspaces file at all: never written.
+    let none = Files::new(Some(&s.0), false, None);
+    sent(&mut uses, "T2", "pray");
+    none.keep(&mut uses, NOW).unwrap();
+    assert!(!dir.exists());
 }

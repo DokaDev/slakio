@@ -253,7 +253,7 @@ fn main() -> ExitCode {
                 app.layout_unreadable(Instant::now());
             }
         }
-        let emoji = emoji_files::Files::new(paths.state.as_deref(), demo);
+        let emoji = emoji_files::Files::new(paths.state.as_deref(), demo, wiring.workspaces.as_deref());
         let saved = Saved { config: config_path.filter(|_| writable), errors: paths.errors_log(), layout, emoji };
         run(&mut terminal, app, backend, &mut stats, saved, &mut wiring).await
     });
