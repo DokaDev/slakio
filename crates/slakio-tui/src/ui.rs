@@ -261,6 +261,19 @@ fn avatar_chip(app: &App, ws: &WorkspaceId, id: &UserId, name: &str) -> Option<S
     Some(Span::styled(avatar::initials(name, handle), app.theme.avatar(avatar::slot(id))))
 }
 
+/// The cells after the wide character drawn at `(x, y)`, `w` cells wide, left to the terminal:
+/// never written on their own. Ratatui writes the second cell of an emoji with a variation
+/// selector (`❤️`, a keycap) right after it, for terminals that draw it one cell wide; every
+/// terminal tried draws it two (as [`crate::text::width`] counts it), so that write lands a cell
+/// too far right and shifts the rest of the row. The cursor moves past the skipped cells instead.
+pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u16) {
+    for k in 1..w {
+        if let Some(cell) = buf.cell_mut((x + k, y)) {
+            cell.diff_option = ratatui::buffer::CellDiffOption::Skip;
+        }
+    }
+}
+
 /// Nerd Font glyph `g` at `(x, y)` in its two-cell slot: one cell whose symbol is the glyph and a
 /// blank, the cell after it blank and never written on its own. A terminal that draws the glyph
 /// two cells wide covers just its slot (the text after it is placed by a cursor move); one that
