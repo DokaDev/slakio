@@ -352,3 +352,143 @@ fn a_write_is_never_prepared_for_the_edge_cache_or_without_a_team() {
         assert!(!p.url().contains(EDGE_HOST) && !p.url().contains("/cache/"), "{}", p.url());
     }
 }
+
+const CLIENT_ID: &str = "0f8e2c1a-5b3d-4e6f-9a7b-1c2d3e4f5a6b";
+
+fn post(text: &str, thread: Option<Ts>, broadcast: bool) -> PostCall {
+    use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
+    let text = OutgoingText::from_typed(&Typed::new(text), Broadcast::Plain).unwrap();
+    let client = slakio_core::model::ClientMsgId::parse(CLIENT_ID).unwrap();
+    PostCall::new(&ConversationId::new("C0TEST"), &text, thread, broadcast, client).unwrap()
+}
+
+fn prepare_post_at(call: &PostCall, session: &Session) -> Result<Prepared, SlackError> {
+    let (creds, _, endpoints) = setup(None);
+    let at = At { credentials: &creds, session, endpoints: &endpoints, now_ms: 0, os: Os::Mac };
+    prepare_post(call, &at, &mut FixedIds)
+}
+
+/// The body's field names, in order.
+fn field_names(p: &Prepared) -> Vec<String> {
+    p.body().split('&').map(|kv| kv.split_once('=').map_or(kv, |(k, _)| k).to_string()).collect()
+}
+
+#[test]
+fn a_post_has_exactly_token_channel_text_client_msg_id_and_the_envelope_in_order() {
+    let (_, session, _) = setup(Some("T0TEST"));
+    let p = prepare_post_at(&post("hi <you> & @here", None, false), &session).unwrap();
+    assert!(p.url().starts_with("http://127.0.0.1:9/api/chat.postMessage?_x_id="), "{}", p.url());
+    assert!(p.url().ends_with("&fp=6e&_x_num_retries=0"), "{}", p.url());
+    assert_eq!(
+        p.body(),
+        format!(
+            "token={TOKEN}&channel=C0TEST&text=hi+%26lt%3Byou%26gt%3B+%26amp%3B+%40here&parse=none\
+             &client_msg_id={CLIENT_ID}&_x_sonic=true&_x_app_name=client"
+        )
+    );
+}
+
+#[test]
+fn a_reply_adds_thread_ts_and_a_broadcast_adds_reply_broadcast_true_only() {
+    let (_, session, _) = setup(Some("T0TEST"));
+    let root = Ts(1_767_603_600_000_100);
+    let reply = prepare_post_at(&post("ok", Some(root), false), &session).unwrap();
+    assert_eq!(
+        field_names(&reply),
+        ["token", "channel", "text", "parse", "thread_ts", "client_msg_id", "_x_sonic", "_x_app_name"]
+    );
+    assert!(reply.body().contains("&thread_ts=1767603600.000100&"), "{}", reply.body());
+    let also = prepare_post_at(&post("ok", Some(root), true), &session).unwrap();
+    assert_eq!(
+        field_names(&also),
+        [
+            "token",
+            "channel",
+            "text",
+            "parse",
+            "thread_ts",
+            "reply_broadcast",
+            "client_msg_id",
+            "_x_sonic",
+            "_x_app_name"
+        ]
+    );
+    assert!(also.body().contains("&reply_broadcast=true&"), "{}", also.body());
+    // Broadcast without a thread is not a call at all.
+    use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
+    let text = OutgoingText::from_typed(&Typed::new("x"), Broadcast::Plain).unwrap();
+    let client = slakio_core::model::ClientMsgId::parse(CLIENT_ID).unwrap();
+    assert!(PostCall::new(&ConversationId::new("C0TEST"), &text, None, true, client).is_err());
+}
+
+#[test]
+fn every_post_carries_parse_none() {
+    let (_, session, _) = setup(Some("T0TEST"));
+    for (thread, broadcast) in [(None, false), (Some(Ts(1)), false), (Some(Ts(1)), true)] {
+        let p = prepare_post_at(&post("@channel", thread, broadcast), &session).unwrap();
+        let parse: Vec<&str> = p.body().split('&').filter(|kv| kv.starts_with("parse=")).collect();
+        assert_eq!(parse, ["parse=none"], "{}", p.body());
+    }
+}
+
+#[test]
+fn a_post_never_carries_link_names_blocks_unfurl_or_as_user() {
+    let (_, session, _) = setup(Some("T0TEST"));
+    let allowed = [
+        "token",
+        "channel",
+        "text",
+        "parse",
+        "thread_ts",
+        "reply_broadcast",
+        "client_msg_id",
+        "_x_sonic",
+        "_x_app_name",
+    ];
+    for (thread, broadcast) in [(None, false), (Some(Ts(1)), true)] {
+        let p = prepare_post_at(&post("<https://x.y|z> *b*", thread, broadcast), &session).unwrap();
+        for name in field_names(&p) {
+            assert!(allowed.contains(&name.as_str()), "{name}");
+        }
+        for never in [
+            "link_names",
+            "blocks",
+            "attachments",
+            "unfurl",
+            "as_user",
+            "username",
+            "icon_",
+            "mrkdwn",
+            "_x_reason",
+            "_x_mode",
+        ] {
+            assert!(!p.body().contains(never) && !p.url().contains(never), "{never}");
+        }
+    }
+    // Its Debug print names no text, conversation or id.
+    let shown = format!("{:?}", post("secret words", Some(Ts(1)), true));
+    assert_eq!(shown, "PostCall { method: \"chat.postMessage\", reply: true, broadcast: true, text_chars: 12, .. }");
+}
+
+#[test]
+fn a_posts_header_names_and_order_equal_a_reads() {
+    let (creds, session, endpoints) = setup(Some("T0TEST"));
+    let read = prepare(&Call::form(Method::ClientCounts, &[]), &creds, &session, &endpoints, 0, &mut FixedIds, Os::Mac)
+        .unwrap();
+    let p = prepare_post_at(&post("hi", None, false), &session).unwrap();
+    assert_eq!(header_names(&p), header_names(&read));
+    assert_eq!(p.headers(), read.headers(), "the same values too");
+}
+
+#[test]
+fn a_post_is_never_prepared_for_the_edge_cache_or_without_a_team() {
+    let (_, session, _) = setup(None);
+    let refused = prepare_post_at(&post("hi", None, false), &session);
+    assert!(matches!(refused, Err(SlackError::Offline { .. })), "{refused:?}");
+    let (creds, session, _) = setup(Some("T0TEST"));
+    let endpoints = Endpoints::workspace("example.slack.com").unwrap();
+    let at = At { credentials: &creds, session: &session, endpoints: &endpoints, now_ms: 0, os: Os::Mac };
+    let p = prepare_post(&post("hi", None, false), &at, &mut FixedIds).unwrap();
+    assert!(p.url().starts_with("https://example.slack.com/api/chat.postMessage?"), "{}", p.url());
+    assert!(!p.url().contains(EDGE_HOST) && !p.url().contains("/cache/"), "{}", p.url());
+}

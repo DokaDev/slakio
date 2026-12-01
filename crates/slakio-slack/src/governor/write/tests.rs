@@ -1,9 +1,12 @@
 use super::*;
 use crate::governor::{FakeClock, Limits, network_on, switches, writes_on};
 use crate::method::Method;
+use slakio_core::model::ConversationId;
+use tokio::time::Instant;
 
 const ADD: WriteMethod = WriteMethod::ReactionsAdd;
 const REMOVE: WriteMethod = WriteMethod::ReactionsRemove;
+const POST: WriteMethod = WriteMethod::ChatPostMessage;
 
 /// Limits with no spacing between writes (the fake clock does not move by itself).
 fn quick() -> Limits {
@@ -19,6 +22,28 @@ fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
 }
 
+/// A runtime whose clock stands still but for the waits, which pass at once.
+fn paused() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap()
+}
+
+/// Limits with no spacing between posts either.
+fn quick_posts() -> Limits {
+    Limits { post_conversation_spacing: Duration::ZERO, ..quick() }
+}
+
+/// Conversation `c` of workspace `team`.
+fn at<'a>(team: &'a str, c: &'a ConversationId) -> Option<PostPlace<'a>> {
+    Some(PostPlace { team, conversation: c })
+}
+
+fn why(r: Result<Admitted, SlackError>) -> &'static str {
+    match r {
+        Err(SlackError::CapReached { why }) => why,
+        other => panic!("not a cap: {other:?}"),
+    }
+}
+
 fn cap(r: Result<Admitted, SlackError>) -> bool {
     matches!(r, Err(SlackError::CapReached { .. }))
 }
@@ -26,7 +51,10 @@ fn cap(r: Result<Admitted, SlackError>) -> bool {
 #[test]
 fn the_defaults_are_a_small_budget() {
     let l = Limits::default();
-    assert_eq!((l.write_per_minute, l.write_per_hour, l.write_per_process), (12, 120, 500));
+    assert_eq!((l.write_per_minute, l.write_per_hour, l.write_per_process), (20, 250, 800));
+    assert_eq!((l.reaction_per_minute, l.reaction_per_hour, l.reaction_per_process), (12, 120, 500));
+    assert_eq!((l.post_per_minute, l.post_per_hour, l.post_per_process), (10, 150, 400));
+    assert_eq!((l.post_conversation_spacing, l.post_conversation_queue), (Duration::from_millis(1100), 3));
     assert_eq!((l.lane_write_in_flight, l.write_spacing), (1, Duration::from_millis(250)));
 }
 
@@ -36,20 +64,20 @@ fn writes_have_a_process_wide_minute_hour_and_run_window_counted_at_admit() {
         let (g, clock) = governor(Limits { write_per_minute: 3, write_per_hour: 5, ..quick() });
         let (a, b) = (g.lane(), g.lane());
         // Admitted and dropped unsent: each one still counts.
-        drop(g.admit_write(&a, ADD).await.unwrap());
-        drop(g.admit_write(&a, REMOVE).await.unwrap());
-        drop(g.admit_write(&b, ADD).await.unwrap());
-        assert!(cap(g.admit_write(&b, ADD).await), "every workspace together");
-        assert!(cap(g.admit_write(&a, REMOVE).await));
+        drop(g.admit_write(&a, ADD, None).await.unwrap());
+        drop(g.admit_write(&a, REMOVE, None).await.unwrap());
+        drop(g.admit_write(&b, ADD, None).await.unwrap());
+        assert!(cap(g.admit_write(&b, ADD, None).await), "every workspace together");
+        assert!(cap(g.admit_write(&a, REMOVE, None).await));
         assert_eq!((g.writes_sent(), g.sent()), (3, 3), "counted in the shared totals too");
         clock.advance(WINDOW);
-        drop(g.admit_write(&a, ADD).await.unwrap());
-        drop(g.admit_write(&b, ADD).await.unwrap());
-        assert!(cap(g.admit_write(&a, ADD).await), "the hour holds five");
+        drop(g.admit_write(&a, ADD, None).await.unwrap());
+        drop(g.admit_write(&b, ADD, None).await.unwrap());
+        assert!(cap(g.admit_write(&a, ADD, None).await), "the hour holds five");
         // Reads go on meanwhile.
         drop(g.admit_in(&a, Method::ClientCounts, Priority::User).await.unwrap());
         clock.advance(HOUR);
-        drop(g.admit_write(&a, ADD).await.unwrap());
+        drop(g.admit_write(&a, ADD, None).await.unwrap());
         assert_eq!(g.writes_sent(), 6);
         assert!(!g.writes_locked());
     });
@@ -60,13 +88,13 @@ fn a_write_counts_as_the_users_in_the_shared_minute() {
     rt().block_on(async {
         let (g, _) = governor(Limits { per_minute: 4, background_per_minute: 2, ..quick() });
         let lane = g.lane();
-        drop(g.admit_write(&lane, ADD).await.unwrap());
-        drop(g.admit_write(&lane, ADD).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
         let background = g.admit_in(&lane, Method::ClientCounts, Priority::Background).await;
         assert!(cap(background), "the background share is full of writes");
-        drop(g.admit_write(&lane, ADD).await.unwrap());
-        drop(g.admit_write(&lane, ADD).await.unwrap());
-        assert!(cap(g.admit_write(&lane, ADD).await), "the shared minute is full");
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        assert!(cap(g.admit_write(&lane, ADD, None).await), "the shared minute is full");
         assert_eq!(g.writes_sent(), 4, "a write the shared caps refuse is not counted");
     });
 }
@@ -77,14 +105,14 @@ fn the_run_write_ceiling_locks_writes_for_the_run() {
         let (g, clock) = governor(Limits { write_per_process: 3, ..quick() });
         let lane = g.lane();
         for _ in 0..3 {
-            drop(g.admit_write(&lane, ADD).await.unwrap());
+            drop(g.admit_write(&lane, ADD, None).await.unwrap());
         }
         assert!(g.writes_locked(), "reaching the ceiling locks writes");
-        assert_eq!(g.admit_write(&lane, REMOVE).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(g.admit_write(&lane, REMOVE, None).await.unwrap_err(), WRITES_LOCKED);
         clock.advance(HOUR * 3);
         assert!(g.switch(false) && g.switch(true));
-        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_LOCKED, "for the rest of the run");
-        assert_eq!(g.writes_open(), Err(WRITES_LOCKED));
+        assert_eq!(g.admit_write(&lane, ADD, None).await.unwrap_err(), WRITES_LOCKED, "for the rest of the run");
+        assert_eq!(g.writes_open(ADD), Err(WRITES_LOCKED));
         assert!(g.is_on(), "reads go on");
         drop(g.admit_in(&lane, Method::ClientCounts, Priority::User).await.unwrap());
         assert_eq!(g.writes_sent(), 3);
@@ -98,19 +126,19 @@ fn a_write_429_pauses_both_write_methods_not_reads_and_a_read_429_not_writes() {
         let lane = g.lane();
         g.pause_writes(Some(Duration::from_secs(5)));
         for m in [ADD, REMOVE] {
-            let e = g.admit_write(&lane, m).await.unwrap_err();
+            let e = g.admit_write(&lane, m, None).await.unwrap_err();
             assert_eq!(e, SlackError::RateLimited { retry_after: Some(Duration::from_secs(5)) }, "{m:?}");
         }
         drop(g.admit_in(&lane, Method::ClientCounts, Priority::User).await.unwrap());
         clock.advance(Duration::from_secs(5));
-        drop(g.admit_write(&lane, ADD).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
         // A read paused leaves writes alone.
         g.pause(Method::ConversationsHistory, None);
         assert!(g.admit_in(&lane, Method::ConversationsHistory, Priority::User).await.is_err());
-        drop(g.admit_write(&lane, REMOVE).await.unwrap());
+        drop(g.admit_write(&lane, REMOVE, None).await.unwrap());
         // Refused while paused: not counted.
         g.pause_writes(None);
-        assert!(g.admit_write(&lane, ADD).await.is_err());
+        assert!(g.admit_write(&lane, ADD, None).await.is_err());
         assert_eq!(g.writes_sent(), 2);
     });
 }
@@ -121,16 +149,16 @@ fn retry_after_pause_is_capped_at_ten_minutes() {
         let (g, clock) = governor(quick());
         let lane = g.lane();
         g.pause_writes(Some(Duration::from_secs(3600)));
-        let e = g.admit_write(&lane, ADD).await.unwrap_err();
+        let e = g.admit_write(&lane, ADD, None).await.unwrap_err();
         assert_eq!(e, SlackError::RateLimited { retry_after: Some(WRITE_PAUSE_MAX) });
         assert_eq!(WRITE_PAUSE_MAX, Duration::from_secs(600));
         clock.advance(WRITE_PAUSE_MAX - Duration::from_secs(1));
-        assert!(g.admit_write(&lane, ADD).await.is_err());
+        assert!(g.admit_write(&lane, ADD, None).await.is_err());
         clock.advance(Duration::from_secs(1));
-        drop(g.admit_write(&lane, ADD).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
         // Without a Retry-After: the default pause.
         g.pause_writes(None);
-        let e = g.admit_write(&lane, ADD).await.unwrap_err();
+        let e = g.admit_write(&lane, ADD, None).await.unwrap_err();
         assert_eq!(e, SlackError::RateLimited { retry_after: Some(DEFAULT_PAUSE) });
     });
 }
@@ -141,15 +169,15 @@ fn write_lock_refuses_before_counting_and_again_before_sending() {
         let (g, _) = governor(quick());
         let lane = g.lane();
         g.lock_writes();
-        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(g.admit_write(&lane, ADD, None).await.unwrap_err(), WRITES_LOCKED);
         assert_eq!((g.writes_sent(), g.sent()), (0, 0), "nothing counted");
         // Let through, then locked before it is sent: the second look refuses it.
         let (g, _) = governor(quick());
         let lane = g.lane();
-        let admitted = g.admit_write(&lane, ADD).await.unwrap();
-        assert_eq!(g.writes_open(), Ok(()));
+        let admitted = g.admit_write(&lane, ADD, None).await.unwrap();
+        assert_eq!(g.writes_open(ADD), Ok(()));
         g.lock_writes();
-        assert_eq!(g.writes_open(), Err(WRITES_LOCKED));
+        assert_eq!(g.writes_open(ADD), Err(WRITES_LOCKED));
         drop(admitted);
     });
 }
@@ -162,28 +190,28 @@ fn reactions_switched_off_refuse_before_counting_and_again_before_sending_until_
         assert!(g.reactions_on(), "on unless switched off");
         g.set_reactions(false);
         assert!(!g.reactions_on());
-        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_OFF);
-        assert_eq!(g.admit_write(&lane, REMOVE).await.unwrap_err(), WRITES_OFF);
+        assert_eq!(g.admit_write(&lane, ADD, None).await.unwrap_err(), WRITES_OFF);
+        assert_eq!(g.admit_write(&lane, REMOVE, None).await.unwrap_err(), WRITES_OFF);
         assert_eq!((g.writes_sent(), g.sent()), (0, 0), "nothing counted");
         assert!(!g.writes_locked(), "switched off, not locked");
         // On again: let through, then switched off before it is sent, the second look refuses it.
         g.set_reactions(true);
-        let admitted = g.admit_write(&lane, ADD).await.unwrap();
-        assert_eq!(g.writes_open(), Ok(()));
+        let admitted = g.admit_write(&lane, ADD, None).await.unwrap();
+        assert_eq!(g.writes_open(ADD), Ok(()));
         g.set_reactions(false);
-        assert_eq!(g.writes_open(), Err(WRITES_OFF));
+        assert_eq!(g.writes_open(ADD), Err(WRITES_OFF));
         drop(admitted);
         g.set_reactions(true);
-        assert_eq!(g.writes_open(), Ok(()));
-        assert!(g.admit_write(&lane, ADD).await.is_ok());
+        assert_eq!(g.writes_open(ADD), Ok(()));
+        assert!(g.admit_write(&lane, ADD, None).await.is_ok());
         assert_eq!(g.writes_sent(), 2);
         // The lock wins: switched on again, writes stay locked.
         g.lock_writes();
         g.set_reactions(false);
         g.set_reactions(true);
         assert!(g.reactions_on());
-        assert_eq!(g.admit_write(&lane, ADD).await.unwrap_err(), WRITES_LOCKED);
-        assert_eq!(g.writes_open(), Err(WRITES_LOCKED));
+        assert_eq!(g.admit_write(&lane, ADD, None).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(g.writes_open(ADD), Err(WRITES_LOCKED));
         // Told apart from the lock and from the network switched off.
         assert_ne!(WRITES_OFF.detail(), WRITES_LOCKED.detail());
         assert_eq!(WRITES_OFF.kind(), slakio_core::backend::FailKind::Offline);
@@ -194,7 +222,7 @@ fn reactions_switched_off_refuse_before_counting_and_again_before_sending_until_
 fn with_the_network_off_no_write_is_let_through() {
     rt().block_on(async {
         let g = Governor::new(quick(), Box::new(FakeClock::default()), false);
-        let e = g.admit_write(&g.lane(), ADD).await.unwrap_err();
+        let e = g.admit_write(&g.lane(), ADD, None).await.unwrap_err();
         assert!(matches!(e, SlackError::Offline { .. }), "{e:?}");
         assert_eq!(g.writes_sent(), 0);
     });
@@ -205,12 +233,12 @@ fn one_write_of_a_lane_at_a_time_and_spaced() {
     rt().block_on(async {
         let (g, _) = governor(Limits { write_spacing: Duration::from_millis(100), ..Limits::default() });
         let lane = g.lane();
-        let first = g.admit_write(&lane, ADD).await.unwrap();
-        let second = tokio::time::timeout(Duration::from_millis(300), g.admit_write(&lane, ADD)).await;
+        let first = g.admit_write(&lane, ADD, None).await.unwrap();
+        let second = tokio::time::timeout(Duration::from_millis(300), g.admit_write(&lane, ADD, None)).await;
         assert!(second.is_err(), "the lane's one write slot is taken");
         drop(first);
         let started = std::time::Instant::now();
-        drop(g.admit_write(&lane, ADD).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
         assert!(started.elapsed() >= Duration::from_millis(90), "spaced from the one before");
     });
 }
@@ -242,7 +270,7 @@ fn slakio_writes_off_locks_writes_and_a_typo_is_an_error() {
             g.lock_writes();
         }
         assert!(g.switch(true));
-        assert_eq!(g.admit_write(&g.lane(), ADD).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(g.admit_write(&g.lane(), ADD, None).await.unwrap_err(), WRITES_LOCKED);
     });
 }
 
@@ -256,11 +284,11 @@ fn slakio_writes_off_in_the_environment_locks_the_run_s_governor() {
             |pairs| Governor::for_run(quick(), Box::new(FakeClock::default()), switches(env(pairs), "on").unwrap());
         let off = run(&[("SLAKIO_WRITES", "off")]);
         assert!(off.writes_locked() && off.is_on(), "writes locked, reads not");
-        assert_eq!(off.admit_write(&off.lane(), ADD).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(off.admit_write(&off.lane(), ADD, None).await.unwrap_err(), WRITES_LOCKED);
         assert_eq!(off.writes_sent(), 0);
         let on = run(&[]);
         assert!(!on.writes_locked());
-        assert!(on.admit_write(&on.lane(), ADD).await.is_ok());
+        assert!(on.admit_write(&on.lane(), ADD, None).await.is_ok());
         let no_network = run(&[("SLAKIO_NETWORK", "off")]);
         assert!(!no_network.is_on() && !no_network.writes_locked());
     });
@@ -276,4 +304,220 @@ fn a_switch_that_is_not_text_is_an_error_not_unset() {
         let e = switches(env, "on").unwrap_err();
         assert!(e.contains(name) && e.contains("not text"), "{e}");
     }
+}
+
+#[test]
+fn posts_have_their_own_minute_hour_and_run_windows_counted_at_admit() {
+    rt().block_on(async {
+        let limits = Limits { post_per_minute: 2, post_per_hour: 3, post_per_process: 4, ..quick_posts() };
+        let (g, clock) = governor(limits);
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        // Admitted and dropped unsent: each one still counts.
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        drop(g.admit_write(&lane, POST, at("T2", &c)).await.unwrap());
+        assert_eq!(why(g.admit_write(&lane, POST, at("T1", &c)).await), "the per-minute message cap is reached");
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        assert_eq!((g.writes_sent(), g.sent()), (3, 3), "a post refused is not counted");
+        clock.advance(WINDOW);
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert_eq!(why(g.admit_write(&lane, POST, at("T1", &c)).await), "the hourly message budget is reached");
+        clock.advance(HOUR);
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert!(g.posts_locked() && !g.writes_locked(), "the fourth post reaches the run's ceiling");
+        assert_eq!(why(g.admit_write(&lane, POST, at("T1", &c)).await), POST_RUN_REACHED);
+        assert_eq!(g.writes_sent(), 5);
+        // A post without a place is never let through.
+        let e = g.admit_write(&lane, POST, None).await.unwrap_err();
+        assert!(matches!(e, SlackError::NotAllowed { .. }), "{e:?}");
+        assert_eq!(g.writes_sent(), 5);
+    });
+}
+
+#[test]
+fn raising_the_shared_windows_does_not_raise_the_reaction_ceilings() {
+    rt().block_on(async {
+        let wide = Limits {
+            write_per_minute: 1_000,
+            write_per_hour: 10_000,
+            write_per_process: 100_000,
+            per_minute: 10_000,
+            per_hour: 100_000,
+            per_process: 1_000_000,
+            ..quick_posts()
+        };
+        let (g, clock) = governor(wide);
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        for _ in 0..12 {
+            drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        }
+        assert_eq!(why(g.admit_write(&lane, REMOVE, None).await), "the per-minute reaction cap is reached");
+        for _ in 1..10 {
+            clock.advance(WINDOW);
+            for _ in 0..12 {
+                drop(g.admit_write(&lane, ADD, None).await.unwrap());
+            }
+        }
+        clock.advance(WINDOW);
+        assert_eq!(why(g.admit_write(&lane, ADD, None).await), "the hourly reaction budget is reached");
+        while g.writes_sent() < 500 {
+            clock.advance(HOUR);
+            for _ in 0..12.min(500 - g.writes_sent()) {
+                drop(g.admit_write(&lane, ADD, None).await.unwrap());
+            }
+        }
+        clock.advance(HOUR);
+        assert_eq!(why(g.admit_write(&lane, ADD, None).await), REACTION_RUN_REACHED);
+        assert_eq!(g.writes_open(REMOVE), Err(SlackError::CapReached { why: REACTION_RUN_REACHED }));
+        assert!(!g.writes_locked() && !g.posts_locked(), "reactions locked, nothing else");
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert_eq!(g.writes_sent(), 501);
+    });
+}
+
+#[test]
+fn the_spacing_is_keyed_by_team_and_conversation() {
+    paused().block_on(async {
+        let (g, _) = governor(quick());
+        let lane = g.lane();
+        let (c1, c2) = (ConversationId::new("C1"), ConversationId::new("C2"));
+        let start = Instant::now();
+        drop(g.admit_write(&lane, POST, at("T1", &c1)).await.unwrap());
+        drop(g.admit_write(&lane, POST, at("T2", &c1)).await.unwrap());
+        drop(g.admit_write(&lane, POST, at("T1", &c2)).await.unwrap());
+        assert_eq!(start.elapsed(), Duration::ZERO, "three places, none waits");
+        drop(g.admit_write(&lane, POST, at("T1", &c1)).await.unwrap());
+        assert_eq!(start.elapsed(), Duration::from_millis(1100), "the same place waits");
+    });
+}
+
+#[test]
+fn posts_to_one_conversation_are_spaced_1100ms_and_a_fourth_waiting_is_refused() {
+    paused().block_on(async {
+        let (g, clock) = governor(quick());
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        let start = Instant::now();
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert_eq!(start.elapsed(), Duration::ZERO, "the first goes at once");
+        let post = || async {
+            let r = g.admit_write(&lane, POST, at("T1", &c)).await.map(drop);
+            (r, start.elapsed())
+        };
+        let (a, b, c3, d) = tokio::join!(post(), post(), post(), post());
+        let ms = Duration::from_millis;
+        assert_eq!(a, (Ok(()), ms(1100)), "the first of the run set the next turn");
+        assert_eq!(b, (Ok(()), ms(2200)));
+        assert_eq!(c3, (Ok(()), ms(3300)));
+        let (refused, when) = d;
+        assert!(matches!(refused, Err(SlackError::CapReached { .. })), "{refused:?}");
+        assert_eq!(when, Duration::ZERO, "refused at once");
+        assert_eq!((g.writes_sent(), g.sent()), (4, 4), "the fourth waiting is not counted");
+        // The queue is free again (the governor's clock moved on as the waits did).
+        clock.advance(ms(3300));
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert_eq!(start.elapsed(), ms(4400));
+    });
+}
+
+/// A post waiting for its turn while `then` happens: what became of it, and when.
+async fn waiting_while(then: fn(&Governor)) -> (Result<(), SlackError>, Duration, u32) {
+    let (g, _) = governor(quick());
+    let (lane, c) = (g.lane(), ConversationId::new("C1"));
+    drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+    let start = Instant::now();
+    let (r, ()) = tokio::join!(async { g.admit_write(&lane, POST, at("T1", &c)).await.map(drop) }, async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        then(&g);
+    });
+    (r, start.elapsed(), g.writes_sent())
+}
+
+#[test]
+fn a_post_waiting_in_the_queue_is_refused_not_sent_after_messages_off_sign_out_or_net_off() {
+    paused().block_on(async {
+        let full = Duration::from_millis(1100);
+        let (r, when, sent) = waiting_while(|g| g.set_messages(false)).await;
+        assert_eq!((r, when, sent), (Err(MESSAGES_OFF), full, 2), "refused after its wait");
+        let (r, when, _) = waiting_while(|g| g.lock_writes()).await;
+        assert_eq!((r, when), (Err(WRITES_LOCKED), full));
+        let (r, _, _) = waiting_while(|g| g.lock_posts()).await;
+        assert_eq!(r, Err(SlackError::CapReached { why: POST_RUN_REACHED }));
+        let (r, _, _) = waiting_while(|g| g.pause_writes(None)).await;
+        assert!(matches!(r, Err(SlackError::RateLimited { .. })), "{r:?}");
+        let (r, when, _) = waiting_while(|g| g.stop()).await;
+        assert!(matches!(r, Err(SlackError::Offline { .. })), "{r:?}");
+        assert_eq!(when, Duration::from_millis(500), "the network off ends the wait");
+        // Nothing switched: it goes after its wait.
+        let (r, when, _) = waiting_while(|_| {}).await;
+        assert_eq!((r, when), (Ok(()), full));
+    });
+}
+
+#[test]
+fn the_post_run_ceiling_locks_posts_not_reactions() {
+    rt().block_on(async {
+        let (g, clock) = governor(Limits { post_per_process: 2, ..quick_posts() });
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        assert!(!g.posts_locked());
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert!(g.posts_locked() && !g.writes_locked());
+        assert_eq!(why(g.admit_write(&lane, POST, at("T1", &c)).await), POST_RUN_REACHED);
+        assert_eq!(g.writes_open(POST), Err(SlackError::CapReached { why: POST_RUN_REACHED }));
+        assert_eq!(g.writes_open(ADD), Ok(()));
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        // Nothing unlocks it: not the messages switch, not time.
+        g.set_messages(false);
+        g.set_messages(true);
+        clock.advance(HOUR * 3);
+        assert_eq!(why(g.admit_write(&lane, POST, at("T1", &c)).await), POST_RUN_REACHED);
+        assert_eq!(g.writes_sent(), 3);
+    });
+}
+
+#[test]
+fn messages_off_refuses_new_and_queued_posts_and_lets_one_in_flight_finish() {
+    paused().block_on(async {
+        let (g, _) = governor(quick());
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        assert!(g.messages_on(), "on unless switched off");
+        let in_flight = g.admit_write(&lane, POST, at("T1", &c)).await.unwrap();
+        assert_eq!(g.writes_open(POST), Ok(()));
+        let (queued, ()) = tokio::join!(async { g.admit_write(&lane, POST, at("T1", &c)).await.map(drop) }, async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            g.set_messages(false);
+        });
+        assert_eq!(queued, Err(MESSAGES_OFF), "the one waiting is never let through");
+        assert!(!g.messages_on());
+        assert_eq!(g.writes_open(POST), Err(MESSAGES_OFF), "the last look refuses one not yet sent");
+        assert_eq!(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap_err(), MESSAGES_OFF);
+        assert_eq!(g.writes_sent(), 2, "a new one refused is not counted");
+        // The one let through is not taken back: it finishes and gives its slots back.
+        drop(in_flight);
+        g.set_messages(true);
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert_eq!(g.writes_sent(), 3);
+    });
+}
+
+#[test]
+fn reactions_off_does_not_stop_posts_and_messages_off_does_not_stop_reactions() {
+    rt().block_on(async {
+        let (g, _) = governor(quick_posts());
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        g.set_reactions(false);
+        assert_eq!(g.admit_write(&lane, ADD, None).await.unwrap_err(), WRITES_OFF);
+        assert_eq!(g.writes_open(ADD), Err(WRITES_OFF));
+        assert_eq!(g.writes_open(POST), Ok(()));
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        assert!(g.messages_on());
+        g.set_reactions(true);
+        g.set_messages(false);
+        assert_eq!(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap_err(), MESSAGES_OFF);
+        assert_eq!(g.writes_open(POST), Err(MESSAGES_OFF));
+        assert_eq!(g.writes_open(REMOVE), Ok(()));
+        drop(g.admit_write(&lane, REMOVE, None).await.unwrap());
+        assert!(g.reactions_on());
+        assert_eq!(g.writes_sent(), 2);
+        assert_ne!(MESSAGES_OFF.detail(), WRITES_OFF.detail());
+    });
 }

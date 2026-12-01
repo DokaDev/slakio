@@ -141,7 +141,7 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
         let addr = listener.local_addr().unwrap();
         let local = Endpoints::local(addr).unwrap();
         for path in [
-            "/api/chat.postMessage",
+            "/api/chat.update",
             "/api/reactions.add/../x",
             "/api/reactions%2Eadd",
             "/api/Reactions.add",
@@ -170,7 +170,7 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
         // On Slack's hosts, by the same check (no test ever opens a socket to one): a write on
         // the edge cache's host, or anything there but an edge read, is refused.
         for (path, api, edge) in [
-            ("/api/chat.postMessage?a=b", true, false),
+            ("/api/chat.update?a=b", true, false),
             ("/api/reactions.add", false, true),
             ("/cache/T1/reactions.remove", false, true),
             ("/cache/T1/channels/info", true, false),
@@ -194,4 +194,21 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
         let accepted = tokio::time::timeout(Duration::from_secs(2), accept).await;
         assert!(accepted.expect("connected in time").unwrap(), "the allowlist goes through");
     });
+}
+
+#[test]
+fn chat_post_message_is_accepted_only_on_the_api_host_and_never_without_a_team() {
+    assert_eq!(allowed("/api/chat.postMessage?_x_id=1", true, false), Ok(()));
+    for (path, api, edge) in [
+        ("/api/chat.postMessage", false, true),
+        ("/api/chat.postMessage", false, false),
+        ("/cache/T1/chat.postMessage", false, true),
+        ("/cache/T1/chat.postMessage", true, true),
+        ("/api/chat.postMessage/", true, false),
+        ("/api/chat.PostMessage", true, false),
+        ("/api/chat.postMessage/../reactions.add", true, false),
+    ] {
+        assert!(matches!(allowed(path, api, edge), Err(SlackError::NotAllowed { .. })), "{path} {api} {edge}");
+    }
+    // Without a team a post is never built: `request::post::tests`.
 }
