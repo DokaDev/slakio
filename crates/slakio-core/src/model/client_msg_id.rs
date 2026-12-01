@@ -26,6 +26,37 @@ impl ClientMsgId {
         fits.then_some(Self(bytes))
     }
 
+    /// A new id for a message about to be sent: a random UUID (version 4), lowercase.
+    pub fn random() -> Self {
+        use std::hash::{BuildHasher, Hasher};
+        let mut bytes = [0u8; 16];
+        for (n, half) in bytes.chunks_mut(8).enumerate() {
+            // The standard library's per-process random hash keys, fresh for each half.
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_usize(n);
+            half.copy_from_slice(&h.finish().to_le_bytes());
+        }
+        Self::from_bytes(bytes)
+    }
+
+    /// The id of `bytes` as a version 4 UUID: its version and variant bits set, the rest kept.
+    pub fn from_bytes(mut bytes: [u8; 16]) -> Self {
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut text = [b'-'; LEN];
+        let mut at = 0;
+        for b in bytes {
+            if HYPHENS.contains(&at) {
+                at += 1;
+            }
+            text[at] = HEX[usize::from(b >> 4)];
+            text[at + 1] = HEX[usize::from(b & 0x0f)];
+            at += 2;
+        }
+        Self(text)
+    }
+
     pub fn as_str(&self) -> &str {
         // Only ever ASCII (checked when made).
         std::str::from_utf8(&self.0).unwrap_or_default()

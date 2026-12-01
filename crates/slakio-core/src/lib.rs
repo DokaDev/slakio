@@ -32,6 +32,7 @@ pub mod i18n;
 pub mod images;
 pub mod layout;
 pub mod model;
+pub mod outgoing;
 pub mod paths;
 pub mod picture_cache;
 pub mod sanitize;
