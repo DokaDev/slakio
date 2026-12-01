@@ -17,7 +17,6 @@ use crate::theme::Selection;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use slakio_core::i18n::Label;
 
 pub(super) fn draw(f: &mut Frame, app: &App) {
@@ -40,7 +39,8 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
             Span::raw("  "),
             Span::styled(clip(text, room), t.text()),
         ]);
-        f.render_widget(Paragraph::new(line), row);
+        // A quick reaction may be a heart or a keycap: placed by the cells it takes.
+        super::set_line(f.buffer_mut(), row, &line);
         if i == m.cursor {
             t.paint_selection(f.buffer_mut(), row, Selection::Focused);
         }

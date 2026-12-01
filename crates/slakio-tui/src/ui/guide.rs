@@ -16,7 +16,6 @@ use crate::text::{clip, width};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
 
 /// The widest column (longer labels end in `…`).
@@ -78,6 +77,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
                 Span::styled(label, if *group { t.warm() } else { t.text() }),
             ])
         };
-        f.render_widget(Paragraph::new(text), Rect::new(x, y, room as u16, 1).intersection(inner));
+        // A quick reaction may be a heart or a keycap: placed by the cells it takes.
+        super::set_line(f.buffer_mut(), Rect::new(x, y, room as u16, 1).intersection(inner), &text);
     }
 }

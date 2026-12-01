@@ -276,6 +276,30 @@ pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u1
     }
 }
 
+/// `line` on the first row of `area`, cut at its right edge: each grapheme at the cells
+/// [`crate::text::width`] counts, a wide one's cells after its first left to the terminal
+/// ([`wide_tail`]), so an emoji with a variation selector (a heart, a keycap) moves nothing after
+/// it. For a row that may hold such an emoji, where a [`Paragraph`] would place it one cell.
+pub(crate) fn set_line(buf: &mut ratatui::buffer::Buffer, area: Rect, line: &Line) {
+    use unicode_segmentation::UnicodeSegmentation;
+    if area.height == 0 {
+        return;
+    }
+    let mut x = area.x;
+    for span in &line.spans {
+        let style = line.style.patch(span.style);
+        for g in span.content.graphemes(true) {
+            let w = crate::text::width(g) as u16;
+            if x + w > area.right() {
+                return;
+            }
+            buf.set_stringn(x, area.y, g, usize::from(w), style);
+            wide_tail(buf, x, area.y, w);
+            x += w;
+        }
+    }
+}
+
 /// Nerd Font glyph `g` at `(x, y)` in its two-cell slot: one cell whose symbol is the glyph and a
 /// blank, the cell after it blank and never written on its own. A terminal that draws the glyph
 /// two cells wide covers just its slot (the text after it is placed by a cursor move); one that
