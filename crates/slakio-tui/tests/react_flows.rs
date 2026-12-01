@@ -619,12 +619,13 @@ fn a_reaction_added_counts_once_for_frequently_used_and_one_removed_lowers_nothi
     let (_, first) = &own[0];
     let times = own.iter().filter(|(_, n)| n == first).count() as f32;
     assert!((used(&s, &at.ws, first) - times * SEEN).abs() < 1e-3, "{first}: {}", used(&s, &at.ws, first));
-    // A reaction sent: one more, under Slack's name, whatever happens to it next.
+    // A reaction sent: one more, under Slack's name, once Slack applied it.
     let before = used(&s, &at.ws, "rocket");
     command(&mut s, "react rocket");
     assert_eq!(writes(&s), 1);
-    assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3);
+    assert!((used(&s, &at.ws, "rocket") - before).abs() < 1e-3, "not while it is on its way");
     answer_write(&mut s, WriteOutcome::Applied);
+    assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3);
     command(&mut s, "react rocket");
     assert_eq!(writes(&s), 1, "already there: nothing sent");
     assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3, "and nothing counted");
@@ -634,4 +635,15 @@ fn a_reaction_added_counts_once_for_frequently_used_and_one_removed_lowers_nothi
     assert!((used(&s, &at.ws, "rocket") - before - SENT).abs() < 1e-3);
     let top = s.d.app.emoji_use.top(&at.ws, 8, s.d.app.now_ts().secs(), |_| true);
     assert!(top.iter().any(|n| n == "rocket") && top.iter().any(|n| n == first), "{top:?}");
+}
+
+#[test]
+fn a_reaction_slack_refused_is_not_learnt_as_frequently_used() {
+    let (mut s, at) = opened("deploys");
+    command(&mut s, "react rocket");
+    assert_eq!(writes(&s), 1);
+    answer_write(&mut s, refused("invalid_name"));
+    assert_eq!(used(&s, &at.ws, "rocket"), 0.0, "refused: not counted");
+    let top = s.d.app.emoji_use.top(&at.ws, 8, s.d.app.now_ts().secs(), |_| true);
+    assert!(!top.iter().any(|n| n == "rocket"), "{top:?}");
 }

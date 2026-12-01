@@ -30,6 +30,11 @@ impl App {
         let Some(sent) = self.reacting.sent.remove(&r.request) else { return false };
         let key = sent.key;
         let since = self.work.requests.last();
+        if r.add && r.outcome == WriteOutcome::Applied {
+            // Each reaction Slack added counts once for "Frequently used", whatever gesture sent
+            // it; one refused (a name it does not know) is not learnt.
+            self.emoji_use.sent(&key.0, &key.3, self.now_ts().secs());
+        }
         match &r.outcome {
             WriteOutcome::Applied if standard(key.3.base()).is_some() => {
                 self.reacting.marks.remove(&key);

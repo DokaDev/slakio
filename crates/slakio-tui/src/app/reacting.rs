@@ -158,10 +158,6 @@ impl App {
             return self.say(busy, now);
         }
         let (conversation, ts, name) = (key.1.clone(), key.2, key.3.clone());
-        if add {
-            // Each reaction added counts once for "Frequently used", whatever gesture sent it.
-            self.emoji_use.sent(&ws, &name, self.now_ts().secs());
-        }
         let request = self.work.requests.ask(Some(ws), Command::React { conversation, ts, name, add });
         self.reacting.marks.insert(key.clone(), Mark::Pending { add, request });
         self.reacting.sent.insert(request, Sent { key, pane, target });

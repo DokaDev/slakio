@@ -1,9 +1,9 @@
 //! The emoji the user reacts with most, per workspace ("Frequently used"): kept on this machine
 //! only, in one small file per workspace in the state directory, `emoji-use/<team>.tsv`.
 //!
-//! * **Learning**: each reaction the user sends from slakio adds [`SENT`]; each reaction of the
-//!   user's own seen on a message read this run adds [`SEEN`], at most once per message and
-//!   emoji. Scores halve every [`HALF_LIFE`] seconds, counted when they are read. Removing a
+//! * **Learning**: each reaction the user adds from slakio adds [`SENT`] once Slack applied it
+//!   (one it refused adds nothing); each reaction of the user's own seen on a message read this
+//!   run adds [`SEEN`], at most once per message and emoji. Scores halve every [`HALF_LIFE`] seconds, counted when they are read. Removing a
 //!   reaction lowers nothing.
 //! * **Order** ([`EmojiUse::top`]): by decayed score, ties by the latest use; a name the caller
 //!   rejects (a custom emoji the workspace no longer has) is skipped. Fewer than asked are
