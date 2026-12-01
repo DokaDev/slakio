@@ -120,60 +120,88 @@ pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>
     hits.into_iter().map(|(_, name, korean)| (name, korean)).collect()
 }
 
+/// What the picker's list is built from, each cheap to read: the list is built (searched and
+/// laid out) again only when one of them changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inputs {
+    pub ws: WorkspaceId,
+    /// The words typed, without the colons around them.
+    pub query: String,
+    /// The message's reactions as drawn: name as Slack keeps it, how many, the user's own.
+    pub drawn: Vec<(String, u32, bool)>,
+    /// "Frequently used", in order.
+    pub frequent: Vec<String>,
+    /// How far the workspaces' own emoji lists have changed ([`crate::images::custom::Customs::rev`]).
+    pub customs: u64,
+    pub size: ratatui::layout::Rect,
+    /// Pictures are drawn.
+    pub pictures: bool,
+}
+
 impl App {
-    /// What the picker lists now, and its workspace; `None` while it is closed, or once its
+    /// What the picker's list is built from now; `None` while it is closed, or once its
     /// message is gone (its pane closed or showing another conversation too).
-    pub(crate) fn emoji_pick_blocks(&self) -> Option<(WorkspaceId, Vec<Block>)> {
+    pub(super) fn emoji_pick_inputs(&self) -> Option<Inputs> {
         let pick = self.reacting.pick.as_ref()?;
         let p = self.work.pane(pick.pane).filter(|p| p.target == pick.target)?;
         let m = self.work.timeline(p).items.iter().find(|m| m.ts == pick.ts)?;
         let ws = p.target.workspace().clone();
-        let drawn = self.drawn_reactions(&p.target, m);
         let canonical = |name: &str| EmojiName::parse(name).map(|n| n.as_str().to_string());
-        let mine: HashSet<String> =
-            drawn.iter().filter(|r| r.mine).filter_map(|r| canonical(r.name.as_str())).collect();
-        let item = |name: String| Item { mine: mine.contains(&name), name, count: 0, korean: None, typed: false };
+        let drawn = (self.drawn_reactions(&p.target, m).iter())
+            .filter_map(|r| Some((canonical(r.name.as_str())?, r.count, r.mine)))
+            .collect();
         let customs = &self.images.customs;
-        let names = customs.names(&ws);
-        if names.is_none() {
+        let came = customs.came(&ws);
+        if !came {
             // Asked once; a failed list again once its wait is over.
             customs.want(&ws);
-        }
-        let query = pick.query.trim().trim_matches(':');
-        if !query.is_empty() {
-            let found = search(query, names.as_deref().unwrap_or_default());
-            let mut items: Vec<Item> = found.into_iter().map(|(name, korean)| Item { korean, ..item(name) }).collect();
-            if let Some(typed) = self.typed_name(&ws, query).filter(|t| !items.iter().any(|i| i.name == *t)) {
-                items.push(Item { typed: true, ..item(typed) });
-            }
-            let note = items.is_empty().then_some(Label::EmojiPickNothing);
-            return Some((ws, vec![Block { section: Section::Results, items, note }]));
-        }
-        let mut blocks = Vec::new();
-        let on_message: Vec<Item> = (drawn.iter())
-            .filter_map(|r| Some(Item { count: r.count, mine: r.mine, ..item(canonical(r.name.as_str())?) }))
-            .collect();
-        if !on_message.is_empty() {
-            blocks.push(Block { section: Section::Message, items: on_message, note: None });
         }
         // A workspace's own emoji its list no longer has is left out (kept while it has not come,
         // and while the list is cut at its cap, when it may be one sent as typed).
         let cut = customs.truncated(&ws);
         let lacked = |n: &str| cut && EmojiName::parse(n).is_some_and(|e| e.write_safe());
-        let keep = |n: &str| {
-            emoji::get(n).is_some() || names.as_ref().is_none_or(|all| all.binary_search(&n).is_ok() || lacked(n))
-        };
+        let keep = |n: &str| emoji::get(n).is_some() || !came || customs.has(&ws, n) || lacked(n);
         let frequent = self.emoji_use.top(&ws, FREQUENT, self.now_ts().secs(), keep);
-        blocks.push(Block { section: Section::Frequent, items: frequent.into_iter().map(item).collect(), note: None });
+        let query = pick.query.trim().trim_matches(':').to_string();
+        Some(Inputs { ws, query, drawn, frequent, customs: customs.rev(), size: self.size, pictures: self.images.on })
+    }
+
+    /// What the picker lists for `inputs`.
+    pub(super) fn emoji_pick_blocks(&self, inputs: &Inputs) -> Vec<Block> {
+        let ws = &inputs.ws;
+        let mine: HashSet<&str> = inputs.drawn.iter().filter(|r| r.2).map(|r| r.0.as_str()).collect();
+        let item =
+            |name: String| Item { mine: mine.contains(name.as_str()), name, count: 0, korean: None, typed: false };
+        let customs = &self.images.customs;
+        let names = customs.names(ws);
+        let query = inputs.query.as_str();
+        if !query.is_empty() {
+            let found = search(query, names.as_deref().unwrap_or_default());
+            let mut items: Vec<Item> = found.into_iter().map(|(name, korean)| Item { korean, ..item(name) }).collect();
+            if let Some(typed) = self.typed_name(ws, query).filter(|t| !items.iter().any(|i| i.name == *t)) {
+                items.push(Item { typed: true, ..item(typed) });
+            }
+            let note = items.is_empty().then_some(Label::EmojiPickNothing);
+            return vec![Block { section: Section::Results, items, note }];
+        }
+        let mut blocks = Vec::new();
+        let on_message: Vec<Item> = (inputs.drawn.iter())
+            .map(|(name, count, mine)| Item { count: *count, mine: *mine, ..item(name.clone()) })
+            .collect();
+        if !on_message.is_empty() {
+            blocks.push(Block { section: Section::Message, items: on_message, note: None });
+        }
+        let frequent = inputs.frequent.iter().cloned().map(item).collect();
+        blocks.push(Block { section: Section::Frequent, items: frequent, note: None });
         let (custom, note) = match &names {
             Some(all) => (all.iter().take(CUSTOM_MAX).map(|n| item((*n).to_string())).collect(), None),
-            None if customs.unavailable(&ws) => (Vec::new(), Some(Label::EmojiPickUnavailable)),
+            None if customs.unavailable(ws) => (Vec::new(), Some(Label::EmojiPickUnavailable)),
             None => (Vec::new(), Some(Label::EmojiPickLoading)),
         };
         if !custom.is_empty() || note.is_some() {
             blocks.push(Block { section: Section::Custom, items: custom, note });
         }
-        Some((ws, blocks))
+        blocks
     }
 
     /// `query` as a name to send as typed: one a reaction may carry, neither a standard emoji's

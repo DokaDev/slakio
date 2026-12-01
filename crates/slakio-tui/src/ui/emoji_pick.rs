@@ -32,7 +32,7 @@ use slakio_core::sanitize::Remote;
 pub(super) fn draw(f: &mut Frame, app: &App) {
     let Some(v) = app.emoji_pick_view() else { return };
     let t = &app.theme;
-    let highlighted = v.highlighted().and_then(|i| v.items.get(i));
+    let highlighted = v.highlighted().and_then(|i| v.built.items.get(i));
     let keys = if highlighted.is_some_and(|i| i.mine) { Label::EmojiPickKeysRemove } else { Label::EmojiPickKeys };
     let keys = app.i18n.label(keys);
     super::modal(f, app, v.rect, &app.i18n.label(Label::EmojiPickTitle), &keys);
@@ -45,7 +45,7 @@ pub(super) fn draw(f: &mut Frame, app: &App) {
         }
     }
     draw_input(f, app, &v);
-    let shown = v.lines.iter().enumerate().skip(v.top).take(usize::from(v.list.height));
+    let shown = v.built.lines.iter().enumerate().skip(v.top).take(usize::from(v.list.height));
     for (k, (_, line)) in shown.enumerate() {
         let row = Rect { y: v.list.y + k as u16, height: 1, ..v.list };
         match line {
@@ -127,7 +127,7 @@ fn draw_face(f: &mut Frame, app: &App, v: &PickView, face: &Face, x: u16, y: u16
 /// the accent; the highlighted one on the selection bar.
 fn draw_cell(f: &mut Frame, app: &App, v: &PickView, c: Cell, y: u16) {
     let t = &app.theme;
-    let Some(item) = v.items.get(c.item) else { return };
+    let Some(item) = v.built.items.get(c.item) else { return };
     let x = v.list.x + c.x;
     let face = app.emoji_face(&v.ws, &item.name);
     draw_face(f, app, v, &face, x, y);
@@ -145,7 +145,7 @@ fn draw_cell(f: &mut Frame, app: &App, v: &PickView, c: Cell, y: u16) {
 /// name typed that no list has, as "Use :name:".
 fn draw_result(f: &mut Frame, app: &App, v: &PickView, i: usize, row: Rect) {
     let t = &app.theme;
-    let Some(item) = v.items.get(i) else { return };
+    let Some(item) = v.built.items.get(i) else { return };
     let room = usize::from(row.width);
     if item.typed {
         let name = Remote::new(&item.name).line().as_str().to_string();

@@ -471,3 +471,27 @@ fn a_held_enter_opens_no_thread_once_the_picker_closed() {
     s.keys("enter");
     assert!(s.d.pane(PaneKind::Thread).is_some(), "{}", s.d.screen());
 }
+
+#[test]
+fn a_large_custom_list_is_built_once_per_change_not_per_event() {
+    let (mut s, _) = opened(&[]);
+    s.keys("e");
+    let lists = frame(&mut s);
+    let names: Vec<String> = (0..5_000).map(|i| format!("blob-{i}")).collect();
+    give_list(&mut s, &lists[0], &names.iter().map(String::as_str).collect::<Vec<_>>(), false);
+    s.d.screen();
+    let start = s.d.app.emoji_pick_builds();
+    s.d.type_text("b");
+    s.d.screen();
+    assert_eq!(s.d.app.emoji_pick_builds() - start, 1, "one search for one key typed");
+    for x in 0..40 {
+        s.d.mouse(MouseEventKind::Moved, x, 3);
+    }
+    s.keys("right right left");
+    s.d.screen();
+    assert_eq!(s.d.app.emoji_pick_builds() - start, 1, "none for the pointer moving or the highlight");
+    s.d.type_text("l");
+    s.d.screen();
+    assert_eq!(s.d.app.emoji_pick_builds() - start, 2, "another for the next key");
+    assert!(s.d.screen().contains(":blob-0:"), "{}", s.d.screen());
+}

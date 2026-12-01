@@ -16,7 +16,7 @@ mod items;
 mod view;
 
 pub use items::{Block, CUSTOM_MAX, FREQUENT, Item, RESULTS_MAX, Section, flat, search};
-pub use view::{Cell, Face, LIST_MAX, Line, PickView};
+pub use view::{Built, Cell, Face, LIST_MAX, Line, PickView};
 
 use super::App;
 use crate::action::EmojiPickAction;
@@ -29,6 +29,8 @@ use slakio_core::images::emoji::format as emoji_format;
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Target, Ts};
 use slakio_core::sanitize::Remote;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// How soon after the `Enter` that picked (or the last one dropped since) another `Enter` is the
@@ -58,12 +60,22 @@ pub(crate) struct EmojiPick {
     top: usize,
     /// The emoji a left press went down on (its index and name): let go on it, it is picked.
     pressed: Option<(usize, String)>,
+    /// The list as last built ([`view::Built`]).
+    built: RefCell<Option<Rc<view::Built>>>,
+    /// How many times the list was built.
+    builds: std::cell::Cell<u64>,
 }
 
 impl App {
     /// What is typed in the picker, while it is open.
     pub fn emoji_pick_query(&self) -> Option<&str> {
         self.reacting.pick.as_ref().map(|p| p.query.as_str())
+    }
+
+    /// Test driver: how many times the open picker's list was built (searched and laid out).
+    #[doc(hidden)]
+    pub fn emoji_pick_builds(&self) -> u64 {
+        self.reacting.pick.as_ref().map_or(0, |p| p.builds.get())
     }
 
     /// Open the picker over the selected message of the active pane. While no reaction may be
@@ -86,8 +98,18 @@ impl App {
         self.cmdline.close();
         self.tips.hush();
         self.emoji_use.want(target.workspace());
-        self.reacting.pick =
-            Some(EmojiPick { pane, target, ts, query: String::new(), at: 0, top: 0, chosen: None, pressed: None });
+        self.reacting.pick = Some(EmojiPick {
+            pane,
+            target,
+            ts,
+            query: String::new(),
+            at: 0,
+            top: 0,
+            chosen: None,
+            pressed: None,
+            built: RefCell::default(),
+            builds: std::cell::Cell::default(),
+        });
         self.pick_first();
     }
 
@@ -118,9 +140,7 @@ impl App {
 
     /// The highlight on the first emoji listed (the words changed).
     fn pick_first(&mut self) {
-        let first = self
-            .emoji_pick_blocks()
-            .and_then(|(_, b)| b.iter().find_map(|b| Some((b.section, b.items.first()?.name.clone()))));
+        let first = self.emoji_pick_built().and_then(|b| Some((*b.sections.first()?, b.items.first()?.name.clone())));
         if let Some(p) = self.reacting.pick.as_mut() {
             (p.at, p.top, p.chosen) = (0, 0, first);
         }
@@ -150,7 +170,7 @@ impl App {
     /// move first shows the highlight where it is drawn (`Enter` then sends that one).
     fn move_highlight(&mut self, a: EmojiPickAction) {
         let Some(v) = self.emoji_pick_view() else { return };
-        let last = v.items.len().saturating_sub(1);
+        let last = v.built.items.len().saturating_sub(1);
         let to = match a {
             _ if v.lost => Some(v.at),
             EmojiPickAction::Next => Some((v.at + 1).min(last)),
@@ -178,7 +198,7 @@ impl App {
     fn pick_highlighted(&mut self, now: Instant) {
         // Nothing found, or the one chosen gone: nothing to pick, the picker stays.
         let view = self.emoji_pick_view();
-        let Some(item) = view.and_then(|v| v.items.get(v.highlighted()?).cloned()) else { return };
+        let Some(item) = view.and_then(|v| v.built.items.get(v.highlighted()?).cloned()) else { return };
         self.pick_item(item, now);
         self.reacting.picked_enter = Some(now);
     }
@@ -211,6 +231,18 @@ impl App {
 
     /// The mouse over the picker. `true` when the screen changed.
     pub(in crate::app) fn emoji_pick_mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
+        // The pointer moving (and any other button) does nothing here: nothing to look up.
+        let wanted = matches!(
+            m.kind,
+            MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::Down(MouseButton::Left)
+                | MouseEventKind::Drag(MouseButton::Left)
+                | MouseEventKind::Up(MouseButton::Left)
+        );
+        if !wanted {
+            return false;
+        }
         let Some(v) = self.emoji_pick_view() else { return false };
         let at = Position { x: m.column, y: m.row };
         let hit = v.item_at(at);
@@ -220,7 +252,7 @@ impl App {
             MouseEventKind::ScrollUp => self.emoji_pick_action(EmojiPickAction::Up, now),
             MouseEventKind::Down(MouseButton::Left) if !v.rect.contains(at) => self.reacting.pick = None,
             MouseEventKind::Down(MouseButton::Left) => {
-                p.pressed = hit.and_then(|i| Some((i, v.items.get(i)?.name.clone())));
+                p.pressed = hit.and_then(|i| Some((i, v.built.items.get(i)?.name.clone())));
                 let Some(i) = hit else { return false };
                 (p.at, p.chosen) = (i, v.id(i));
             }
@@ -232,7 +264,7 @@ impl App {
             // have moved meanwhile): that one is sent.
             MouseEventKind::Up(MouseButton::Left) => {
                 let Some((_, name)) = p.pressed.take() else { return false };
-                if let Some(item) = hit.and_then(|i| v.items.get(i)).filter(|item| item.name == name) {
+                if let Some(item) = hit.and_then(|i| v.built.items.get(i)).filter(|item| item.name == name) {
                     self.pick_item(item.clone(), now);
                 }
             }
@@ -244,7 +276,7 @@ impl App {
     /// The picker goes once its message is gone (its pane closed, or showing another
     /// conversation), so it never takes a key unseen.
     pub(in crate::app) fn forget_unseen_pick(&mut self) {
-        if self.reacting.pick.is_some() && self.emoji_pick_blocks().is_none() {
+        if self.reacting.pick.is_some() && self.emoji_pick_inputs().is_none() {
             self.reacting.pick = None;
         }
     }
