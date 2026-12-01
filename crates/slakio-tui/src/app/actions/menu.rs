@@ -1,7 +1,8 @@
 //! The menu of a message's actions (`m m`, a right-click on a message): the actions the message
 //! offers ([`super::offered`]), one per row with its key after `m`, in a small box hanging from
-//! the message's first row. `j`/`k` and the arrows move, `Enter` runs the row under the cursor,
-//! an action's own key runs it, `Esc`, `q` and `Ctrl+C` close. With the mouse: a release over
+//! the message's first row. It opens on the first row that sends nothing (a stray `Enter` never
+//! reacts). `j`/`k` and the arrows move, `Enter` runs the row under the cursor (so the thread's
+//! row shows no key of its own), an action's own key runs it, `Esc`, `q` and `Ctrl+C` close. With the mouse: a release over
 //! the row pressed runs it, a press outside closes it. It takes the keys before any context,
 //! as the list of files does ([`crate::app::files`]), so a Korean input source's jamo work too.
 
@@ -10,7 +11,7 @@ use crate::action::{Action, LinksAction, PaneAction};
 use crate::app::Focus;
 use crate::keymap::{Ctx, KeyChord, parse_keys};
 use crate::text::width;
-use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::layout::PaneId;
@@ -55,7 +56,8 @@ impl App {
         let items: Vec<&'static MessageAction> = offered(ctx).filter(|a| a.action != MENU).collect();
         let quick = self.quick_reactions(&ws);
         let anchor = self.message_anchor(pane, i);
-        self.menu = Some(Menu { pane, ts, items, quick, cursor: 0, pressed: None, anchor });
+        let cursor = items.iter().position(|a| !a.write).unwrap_or(0);
+        self.menu = Some(Menu { pane, ts, items, quick, cursor, pressed: None, anchor });
         true
     }
 
@@ -100,7 +102,12 @@ impl App {
         let Some(m) = self.menu.as_ref() else { return Vec::new() };
         (m.items.iter())
             .map(|a| {
-                let key = self.menu_key_of(a.action).map_or_else(|| a.key.to_string(), |k| k.label());
+                // `Enter` runs the row under the cursor here, not this one row.
+                let key = match self.menu_key_of(a.action) {
+                    Some(k) if k.code == KeyCode::Enter => String::new(),
+                    None if a.key == "enter" => String::new(),
+                    k => k.map_or_else(|| a.key.to_string(), |k| k.label()),
+                };
                 let label = match a.action {
                     Action::Pane(PaneAction::QuickReact(n)) => (m.quick.get(usize::from(n).wrapping_sub(1)))
                         .map_or_else(String::new, |name| format!("{}  :{name}:", drawn_emoji(name))),

@@ -232,8 +232,10 @@ fn m_m_and_right_click_open_the_full_list_and_right_click_selects() {
 #[test]
 fn the_menu_runs_the_row_under_its_cursor_an_actions_key_or_a_click() {
     let mut s = ready(true);
-    // Enter: the first row, the first quick reaction.
+    // Enter: the row under the cursor, moved up to the first quick reaction.
     s.keys("m m");
+    s.keys("k k k k");
+    assert_eq!(s.d.app.message_menu().map(|m| m.cursor), Some(0));
     s.keys("enter");
     assert_eq!(writes(&s), [("eyes".to_string(), true)]);
     assert!(s.d.app.message_menu().is_none());
@@ -241,7 +243,7 @@ fn the_menu_runs_the_row_under_its_cursor_an_actions_key_or_a_click() {
     copied(&mut s);
     s.keys("m m");
     s.keys("j");
-    assert_eq!(s.d.app.message_menu().map(|m| m.cursor), Some(1));
+    assert_eq!(s.d.app.message_menu().map(|m| m.cursor), Some(5));
     s.keys("y");
     assert_eq!(copied(&mut s), ["hello"]);
     // A click on a row: run on its release over the same row.
@@ -261,6 +263,19 @@ fn the_menu_runs_the_row_under_its_cursor_an_actions_key_or_a_click() {
     assert!(s.d.app.message_menu().is_none());
     assert!(copied(&mut s).is_empty());
     assert_eq!(writes(&s).len(), 1);
+}
+
+#[test]
+fn the_menu_opens_on_a_read_row_and_enter_there_sends_nothing() {
+    let mut s = ready(true);
+    s.keys("m m");
+    let cursor = s.d.app.message_menu().map(|m| m.cursor).expect("the menu");
+    let rows = s.d.app.menu_rows();
+    assert_eq!(rows[cursor], (String::new(), "Open the thread (with none selected: write)".to_string()), "{rows:?}");
+    assert!(rows.iter().all(|(k, _)| k != "Enter"), "Enter runs the row under the cursor: {rows:?}");
+    s.keys("enter");
+    assert!(writes(&s).is_empty(), "m m then Enter never writes");
+    assert!(s.d.app.message_menu().is_none());
 }
 
 #[test]
