@@ -157,7 +157,11 @@ impl App {
     /// What decides the actions the message at `ts` of pane `pane` offers; `None` when it is
     /// not there.
     pub(crate) fn action_ctx_of(&self, pane: PaneId, ts: Ts) -> Option<ActionCtx> {
-        let p = self.work.pane(pane)?;
+        self.action_ctx_in(self.work.pane(pane)?, ts)
+    }
+
+    /// [`App::action_ctx_of`] for pane `p`.
+    pub(crate) fn action_ctx_in(&self, p: &super::pane::Pane, ts: Ts) -> Option<ActionCtx> {
         let m = self.work.timeline(p).items.iter().find(|m| m.ts == ts)?;
         Some(ActionCtx {
             writes: self.writes_allowed(),
@@ -200,9 +204,11 @@ impl App {
         }
     }
 
-    /// The quick reactions of workspace `ws`: the emoji names its user reacts with most.
+    /// The quick reactions of workspace `ws`: the emoji names its user reacts with most, from
+    /// what is held (the strip, the guide and the menu never ask for the workspace's own emoji
+    /// list nor for a picture).
     pub fn quick_reactions(&self, ws: &WorkspaceId) -> Vec<String> {
-        self.frequent_emoji(ws, QUICK)
+        self.frequent_emoji_held(ws, QUICK)
     }
 
     /// The quick reactions of the active pane's workspace as drawn: each emoji, or `:name:` for

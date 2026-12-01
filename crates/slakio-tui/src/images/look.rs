@@ -106,6 +106,20 @@ impl Images {
         self.look_as(ws, &source, Shape::BigEmoji)
     }
 
+    /// The picture id of the emoji at `address` when its two cells are in the terminal already,
+    /// counted as on screen; never asked for (`None`: drawn as its name instead).
+    pub fn peek_emoji(&self, address: &str) -> Option<u32> {
+        let key = (Source::Emoji(address.to_string()), Shape::Emoji);
+        match self.entries.get(&key).filter(|_| self.on) {
+            Some(Entry::Ready { id, cols: 2, rows: 1, .. }) => {
+                let id = *id;
+                self.drawn.borrow_mut().push((key, true));
+                Some(id)
+            }
+            _ => None,
+        }
+    }
+
     /// Where what frames note stands now: what is noted after it, until a later mark, can be
     /// said to be only laid out ([`Images::not_shown`]).
     pub fn mark(&self) -> Mark {

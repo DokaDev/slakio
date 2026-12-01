@@ -44,6 +44,16 @@ impl Theme {
     /// would hide, take the body color so it stays readable on the bar; bold, and the cells the
     /// theme [keeps](Self::keeps), stay.
     pub fn paint_selection(&self, buf: &mut Buffer, row: Rect, how: Selection) {
+        self.paint_selection_with(buf, row, how, true);
+    }
+
+    /// [`Theme::paint_selection`] over some cells of a row painted already (the strip of a
+    /// message's actions drawn on it after): their colours alone, no mark in the gutter.
+    pub fn paint_selection_cells(&self, buf: &mut Buffer, cells: Rect, how: Selection) {
+        self.paint_selection_with(buf, cells, how, false);
+    }
+
+    fn paint_selection_with(&self, buf: &mut Buffer, row: Rect, how: Selection, mark: bool) {
         let row = row.intersection(buf.area);
         if row.is_empty() {
             return;
@@ -92,7 +102,7 @@ impl Theme {
             (_, Selection::Unfocused) => Some(self.muted()),
             (_, Selection::Visual) => Some(self.key()),
         };
-        if let Some(style) = gutter {
+        if let Some(style) = gutter.filter(|_| mark) {
             let cell = &mut buf[(row.x, row.y)];
             cell.set_symbol(GUTTER);
             cell.set_style(style);

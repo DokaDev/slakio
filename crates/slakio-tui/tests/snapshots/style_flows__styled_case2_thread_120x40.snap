@@ -1,13 +1,14 @@
 ---
 source: crates/slakio-tui/tests/style_flows.rs
+assertion_line: 348
 expression: screen_styled(&d)
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#long-threads ────────────────────────────────────┬ ▌⤷ Thread · #long-threads ───── × ╮
     [bdr 0..1] [mut 1..2] [ws 2..3] [mut 3..17] [mut B 17..18] [err B 18..21] [mut 21..22] [bdr 22..32] [ws 32..33] [mut 33..47] [bdr 47..83] [acc 83..85] [ws 85..86] [ B 86..111] [acc 111..120]
 │▎Home                   @24 ││ ─────────────────── 2026-01-06 ─────────────────── │                                   │
     [bdr 0..1] [acc B 1..2] [ B 2..25] [err B 25..28] [ B 28..29] [bdr 29..31] [dim 32..82] [acc 83..84] [acc 119..120]
-│ DMs                    ●11 ││ JL  Jiyoung Lee  07:23                             │ MJ  Mia Jang  03:17               │
-    [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..32] [av/av B 32..34] [/cl 34..36] [/cl B 36..47] [/cl 47..83] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
+│ DMs                    ●11 ││ JL  Jiyoung Lee  07:23         👀 ✅ 🙏 [+] > ...  │ MJ  Mia Jang  03:17               │
+    [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..32] [av/av B 32..34] [/cl 34..36] [/cl B 36..47] [/cl 47..64] [/cl 65..67] [/cl 68..70] [/cl 71..83] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
 │ Activity               @36 ││     We waiting waiting now index a the a the       │     Staging fine invoice release  │
     [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..83] [acc 83..84] [acc 119..120]
 │ Files                      ││     release                                        │     merge                         │

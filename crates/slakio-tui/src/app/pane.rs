@@ -163,16 +163,19 @@ pub struct LinkSpot {
 }
 
 /// What a tip is about ([`TipSpot`]): a reaction of a message (its number among the message's
-/// reactions), or a workspace's own emoji drawn as its picture in the message's text (its name).
+/// reactions), a workspace's own emoji drawn as its picture in the message's text (its name), or
+/// an item of the message's strip of actions ([`crate::app::actions`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tip {
     Reaction(usize),
     Emoji(String),
+    Action(crate::action::Action),
 }
 
 /// Something of a message as last drawn that has a tip, for the mouse: its row, its cells
 /// `[x0, x1)`, its message and what it is; a reaction chip's emoji name as drawn (empty for
-/// anything else), so a chip whose emoji changed in place has moved.
+/// anything else but a quick reaction of the strip), so a chip whose emoji changed in place has
+/// moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TipSpot {
     pub y: u16,
@@ -243,6 +246,16 @@ pub struct Pane {
     /// When its reaction chips (or emoji pictures) were last drawn where they were not before,
     /// by drawing: a release on a chip just after only selects its message.
     pub chips_moved: Cell<Option<std::time::Instant>>,
+    /// The message its strip of actions is drawn on, by drawing, and the quick reactions it
+    /// shows there: kept while the strip stays on that message, so they never move under the
+    /// pointer.
+    pub strip: RefCell<Option<(Ts, Vec<String>)>>,
+    /// The message the strip was drawn on last (`None`: no strip), by drawing.
+    pub strip_on: Cell<Option<Ts>>,
+    /// When the strip last came onto a message, and when its items were last drawn where they
+    /// were not before, by drawing: a release on one just after only selects its message.
+    pub strip_came: Cell<Option<std::time::Instant>>,
+    pub strip_moved: Cell<Option<std::time::Instant>>,
     /// When the keyboard last came to it, as a count of its moves (`0`: never): a move by place
     /// prefers the pane it came from.
     pub focused_at: u64,
@@ -280,6 +293,10 @@ impl Pane {
             tips: RefCell::new(Vec::new()),
             links_moved: Cell::new(None),
             chips_moved: Cell::new(None),
+            strip: RefCell::new(None),
+            strip_on: Cell::new(None),
+            strip_came: Cell::new(None),
+            strip_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
             by_date: false,

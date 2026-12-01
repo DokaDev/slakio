@@ -44,12 +44,14 @@
 //! cells are written last, in the picture's id colour on the box's surface, and nothing is drawn
 //! over them: a popup hides the tip.
 
+use crate::action::{Action, PaneAction};
 use crate::app::App;
 use crate::app::pane::{Tip, TipSpot};
 use crate::app::tips::detail::Row;
 use crate::app::tips::{StatusSpot, Under, words};
 use crate::images::decode::{BIG_EMOJI_COLS, BIG_EMOJI_ROWS};
 use crate::images::{Look, graphics};
+use crate::keymap::Ctx;
 use crate::text::{clip, width, wrap_kept};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -57,7 +59,7 @@ use ratatui::style::Style;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
-use slakio_core::i18n::Label;
+use slakio_core::i18n::{Label, Msg};
 use slakio_core::layout::PaneId;
 use slakio_core::model::WorkspaceId;
 
@@ -106,6 +108,7 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
     let m = app.work.timeline(pane).items.iter().find(|m| m.ts == spot.ts)?;
     match &spot.tip {
         Tip::Emoji(name) => Some((format!(":{name}:"), String::new(), Vec::new())),
+        Tip::Action(action) => Some((String::new(), action_words(app, *action, &spot.name), Vec::new())),
         Tip::Reaction(i) => {
             let drawn = app.drawn_reactions(&pane.target, m);
             let r = drawn.get(*i)?;
@@ -115,6 +118,23 @@ fn message_words(app: &App, id: PaneId, spot: &TipSpot) -> Option<(String, Strin
             let keep = words::kept(&app.i18n, &who);
             Some((crate::emoji::get(name).unwrap_or_default().to_string(), text, keep))
         }
+    }
+}
+
+/// What the tip over an item of a strip of actions says: what it does, and its key
+/// ("Add reaction · e"); a quick reaction's names its emoji (`name`).
+fn action_words(app: &App, action: Action, name: &str) -> String {
+    let what = match action {
+        Action::Pane(PaneAction::QuickReact(_)) => {
+            app.i18n.msg(&Msg::StripReactWith { emoji: format!(":{name}:") }).to_string()
+        }
+        Action::Pane(PaneAction::EmojiPick) => app.i18n.label(Label::StripAddReaction).to_string(),
+        Action::Pane(PaneAction::OpenThread) => app.i18n.label(Label::StripOpenThread).to_string(),
+        _ => app.i18n.label(Label::StripMore).to_string(),
+    };
+    match crate::keymap::hints::key_label(&app.keymap, action, Ctx::PaneNormal) {
+        Some(keys) => format!("{what} · {keys}"),
+        None => what,
     }
 }
 
@@ -150,6 +170,7 @@ fn message_picture(app: &App, id: PaneId, spot: &TipSpot) -> Option<(WorkspaceId
     let name = match &spot.tip {
         Tip::Emoji(name) => name.as_str(),
         Tip::Reaction(i) => drawn.get(*i)?.name.as_str(),
+        Tip::Action(_) => return None,
     };
     let ws = pane.target.workspace();
     let address = super::timeline::custom::address(app, ws, name, &m.emoji_pictures)?;

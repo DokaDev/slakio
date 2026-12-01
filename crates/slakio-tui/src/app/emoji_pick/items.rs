@@ -159,12 +159,18 @@ impl App {
     /// The `n` emoji the user of workspace `ws` reacts with most ([`crate::emoji_use::EmojiUse::top`]),
     /// for "Frequently used" and the quick reactions.
     pub(in crate::app) fn frequent_emoji(&self, ws: &WorkspaceId, n: usize) -> Vec<String> {
+        if !self.images.customs.came(ws) {
+            // Asked once; a failed list again once its wait is over.
+            self.images.customs.want(ws);
+        }
+        self.frequent_emoji_held(ws, n)
+    }
+
+    /// [`App::frequent_emoji`] from what is held, the workspace's own emoji list never asked
+    /// for (the quick reactions of the strip, the guide and the menu ask for nothing).
+    pub(in crate::app) fn frequent_emoji_held(&self, ws: &WorkspaceId, n: usize) -> Vec<String> {
         let customs = &self.images.customs;
         let came = customs.came(ws);
-        if !came {
-            // Asked once; a failed list again once its wait is over.
-            customs.want(ws);
-        }
         // A workspace's own emoji its list no longer has is left out (kept while it has not come,
         // and while the list is cut at its cap, when it may be one sent as typed).
         let cut = customs.truncated(ws);

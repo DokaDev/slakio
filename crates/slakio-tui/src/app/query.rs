@@ -129,7 +129,14 @@ impl<'a> PaneRef<'a> {
 
     /// The reactions and emoji pictures drawn last, top down, each where it is.
     pub fn tip_spots(self) -> Vec<super::pane::TipSpot> {
-        self.pane.tips.borrow().clone()
+        let strip = |t: &&super::pane::TipSpot| matches!(t.tip, super::pane::Tip::Action(_));
+        self.pane.tips.borrow().iter().filter(|t| !strip(t)).cloned().collect()
+    }
+
+    /// The items of the strip of actions drawn last, left to right, each where it is.
+    pub fn strip_spots(self) -> Vec<super::pane::TipSpot> {
+        let strip = |t: &&super::pane::TipSpot| matches!(t.tip, super::pane::Tip::Action(_));
+        self.pane.tips.borrow().iter().filter(strip).cloned().collect()
     }
 
     /// What its composer holds.

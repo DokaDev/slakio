@@ -17,7 +17,7 @@
 use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
 use crate::action::{Action, PaneAction};
 use crate::app::composer::View;
-use crate::app::pane::Pane;
+use crate::app::pane::{Pane, Tip, TipSpot};
 use crate::app::shell::Region;
 use crate::app::{App, Focus, PaneHandle};
 use crate::keymap::Ctx;
@@ -135,16 +135,26 @@ fn join(f: &mut Frame, layout: &FrameLayout, titles: &[(u16, u16, u16)]) {
     }
 }
 
-/// Draw `pane`'s messages in `area`, and note `now` when its links or its chips are drawn where
-/// they were not before (a click there just after only selects).
+/// Draw `pane`'s messages in `area`, and note `now` when its links, its chips or the items of its
+/// strip of actions are drawn where they were not before, and when the strip comes onto a
+/// message (a click there just after only selects).
 fn draw_messages(f: &mut Frame, app: &App, pane: &Pane, (area, focused): (Rect, bool), now: Instant) {
-    let (links, chips) = (pane.links.borrow().clone(), pane.tips.borrow().clone());
+    let strip = |t: &TipSpot| matches!(t.tip, Tip::Action(_));
+    let split = |pane: &Pane| -> (Vec<TipSpot>, Vec<TipSpot>) { pane.tips.borrow().iter().cloned().partition(strip) };
+    let (links, (items, chips), on) = (pane.links.borrow().clone(), split(pane), pane.strip_on.get());
     timeline::draw(f, app, pane, area, focused);
     if *pane.links.borrow() != links {
         pane.links_moved.set(Some(now));
     }
-    if *pane.tips.borrow() != chips {
+    let (items_now, chips_now) = split(pane);
+    if chips_now != chips {
         pane.chips_moved.set(Some(now));
+    }
+    if items_now != items {
+        pane.strip_moved.set(Some(now));
+    }
+    if pane.strip_on.get() != on && pane.strip_on.get().is_some() {
+        pane.strip_came.set(Some(now));
     }
 }
 

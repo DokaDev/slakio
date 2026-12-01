@@ -66,6 +66,24 @@ pub(in crate::app) struct Clicks {
     input: Option<Instant>,
 }
 
+impl Clicks {
+    /// The terminal said it lost the focus, and has not said it got it back.
+    pub(in crate::app) fn away(&self) -> bool {
+        self.away
+    }
+
+    /// A press now would be the user's: the terminal says when it has the focus, or input came
+    /// within [`IDLE`].
+    pub(in crate::app) fn fresh(&self, now: Instant) -> bool {
+        self.focus_seen || self.input.is_some_and(|t| now.duration_since(t) <= IDLE)
+    }
+
+    /// The terminal has had the focus for [`FOCUS_SETTLE`] at `now`.
+    pub(in crate::app) fn focused(&self, now: Instant) -> bool {
+        !self.away && self.gained.is_none_or(|t| now.duration_since(t) >= FOCUS_SETTLE)
+    }
+}
+
 impl App {
     /// The reaction chip drawn at `at`, in a pane's messages.
     pub(super) fn chip_at(&self, at: Position) -> Option<Chip> {
@@ -91,8 +109,7 @@ impl App {
         let c = &mut self.pointer.clicks;
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let fresh = c.focus_seen || c.input.is_some_and(|t| now.duration_since(t) <= IDLE);
-                let armed = fresh && settled;
+                let armed = c.fresh(now) && settled;
                 c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine });
             }
             MouseEventKind::Up(MouseButton::Left) => {}
@@ -111,8 +128,7 @@ impl App {
         }
         let last = self.pointer.clicks.released.replace((now, press.chip.clone()));
         let repeat = last.is_some_and(|(t, c)| c == press.chip && now.duration_since(t) <= DOUBLE_CLICK);
-        let c = &self.pointer.clicks;
-        let focused = !c.away && c.gained.is_none_or(|t| now.duration_since(t) >= FOCUS_SETTLE);
+        let focused = self.pointer.clicks.focused(now);
         // The user's own reaction on it came or went since the press (an echo, an answer).
         let flipped = self.chip_mine(&press.chip) != press.mine;
         let Chip { pane, ts, index, name } = press.chip;
@@ -141,15 +157,20 @@ impl App {
         moved.is_none_or(|t| now.duration_since(t) >= LINK_SETTLE)
     }
 
-    /// The terminal got (`gained`) or lost the focus at `now`. `true` when the screen changed.
+    /// The terminal got (`gained`) or lost the focus at `now`. `true` when the screen changed
+    /// (a strip of actions comes back with the focus, and goes with it).
     pub(in crate::app) fn focus_changed(&mut self, gained: bool, now: Instant) -> bool {
         let c = &mut self.pointer.clicks;
+        let was_away = c.away;
         (c.focus_seen, c.away, c.press) = (true, !gained, None);
+        self.pointer.strip.end();
         if gained {
-            c.gained = Some(now);
-            return false;
+            self.pointer.clicks.gained = Some(now);
+            return was_away && self.strip_allowed();
         }
-        self.pointer_gone()
+        let strip =
+            self.work.ids().into_iter().any(|id| self.work.pane(id).is_some_and(|p| p.strip_on.get().is_some()));
+        self.pointer_gone() || strip
     }
 
     /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
@@ -160,6 +181,7 @@ impl App {
         c.input = Some(now);
         if !mouse {
             (c.press, c.away) = (None, false);
+            self.pointer.strip.end();
         }
     }
 }
