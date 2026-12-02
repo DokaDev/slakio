@@ -7,8 +7,8 @@
 //! world in memory only: every page answered after it shows the user's own reaction as asked.
 
 use slakio_core::backend::{
-    ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Hit, Notice, NoticeKind,
-    Page, Reacted, Request, SEARCH_PAGE, WriteOutcome,
+    ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Generation, Hit, Notice,
+    NoticeKind, Page, Reacted, Request, SEARCH_PAGE, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ConversationId, Message, Reaction, Target, Ts, WorkspaceId};
@@ -71,17 +71,7 @@ impl Backend for DemoBackend {
                 let ws = request.workspace.clone().unwrap_or_else(|| self.world.snapshot().workspaces[0].id.clone());
                 self.activity(ws, cursor)
             }
-            Command::Download { file, dir, max } => {
-                let size = file.size.unwrap_or(0);
-                let event = Event::Progress { file: file.id.clone(), got: 0, total: file.size };
-                self.ready.push_back(Envelope { generation: request.id, event });
-                match save(&file, &dir, max, size) {
-                    Ok((done, bytes)) => {
-                        Event::Downloaded { file: file.id, path: done.path, bytes, unmarked: done.unmarked }
-                    }
-                    Err(kind) => Event::Failed { request: request.id, kind, detail: "demo download".to_string() },
-                }
-            }
+            Command::Download { file, dir, max } => self.download(request.id, file, &dir, max),
             // The world's invented pictures, by their addresses' paths.
             Command::Image { source, max, .. } => {
                 let path = source.address().split_once(".com").map_or("", |(_, p)| p);
@@ -119,6 +109,11 @@ impl Backend for DemoBackend {
                 };
                 Event::Reacted(Box::new(Reacted { request: request.id, conversation, ts, name, add, outcome }))
             }
+            // Not answered from the world yet: refused, nothing sent.
+            command @ (Command::Post(_) | Command::Recheck { .. }) => {
+                let refused = slakio_core::backend::refused(&Request { command, ..request }, FailKind::ReadOnly, "");
+                return self.ready.push_back(refused);
+            }
             // A change that does not apply changes nothing; the answer is the list as it is.
             Command::Save { item, change } => {
                 self.world.change_saved(&item, change);
@@ -137,6 +132,20 @@ impl Backend for DemoBackend {
 
     fn poll(&mut self) -> Option<Envelope> {
         self.ready.pop_front()
+    }
+}
+
+impl DemoBackend {
+    /// Download `file` (request `id`) into `dir`, at most `max` bytes: how much came (none
+    /// yet) told first, then how it ended.
+    fn download(&mut self, id: Generation, file: slakio_core::model::File, dir: &std::path::Path, max: u64) -> Event {
+        let size = file.size.unwrap_or(0);
+        let event = Event::Progress { file: file.id.clone(), got: 0, total: file.size };
+        self.ready.push_back(Envelope { generation: id, event });
+        match save(&file, dir, max, size) {
+            Ok((done, bytes)) => Event::Downloaded { file: file.id, path: done.path, bytes, unmarked: done.unmarked },
+            Err(kind) => Event::Failed { request: id, kind, detail: "demo download".to_string() },
+        }
     }
 }
 

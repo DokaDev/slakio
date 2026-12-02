@@ -218,6 +218,8 @@ impl App {
             // A download stopped answers for itself.
             Event::Cancelled { .. } => false,
             Event::Reacted(r) => self.on_reacted(&r, now),
+            // Nothing here posts or reads back a post yet.
+            Event::Posted(_) | Event::Rechecked(_) => false,
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             // A workspace's user groups: its text is drawn again with their handles.

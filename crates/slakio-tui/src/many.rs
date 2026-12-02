@@ -39,7 +39,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Catchup { target, .. }
         | Command::Around { target, .. }
         | Command::Dated { target, .. }
-        | Command::Reread { target, .. } => Some(target.workspace()),
+        | Command::Reread { target, .. }
+        | Command::Recheck { target, .. } => Some(target.workspace()),
         Command::Boot
         | Command::Save { .. }
         | Command::Search { .. }
@@ -49,7 +50,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Image { .. }
         | Command::Emoji
         | Command::Groups
-        | Command::React { .. } => request.workspace.as_ref(),
+        | Command::React { .. }
+        | Command::Post(_) => request.workspace.as_ref(),
     }
 }
 

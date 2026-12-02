@@ -15,9 +15,11 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 mod activity;
+mod post;
 mod sections;
 mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
+pub use post::{Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked};
 pub use write::{Reacted, WriteOutcome, refused};
 
 /// Which request an event answers. The UI bumps it for every new request of the same kind and
@@ -46,8 +48,9 @@ pub struct Capabilities {
     /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that changes
     /// nothing else may still react.
     pub reactions: bool,
-    /// Messages and thread replies can be sent; without it none is. Apart from
-    /// [`Capabilities::read_only`]: a backend that saves nothing may still post.
+    /// Messages and thread replies can be sent ([`Command::Post`]); without it, one is refused
+    /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that saves
+    /// nothing may still post.
     pub messages: bool,
 }
 
@@ -122,6 +125,15 @@ pub enum Command {
     /// to settle a reaction whose outcome is unknown: answered with [`Event::History`], read in
     /// the background. Like a catch-up, it never waits for or supersedes a page of the target.
     Reread { target: Target, at: Ts },
+    /// Send `post` once, as the user of the request's workspace (`Request::workspace` must name
+    /// the post's): answered with [`Event::Posted`], never `Failed`, and never sent again by
+    /// the backend.
+    Post(Box<Post>),
+    /// What `target` holds from `oldest` on (its newest when `None`), read again to settle a post
+    /// whose end is not known: answered with [`Event::Rechecked`], or `Failed`. Always asks
+    /// Slack (never what was kept of a thread), in the background; it never supersedes nor is
+    /// superseded, and nothing keeps its answer.
+    Recheck { target: Target, oldest: Option<Ts> },
 }
 
 impl Command {
@@ -141,8 +153,9 @@ impl Command {
             | Command::Image { .. }
             | Command::Emoji
             | Command::Groups
-            | Command::Reread { .. } => false,
-            Command::Save { .. } | Command::React { .. } => true,
+            | Command::Reread { .. }
+            | Command::Recheck { .. } => false,
+            Command::Save { .. } | Command::React { .. } | Command::Post(_) => true,
         }
     }
 }
@@ -351,6 +364,11 @@ pub enum Event {
     /// How a [`Command::React`] ended ([`Reacted`]). A write's only answer: it is never
     /// [`Event::Failed`], so nothing that asks again after a failure ever sees it.
     Reacted(Box<Reacted>),
+    /// How a [`Command::Post`] ended ([`Posted`]). Like a reaction's, a post's only answer:
+    /// never [`Event::Failed`].
+    Posted(Box<Posted>),
+    /// What a [`Command::Recheck`] read ([`Rechecked`]).
+    Rechecked(Box<Rechecked>),
 }
 
 /// What a backend's live updates tell of a workspace.

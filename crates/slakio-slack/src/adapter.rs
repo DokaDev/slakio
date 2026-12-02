@@ -288,11 +288,13 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             // The user groups ([`crate::groups`]), on a task of their own.
             Command::Groups => _ = spawn_once(&mut tasks, tx, id, None, crate::groups::groups(client, ctx)),
             Command::React { conversation, ts, name, add } => {
-                react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add));
+                react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add))
             }
-            // Nothing here saves: refused before anything is sent, whatever the capabilities say.
-            Command::Save { .. } => {
-                if end.tx.send(Envelope::failed(id, FailKind::ReadOnly, "")).await.is_err() {
+            // Nothing here saves (whatever the capabilities say), nor posts or reads a post back
+            // yet: refused before anything is sent.
+            command @ (Command::Save { .. } | Command::Post(_) | Command::Recheck { .. }) => {
+                let request = Request { id, workspace: None, command };
+                if end.tx.send(refused(&request, FailKind::ReadOnly, "")).await.is_err() {
                     return;
                 }
             }
