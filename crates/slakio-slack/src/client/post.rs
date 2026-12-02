@@ -69,6 +69,9 @@ pub const REFUSED: &[&str] = &[
     "restricted_action_read_only_channel",
     "restricted_action_thread_locked",
     "restricted_action_thread_only_channel",
+    "slack_connect_canvas_sharing_blocked",
+    "slack_connect_file_link_sharing_blocked",
+    "slack_connect_lists_sharing_blocked",
     "team_access_not_granted",
 ];
 
@@ -160,7 +163,7 @@ fn outcome(raw: &Raw, call: &PostCall) -> PostOutcome {
                 }
                 _ if code == "rate_limited" => PostOutcome::Refused(SlackError::RateLimited { retry_after: after() }),
                 e @ SlackError::Auth { .. } => PostOutcome::Refused(e),
-                e if REFUSED.contains(&code) || code.starts_with("slack_connect_") => PostOutcome::Refused(e),
+                e if REFUSED.contains(&code) => PostOutcome::Refused(e),
                 e => PostOutcome::Unknown(e),
             }
         }

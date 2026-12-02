@@ -287,17 +287,7 @@ impl Governor {
             None if is_post(method) => return Err(SlackError::NotAllowed { method: method.name().to_string() }),
             place => place.filter(|_| is_post(method)),
         };
-        if let Some((wait, queued)) = self.count_write(lane, method, place)? {
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = self.stopped() => return Err(off()),
-            }
-            drop(queued);
-            if !self.is_on() {
-                return Err(off());
-            }
-            self.writes_open(method)?;
-        }
+        let queued = self.count_write(lane, method, place)?;
         let write = tokio::select! {
             slot = Arc::clone(&lane.write_slots).acquire_owned() => slot.ok(),
             () = self.stopped() => None,
@@ -319,6 +309,24 @@ impl Governor {
                 Admitted { _slot: Some(slot.ok_or_else(off)?), _kept: None, _lane: Some(write) }
             }
         };
+        // A post takes its conversation's turn last, holding every slot it needs, so the turn is
+        // when it is sent: the one before it to the same place was sent (and answered) by now,
+        // since the lane sends one write at a time.
+        if let (Some(place), Some(queued)) = (place, queued) {
+            let wait = {
+                let mut c = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+                posts::take_turn(&mut c.writes.places, place, self.clock.now(), self.limits.post_conversation_spacing)
+            };
+            if !wait.is_zero() {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = self.stopped() => return Err(off()),
+                }
+                drop(queued);
+                // What may have changed while it waited (the client looks again before sending).
+                self.writes_open(method)?;
+            }
+        }
         if !self.is_on() {
             return Err(off());
         }
@@ -333,7 +341,7 @@ impl Governor {
         lane: &Lane,
         method: WriteMethod,
         place: Option<PostPlace<'_>>,
-    ) -> Result<Option<(Duration, posts::Queued<'_>)>, SlackError> {
+    ) -> Result<Option<posts::Queued<'_>>, SlackError> {
         let now = self.clock.now();
         let mut c = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         self.closed(&c.writes, method)?;
@@ -368,7 +376,7 @@ impl Governor {
         if c.writes.all.push(now, l.write_per_process) {
             self.lock_writes();
         }
-        Ok(place.and_then(|place| posts::take_turn(self, &mut c.writes.places, place, now)))
+        Ok(place.map(|place| posts::enqueue(self, &mut c.writes.places, place)))
     }
 
     /// Wait for `lane`'s next write's turn ([`super::Limits::write_spacing`]); the network

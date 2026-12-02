@@ -27,6 +27,20 @@ fn paused() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap()
 }
 
+/// A clock that moves with the runtime's (paused) time, so the governor sees the waits pass.
+struct Ticking(Instant);
+
+impl crate::governor::Clock for Ticking {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// A governor on the runtime's time ([`Ticking`]).
+fn ticking(limits: Limits) -> Arc<Governor> {
+    Governor::new(limits, Box::new(Ticking(Instant::now())), true)
+}
+
 /// Limits with no spacing between posts either.
 fn quick_posts() -> Limits {
     Limits { post_conversation_spacing: Duration::ZERO, ..quick() }
@@ -125,8 +139,9 @@ fn a_write_429_pauses_both_write_methods_not_reads_and_a_read_429_not_writes() {
         let (g, clock) = governor(quick());
         let lane = g.lane();
         g.pause_writes(Some(Duration::from_secs(5)));
-        for m in [ADD, REMOVE] {
-            let e = g.admit_write(&lane, m, None).await.unwrap_err();
+        let c = ConversationId::new("C1");
+        for (m, place) in [(ADD, None), (REMOVE, None), (POST, at("T1", &c))] {
+            let e = g.admit_write(&lane, m, place).await.unwrap_err();
             assert_eq!(e, SlackError::RateLimited { retry_after: Some(Duration::from_secs(5)) }, "{m:?}");
         }
         drop(g.admit_in(&lane, Method::ClientCounts, Priority::User).await.unwrap());
@@ -285,6 +300,9 @@ fn slakio_writes_off_in_the_environment_locks_the_run_s_governor() {
         let off = run(&[("SLAKIO_WRITES", "off")]);
         assert!(off.writes_locked() && off.is_on(), "writes locked, reads not");
         assert_eq!(off.admit_write(&off.lane(), ADD, None).await.unwrap_err(), WRITES_LOCKED);
+        let c = ConversationId::new("C1");
+        assert_eq!(off.admit_write(&off.lane(), POST, at("T1", &c)).await.unwrap_err(), WRITES_LOCKED);
+        assert_eq!(off.writes_open(POST), Err(WRITES_LOCKED));
         assert_eq!(off.writes_sent(), 0);
         let on = run(&[]);
         assert!(!on.writes_locked());
@@ -377,7 +395,7 @@ fn raising_the_shared_windows_does_not_raise_the_reaction_ceilings() {
 #[test]
 fn the_spacing_is_keyed_by_team_and_conversation() {
     paused().block_on(async {
-        let (g, _) = governor(quick());
+        let g = ticking(quick());
         let lane = g.lane();
         let (c1, c2) = (ConversationId::new("C1"), ConversationId::new("C2"));
         let start = Instant::now();
@@ -393,7 +411,7 @@ fn the_spacing_is_keyed_by_team_and_conversation() {
 #[test]
 fn posts_to_one_conversation_are_spaced_1100ms_and_a_fourth_waiting_is_refused() {
     paused().block_on(async {
-        let (g, clock) = governor(quick());
+        let g = ticking(quick());
         let (lane, c) = (g.lane(), ConversationId::new("C1"));
         let start = Instant::now();
         drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
@@ -411,8 +429,7 @@ fn posts_to_one_conversation_are_spaced_1100ms_and_a_fourth_waiting_is_refused()
         assert!(matches!(refused, Err(SlackError::CapReached { .. })), "{refused:?}");
         assert_eq!(when, Duration::ZERO, "refused at once");
         assert_eq!((g.writes_sent(), g.sent()), (4, 4), "the fourth waiting is not counted");
-        // The queue is free again (the governor's clock moved on as the waits did).
-        clock.advance(ms(3300));
+        // The queue is free again.
         drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
         assert_eq!(start.elapsed(), ms(4400));
     });
@@ -420,7 +437,7 @@ fn posts_to_one_conversation_are_spaced_1100ms_and_a_fourth_waiting_is_refused()
 
 /// A post waiting for its turn while `then` happens: what became of it, and when.
 async fn waiting_while(then: fn(&Governor)) -> (Result<(), SlackError>, Duration, u32) {
-    let (g, _) = governor(quick());
+    let g = ticking(quick());
     let (lane, c) = (g.lane(), ConversationId::new("C1"));
     drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
     let start = Instant::now();
@@ -482,17 +499,19 @@ fn messages_off_refuses_new_and_queued_posts_and_lets_one_in_flight_finish() {
         assert!(g.messages_on(), "on unless switched off");
         let in_flight = g.admit_write(&lane, POST, at("T1", &c)).await.unwrap();
         assert_eq!(g.writes_open(POST), Ok(()));
+        // Switched off while one waits behind the one in flight; the one in flight is not taken
+        // back: it finishes and gives its slots back, and the one waiting is then refused.
         let (queued, ()) = tokio::join!(async { g.admit_write(&lane, POST, at("T1", &c)).await.map(drop) }, async {
             tokio::time::sleep(Duration::from_millis(100)).await;
             g.set_messages(false);
+            assert_eq!(g.writes_open(POST), Err(MESSAGES_OFF), "the last look refuses one not yet sent");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            drop(in_flight);
         });
         assert_eq!(queued, Err(MESSAGES_OFF), "the one waiting is never let through");
         assert!(!g.messages_on());
-        assert_eq!(g.writes_open(POST), Err(MESSAGES_OFF), "the last look refuses one not yet sent");
         assert_eq!(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap_err(), MESSAGES_OFF);
         assert_eq!(g.writes_sent(), 2, "a new one refused is not counted");
-        // The one let through is not taken back: it finishes and gives its slots back.
-        drop(in_flight);
         g.set_messages(true);
         drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
         assert_eq!(g.writes_sent(), 3);
@@ -519,5 +538,35 @@ fn reactions_off_does_not_stop_posts_and_messages_off_does_not_stop_reactions() 
         assert!(g.reactions_on());
         assert_eq!(g.writes_sent(), 2);
         assert_ne!(MESSAGES_OFF.detail(), WRITES_OFF.detail());
+    });
+}
+
+#[test]
+fn posts_to_one_conversation_leave_1100ms_apart_even_behind_a_busy_lane() {
+    paused().block_on(async {
+        let g = ticking(quick());
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        let start = Instant::now();
+        // A slow write (a reaction) holds the lane's one write slot for 3 s.
+        let held = g.admit_write(&lane, ADD, None).await.unwrap();
+        let busy = async {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            drop(held);
+        };
+        // Two posts to one conversation, the second 300 ms after the first: each is let out
+        // (and sent at once) when the governor admits it.
+        let post = |after: u64| {
+            let (g, lane, c) = (&g, &lane, &c);
+            async move {
+                tokio::time::sleep(Duration::from_millis(after)).await;
+                let admitted = g.admit_write(lane, POST, at("T1", c)).await.unwrap();
+                let out = start.elapsed();
+                drop(admitted);
+                out
+            }
+        };
+        let ((), first, second) = tokio::join!(busy, post(0), post(300));
+        assert_eq!(first, Duration::from_secs(3), "the first goes when the lane is free");
+        assert!(second >= first + Duration::from_millis(1100), "{first:?} then {second:?}");
     });
 }

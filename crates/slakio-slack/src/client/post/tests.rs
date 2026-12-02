@@ -68,11 +68,11 @@ fn unknown(o: &PostOutcome) -> bool {
 }
 
 #[test]
-fn an_undocumented_refusal_code_on_a_post_is_unknown() {
+fn post_answer_codes_map_to_refused_unknown_pause_and_sign_out() {
     rt().block_on(async {
         let r = Run::new().await;
         let api = |code: &str| SlackError::Api { code: code.into() };
-        for code in REFUSED.iter().copied().chain(["slack_connect_canvas_sharing_blocked"]) {
+        for code in REFUSED.iter().copied() {
             r.clock.advance(Duration::from_secs(60));
             r.fake.fail_next("chat.postMessage", Fault::Api(code.into()));
             assert_eq!(r.client.post(&r.post()).await, PostOutcome::Refused(api(code)), "{code}");
@@ -85,6 +85,7 @@ fn an_undocumented_refusal_code_on_a_post_is_unknown() {
             "duplicate_message_not_found",
             "thread_not_found",
             "thread_locked",
+            "slack_connect_something_new",
             "something_new",
             "no_error_code",
         ] {
@@ -94,7 +95,7 @@ fn an_undocumented_refusal_code_on_a_post_is_unknown() {
         }
         r.answer(serde_json::json!({"ok": false}));
         assert_eq!(r.client.post(&r.post()).await, PostOutcome::Unknown(api("no_error_code")));
-        assert_eq!(r.posts(), REFUSED.len() + 1 + 9 + 1, "one request each");
+        assert_eq!(r.posts(), REFUSED.len() + 10 + 1, "one request each");
         // Both rate-limit codes refuse and pause every write.
         for code in ["rate_limited", "ratelimited"] {
             r.fake.fail_next("chat.postMessage", Fault::Api(code.into()));

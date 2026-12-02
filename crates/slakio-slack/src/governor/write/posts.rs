@@ -35,9 +35,9 @@ pub(super) type Places = HashMap<(String, ConversationId), Place>;
 /// Why a post is refused when its conversation's queue is full.
 const QUEUE_FULL: &str = "messages to this conversation are sent too fast; slow down";
 
-/// Whether a post to `place` may wait for its turn at `now`: refused when it would have to wait
-/// and its conversation's queue is full. Conversations nobody waits for and whose turn has come
-/// are forgotten.
+/// Whether a post to `place` may wait for its turn at `now`: refused when its conversation's
+/// queue is full (that many posts to it are let through and not sent yet). Conversations nobody
+/// waits for and whose turn has come are forgotten.
 pub(super) fn room(
     places: &mut Places,
     place: PostPlace<'_>,
@@ -45,30 +45,28 @@ pub(super) fn room(
     limits: &Limits,
 ) -> Result<(), SlackError> {
     places.retain(|_, p| p.waiting > 0 || p.next > now);
-    let full = places.get(&key(place)).is_some_and(|p| p.next > now && p.waiting >= limits.post_conversation_queue);
+    let full = places.get(&key(place)).is_some_and(|p| p.waiting >= limits.post_conversation_queue);
     if full {
         return Err(SlackError::CapReached { why: QUEUE_FULL });
     }
     Ok(())
 }
 
-/// Take a post's turn at `place` (the first of the run included: it sets the next one): how long
-/// it waits for it, and its place in the queue while it does, when it has to.
-pub(super) fn take_turn<'g>(
-    governor: &'g Governor,
-    places: &mut Places,
-    place: PostPlace<'_>,
-    now: Duration,
-) -> Option<(Duration, Queued<'g>)> {
+/// A post to `place` let through: its place in the queue, held until it takes its turn or is
+/// given up.
+pub(super) fn enqueue<'g>(governor: &'g Governor, places: &mut Places, place: PostPlace<'_>) -> Queued<'g> {
     let key = key(place);
-    let p = places.entry(key.clone()).or_default();
+    places.entry(key.clone()).or_default().waiting += 1;
+    Queued { governor, key }
+}
+
+/// Take a post's turn at `place` at `now`, just before it is sent (the first of the run included:
+/// it sets the next one): how long it waits for it.
+pub(super) fn take_turn(places: &mut Places, place: PostPlace<'_>, now: Duration, spacing: Duration) -> Duration {
+    let p = places.entry(key(place)).or_default();
     let at = p.next.max(now);
-    p.next = at + governor.limits.post_conversation_spacing;
-    if at == now {
-        return None;
-    }
-    p.waiting += 1;
-    Some((at - now, Queued { governor, key }))
+    p.next = at + spacing;
+    at - now
 }
 
 fn key(place: PostPlace<'_>) -> (String, ConversationId) {
