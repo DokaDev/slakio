@@ -1,15 +1,28 @@
 //! A question with two answers, over the screen: quit (with a message not sent, or after a
-//! click), use Nerd
-//! Font icons (asked once), clear a saved item, or open a file just downloaded. The safe answer has the focus, so `Enter` alone never does the risky
-//! thing; `y` and `n` answer directly.
+//! click), use Nerd Font icons (asked once), clear a saved item, open a file just downloaded,
+//! or send a message (the first in a workspace, one that notifies everyone, one Slack may have
+//! already). The safe answer has the focus, so `Enter` alone never does the risky thing; `y` and
+//! `n` answer directly.
+//!
+//! A question whose yes sends ([`Question::sends`]) has the focus on yes instead (`Enter` sends,
+//! as it did in the composer), and is held against keys meant for what came before it: every key
+//! of the input that opened it is dropped, and so is an answer that sends within [`SEND_GUARD`]
+//! of it appearing, or of the last one dropped. A held `Enter`, or a syllable typed on whose
+//! jamo stands for `y`, never answers it.
 
 use super::{App, Effect};
 use crate::action::DialogAction;
+use std::time::{Duration, Instant};
+
+/// How long a question whose yes sends holds its sending answers after it appears, and after
+/// each one it dropped.
+pub const SEND_GUARD: Duration = Duration::from_millis(300);
 
 /// What is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Question {
-    /// A composer holds text that was not sent: quit anyway?
+    /// A composer holds text that was not sent, or a message sent may not be in Slack: quit
+    /// anyway?
     Quit,
     /// Quit? (Nothing is lost; asked when a click asked to quit.)
     QuitConfirm,
@@ -23,6 +36,20 @@ pub enum Question {
     Browser,
     /// A file just saved: open it?
     File,
+    /// The first message sent in a workspace: `Enter` sends to Slack as the user now. Send it?
+    FirstSend,
+    /// The message notifies everyone in the conversation (`@here`, `@channel`, `@everyone`):
+    /// send it and notify them?
+    Broadcast,
+    /// Slack may have the message already: send it again?
+    SendAgain,
+}
+
+impl Question {
+    /// Its yes sends a message to Slack.
+    pub fn sends(self) -> bool {
+        matches!(self, Self::FirstSend | Self::Broadcast | Self::SendAgain)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,11 +57,45 @@ pub struct Dialog {
     pub question: Question,
     /// The focus is on "yes".
     pub yes: bool,
+    /// What a question whose yes sends drops ([`Dialog::sending`]).
+    pub guard: Option<Guard>,
+}
+
+/// The keys a question whose yes sends drops: those of input `burst` (the one that opened it),
+/// and an answer that sends before `until`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Guard {
+    pub burst: u64,
+    pub until: Instant,
 }
 
 impl Dialog {
     pub fn new(question: Question) -> Self {
-        Self { question, yes: false }
+        Self { question, yes: false, guard: None }
+    }
+
+    /// `question`, whose yes sends, opened by input `burst` at `now`: the focus on yes (`Enter`
+    /// sends), the keys of `burst` dropped, and an answer that sends held for [`SEND_GUARD`].
+    pub fn sending(question: Question, burst: u64, now: Instant) -> Self {
+        debug_assert!(question.sends(), "only a question whose yes sends is held");
+        Self { question, yes: true, guard: Some(Guard { burst, until: now + SEND_GUARD }) }
+    }
+
+    /// Answer `a`, from input `burst` at `now`, is taken. Any answer of the input that opened
+    /// the question is dropped; one that sends (`y`, or `Enter` on yes) before the hold ends is
+    /// dropped too and holds on for [`SEND_GUARD`] from it, as a held key repeats.
+    fn takes(&mut self, a: DialogAction, burst: u64, now: Instant) -> bool {
+        let yes = self.yes;
+        let Some(g) = self.guard.as_mut() else { return true };
+        if burst == g.burst {
+            return false;
+        }
+        let sends = a == DialogAction::Yes || (a == DialogAction::Choose && yes);
+        if sends && now < g.until {
+            g.until = now + SEND_GUARD;
+            return false;
+        }
+        true
     }
 }
 
@@ -45,8 +106,12 @@ impl App {
     }
 
     /// An answer to the question asked (`Tab` moves the focus between the answers).
-    pub(super) fn answer(&mut self, a: DialogAction, now: std::time::Instant) {
+    pub(super) fn answer(&mut self, a: DialogAction, now: Instant) {
         let Some(mut d) = self.dialog else { return };
+        if !d.takes(a, self.burst.id, now) {
+            self.dialog = Some(d);
+            return;
+        }
         let yes = match a {
             DialogAction::Yes => true,
             DialogAction::No => false,
@@ -72,6 +137,11 @@ impl App {
                 self.settings.icons = yes;
                 self.effects.push(Effect::Save { key: "icons", value: if yes { "on" } else { "off" }.to_string() });
             }
+            // What was to be sent goes with the question (its text stays in the composer).
+            Question::FirstSend | Question::Broadcast | Question::SendAgain => self.sending.asking = None,
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

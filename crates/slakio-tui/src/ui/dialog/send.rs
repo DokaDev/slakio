@@ -1,0 +1,43 @@
+//! The words of a question whose yes sends: what it asks about the message, and where the message
+//! goes, named as the list names it (through the same sanitiser).
+
+use crate::app::App;
+use crate::app::dialog::Question;
+use crate::app::model::breadcrumb;
+use slakio_core::i18n::{Label, Msg};
+use slakio_core::outgoing::BroadcastWord;
+
+/// The title, the no and the yes of send question `q`; `None` for any other question.
+pub(super) fn labels(q: Question) -> Option<(Label, Label, Label)> {
+    Some(match q {
+        Question::FirstSend => (Label::DialogFirstSendTitle, Label::DialogFirstSendNo, Label::DialogFirstSendYes),
+        Question::Broadcast => (Label::DialogBroadcastTitle, Label::DialogBroadcastNo, Label::DialogBroadcastYes),
+        Question::SendAgain => (Label::DialogSendAgainTitle, Label::DialogSendAgainNo, Label::DialogSendAgainYes),
+        _ => return None,
+    })
+}
+
+/// What send question `q` says of the message it asks about; `None` for any other question.
+pub(super) fn text(app: &App, q: Question) -> Option<String> {
+    let pending = app.sending.asking.as_ref().map(|a| &a.pending);
+    let conversation = pending.and_then(|p| app.model.target(&p.target));
+    let name = conversation.map(|c| breadcrumb(&app.model, &app.i18n, c)).unwrap_or_default();
+    let msg = match q {
+        Question::FirstSend => Msg::DialogFirstSendText { name },
+        Question::Broadcast => {
+            let said = match pending.and_then(|p| p.widest).unwrap_or(BroadcastWord::Channel) {
+                BroadcastWord::Here => Msg::DialogBroadcastHere { name },
+                BroadcastWord::Channel => Msg::DialogBroadcastChannel { name },
+                BroadcastWord::Everyone => Msg::DialogBroadcastEveryone { name },
+            };
+            let said = app.i18n.msg(&said).to_string();
+            return Some(match conversation.filter(|c| c.external) {
+                Some(_) => format!("{said} {}", app.i18n.label(Label::DialogBroadcastShared)),
+                None => said,
+            });
+        }
+        Question::SendAgain => Msg::Label(Label::DialogSendAgainText),
+        _ => return None,
+    };
+    Some(app.i18n.msg(&msg).to_string())
+}
