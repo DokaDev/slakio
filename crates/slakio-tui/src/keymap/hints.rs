@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(pane, ["i", "k", "Esc", "Ctrl+R", "?", "Space"]);
         let insert: Vec<String> =
             resolve(&km, Place::Insert, Ctx::ComposerInsert).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(insert, ["Enter", "Alt+Enter", "Esc"], "never a key that needs the kitty protocol");
+        assert_eq!(insert, ["Enter", "Ctrl+J", "Esc"], "never a key that needs the kitty protocol");
         assert_eq!(resolve(&km, Place::Welcome, Ctx::Root)[0].0, "Ctrl+Q");
     }
 

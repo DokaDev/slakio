@@ -320,12 +320,13 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "l", PaneAction::Right),
     pane(Ctx::PaneNormal, "right", PaneAction::Right),
     pane(Ctx::PaneNormal, "ctrl+w", PaneAction::Close),
-    // `Shift+Enter` needs the kitty keyboard protocol (else it arrives as `Enter`); `Alt+Enter`
-    // and `Ctrl+J` work everywhere.
+    // A new line: `Shift+Enter` is bound only with the kitty keyboard protocol (without it the
+    // terminal sends it as `Enter`, which sends); `Ctrl+J` is a line feed every terminal sends;
+    // `Alt+Enter` needs Option-as-Alt on macOS.
     composer("enter", ComposerAction::Send),
-    composer("alt+enter", ComposerAction::Newline),
+    Binding { kitty: true, ..composer("shift+enter", ComposerAction::Newline) },
     composer("ctrl+j", ComposerAction::Newline),
-    composer("shift+enter", ComposerAction::Newline),
+    composer("alt+enter", ComposerAction::Newline),
     composer("esc", ComposerAction::Leave),
     composer("ctrl+c", ComposerAction::Leave),
     composer("ctrl+w", ComposerAction::DeleteWord),

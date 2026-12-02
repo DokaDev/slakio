@@ -232,9 +232,9 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | Keys | Action | Id |
 |---|---|---|
 | `Enter` | Send | `composer.send` |
-| `Alt+Enter` | New line | `composer.newline` |
-| `Ctrl+J` | New line | `composer.newline` |
 | `Shift+Enter` | New line | `composer.newline` |
+| `Ctrl+J` | New line | `composer.newline` |
+| `Alt+Enter` | New line | `composer.newline` |
 | `Esc` | Stop writing (Normal mode) | `composer.leave` |
 | `Ctrl+C` | Stop writing (Normal mode) | `composer.leave` |
 | `Ctrl+W` | Delete the word before the cursor | `composer.delete_word` |
@@ -419,4 +419,4 @@ Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M`
 | `Alt+7` | Tab 7 | `Space 7` |
 | `Alt+8` | Tab 8 | `Space 8` |
 | `Alt+9` | Tab 9 | `Space 9` |
-| `Alt+Enter` | New line | `Ctrl+J` `Shift+Enter` |
+| `Alt+Enter` | New line | `Shift+Enter` `Ctrl+J` |

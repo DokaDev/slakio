@@ -9,7 +9,7 @@ mod demo;
 use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_tui::app::{Mode, PaneKind};
-use slakio_tui::keymap::parse_keys;
+use slakio_tui::keymap::{Keymap, parse_keys};
 use std::time::Duration;
 
 /// The demo, writing in #backend.
@@ -144,4 +144,24 @@ fn the_tail_of_a_paste_split_across_reads_never_sends() {
     d.now += Duration::from_millis(20);
     burst(&mut d, &[keys("enter")]);
     assert_eq!(composer(&d), "a long line pasted\n");
+}
+
+#[test]
+fn shift_enter_alt_enter_and_ctrl_j_add_a_newline_and_send_nothing() {
+    let mut d = writing();
+    // The new line key named is one every terminal sends.
+    assert!(d.status_line().contains("Ctrl+J newline"), "{}", d.status_line());
+    d.type_text("a");
+    d.keys("alt+enter");
+    d.type_text("b");
+    d.keys("ctrl+j");
+    assert_eq!(composer(&d), "a\nb\n");
+    // With the kitty keyboard protocol Shift+Enter is told from Enter: a new line too.
+    d.app.keymap = Keymap::new(true);
+    d.keys("shift+enter");
+    assert_eq!(composer(&d), "a\nb\n\n");
+    assert!(d.status_line().contains("Ctrl+J newline"), "{}", d.status_line());
+    // Read together they are new lines, and so is an Enter after them.
+    burst(&mut d, &[keys("shift+enter alt+enter ctrl+j enter")]);
+    assert_eq!(composer(&d), "a\nb\n\n\n\n\n\n");
 }

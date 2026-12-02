@@ -21,6 +21,22 @@ fn every_default_binding_parses_and_the_defaults_have_no_conflict() {
 }
 
 #[test]
+fn shift_enter_is_bound_only_with_the_kitty_protocol() {
+    let newline = Action::Composer(ComposerAction::Newline);
+    let shift_enter = parse_keys("shift+enter").unwrap();
+    let plain = Keymap::new(false);
+    assert!(!plain.keys_for(newline, Ctx::ComposerInsert).contains(&shift_enter), "it would arrive as Enter");
+    assert_eq!(hints::key_label(&plain, newline, Ctx::ComposerInsert).as_deref(), Some("Ctrl+J"));
+    let kitty = Keymap::new(true);
+    assert_eq!(kitty.keys_for(newline, Ctx::ComposerInsert).first(), Some(&shift_enter), "listed first");
+    assert_eq!(
+        hints::key_label(&kitty, newline, Ctx::ComposerInsert).as_deref(),
+        Some("Ctrl+J"),
+        "the key named works in every terminal"
+    );
+}
+
+#[test]
 fn keys_resolve_in_their_context_and_text_input_keeps_its_keys() {
     let km = Keymap::default();
     let open = Resolved::Action(Action::CommandLine(CommandLineAction::Open));
