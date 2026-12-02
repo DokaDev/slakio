@@ -97,6 +97,7 @@ fn main() -> ExitCode {
     // One governor for the whole process: the sign-in check counts toward its cap too.
     let governor = Governor::for_run(Limits::default(), Box::new(SystemClock::default()), (network, writes));
     governor.set_reactions(cfg.reactions == "on");
+    governor.set_messages(cfg.messages == "on");
     signin::test_credentials(&*store, store_kind);
     let local = store::Local::new(&paths, &cfg);
     let mut wiring = Wiring {

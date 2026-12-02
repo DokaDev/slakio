@@ -1,11 +1,10 @@
 ---
 source: crates/slakio-tui/tests/settings_flows.rs
-assertion_line: 91
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭────────────────────────────╮
 │▎╭ Settings ────────────────────────────────────────────╮ │
-│ │                                       17 more above  │ │
+│ │                                       18 more above  │ │
 │ │   Live updates     ‹ on                ›  applies o… │ │
 │ │   Restore tabs     ‹ on                ›  applies o… │ │
 │ │   Message cache    ‹ on                ›  applies o… │ │

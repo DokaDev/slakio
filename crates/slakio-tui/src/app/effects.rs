@@ -25,6 +25,9 @@ pub enum Effect {
     /// Let reactions be sent (`true`) or refuse every one not yet on the wire (`false`): the
     /// `reactions` setting changed. `SLAKIO_WRITES=off` keeps them refused whatever this says.
     Reactions(bool),
+    /// Let messages be sent (`true`) or refuse every one not yet on the wire (`false`): the
+    /// `messages` setting changed. `SLAKIO_WRITES=off` keeps them refused whatever this says.
+    Messages(bool),
     /// Offer signing in again while the app runs (`:login`): the desktop picker with the cursor
     /// on the workspace of this team id, when one is named, else the paste screen.
     SignInAgain(Option<String>),

@@ -1,6 +1,7 @@
 //! What the app may change in Slack, and what it offers for it: no change while nothing can be
 //! changed in the workspace shown ([`App::read_only`]), a reaction only while reactions may be
-//! sent ([`App::reactions_allowed`]), and writing in a composer ([`App::write`]).
+//! sent ([`App::reactions_allowed`]), a message only while messages may be
+//! ([`App::messages_allowed`]), and writing in a composer ([`App::write`]).
 
 use super::App;
 use crate::action::Action;
@@ -13,14 +14,38 @@ impl App {
         self.backend.is_some_and(|c| c.read_only) || self.boot_here().is_some_and(|b| b.read_only)
     }
 
+    /// What every write needs, whatever its kind: `SLAKIO_WRITES=off` did not switch writes off
+    /// for the run, and the network is on.
+    fn writes_base(&self) -> bool {
+        self.prefs.writes_env.is_none() && !self.offline()
+    }
+
     /// A reaction may be added or removed now: the backend can react, the `reactions` setting
-    /// is on, `SLAKIO_WRITES=off` did not switch writes off for the run, and the network is on.
-    /// The one rule for every write: while it is false no write is offered and none is asked for.
+    /// is on, and writes may be sent (`writes_base`). The one rule for every reaction:
+    /// while it is false no reaction is offered and none is asked for.
     pub fn reactions_allowed(&self) -> bool {
-        self.backend.is_some_and(|c| c.reactions)
-            && self.prefs.config.reactions == "on"
-            && self.prefs.writes_env.is_none()
-            && !self.offline()
+        self.backend.is_some_and(|c| c.reactions) && self.prefs.config.reactions == "on" && self.writes_base()
+    }
+
+    /// A message (or a thread reply) may be sent now: the backend can post, the `messages`
+    /// setting is on, and writes may be sent (`writes_base`). Apart from reactions: either
+    /// setting leaves the other kind of write as it is.
+    pub fn messages_allowed(&self) -> bool {
+        self.backend.is_some_and(|c| c.messages) && self.prefs.config.messages == "on" && self.writes_base()
+    }
+
+    /// Why no message may be sent now, in words: the first thing that stops it (meant for when
+    /// [`App::messages_allowed`] is false).
+    pub fn send_off_why(&self) -> Msg {
+        Msg::Label(if !self.backend.is_some_and(|c| c.messages) {
+            Label::FailReadOnly
+        } else if self.prefs.writes_env.is_some() {
+            Label::SendOffEnv
+        } else if self.prefs.config.messages != "on" {
+            Label::SendOffSetting
+        } else {
+            Label::SendNetOff
+        })
     }
 
     /// The action is offered here: a change of a saved item ([`Action::changes`]) or writing a
