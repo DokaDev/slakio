@@ -171,7 +171,7 @@ impl App {
             return;
         }
         let Some(mut h) = self.help.take() else { return };
-        let rows = h.rows(&self.keymap, &self.i18n, self.writes_allowed());
+        let rows = h.rows(&self.keymap, &self.i18n, self.reactions_allowed());
         let page = h.height.get().max(1) as isize;
         match a {
             HelpAction::Open | HelpAction::Close => return,

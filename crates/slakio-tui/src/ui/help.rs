@@ -30,7 +30,7 @@ const MAX_W: u16 = 100;
 pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let Some(h) = app.help.as_ref() else { return };
-    let rows = h.rows(&app.keymap, &app.i18n, app.writes_allowed());
+    let rows = h.rows(&app.keymap, &app.i18n, app.reactions_allowed());
     let w = area.width.saturating_sub(4).min(MAX_W);
     let hh = area.height.saturating_sub(2);
     if w < 20 || hh < 6 {

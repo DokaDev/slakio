@@ -237,7 +237,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     let demo = app.backend.and_then(|c| {
         let (mark, look) = if c.demo {
             (Label::StatusDemo, t.warm())
-        } else if app.writes_allowed() {
+        } else if app.reactions_allowed() {
             (Label::StatusReactionsOn, t.accent())
         } else if c.read_only {
             (Label::StatusReadOnly, t.warm())

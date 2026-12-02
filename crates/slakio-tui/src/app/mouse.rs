@@ -79,7 +79,7 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
-        let writes = self.writes_allowed();
+        let writes = self.reactions_allowed();
         if let Some(h) = self.help.as_mut() {
             let by = match m.kind {
                 MouseEventKind::ScrollDown => 1,

@@ -140,7 +140,7 @@ impl App {
             return false;
         }
         // With reactions off a click on a chip only selects, as it always did.
-        self.writes_allowed() && self.toggle_reaction(pane, ts, (index, &name), now)
+        self.reactions_allowed() && self.toggle_reaction(pane, ts, (index, &name), now)
     }
 
     /// Whether the user's own reaction is on `chip`'s emoji as drawn now (`None`: it is not drawn).

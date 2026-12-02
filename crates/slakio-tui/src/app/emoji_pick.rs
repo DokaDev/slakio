@@ -86,7 +86,7 @@ impl App {
     /// sent, or with no message selected, the status line says so instead; one of Slack's
     /// notices opens none.
     pub(in crate::app) fn open_emoji_pick(&mut self, now: Instant) {
-        if !self.writes_allowed() {
+        if !self.reactions_allowed() {
             self.warn(self.writes_off_why(), now);
             return;
         }

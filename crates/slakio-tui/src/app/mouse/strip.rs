@@ -113,7 +113,7 @@ impl App {
         if !press.armed || repeat || moved || !focused || !self.strip_settled(pane, now) {
             return false;
         }
-        self.writes_allowed() && {
+        self.reactions_allowed() && {
             self.react_named(pane, ts, &name, now);
             true
         }

@@ -182,12 +182,12 @@ fn reactions_row_defaults_on_is_in_the_network_group_and_applies_at_once() {
     assert_eq!(a.setting_value(k), "on", "on unless turned off");
     a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
     a.resize(120, 40);
-    assert!(a.writes_allowed());
+    assert!(a.reactions_allowed());
     // Off from the screen: the governor is told at once, the file keeps it.
     select(&mut a, "reactions");
     key(&mut a, "l");
     assert_eq!(a.prefs.config.reactions, "off");
-    assert!(!a.writes_allowed(), "no write is offered");
+    assert!(!a.reactions_allowed(), "no write is offered");
     let effects = a.take_effects();
     assert!(effects.contains(&Effect::Reactions(false)), "{effects:?}");
     assert!(effects.contains(&Effect::Save { key: "reactions", value: "off".to_string() }), "{effects:?}");
@@ -198,7 +198,7 @@ fn reactions_row_defaults_on_is_in_the_network_group_and_applies_at_once() {
     // On again with `:set`.
     a.apply_setting(k, "on", Instant::now()).unwrap();
     assert!(a.take_effects().contains(&Effect::Reactions(true)));
-    assert!(a.writes_allowed());
+    assert!(a.reactions_allowed());
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn slakio_writes_off_keeps_the_reactions_row_off() {
     a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
     a.resize(120, 40);
     a.prefs.writes_env = Some("off".to_string());
-    assert!(!a.writes_allowed(), "the environment wins over the setting on");
+    assert!(!a.reactions_allowed(), "the environment wins over the setting on");
     let (value, what) = a.setting_shown(k);
     assert_eq!((value.as_str(), what.as_str()), ("off", "Fixed by SLAKIO_WRITES=off"));
     select(&mut a, "reactions");
@@ -232,7 +232,7 @@ fn slakio_writes_off_keeps_the_reactions_row_off() {
     let e = a.apply_setting(k, "on", Instant::now()).unwrap_err();
     assert_eq!(e, Msg::SettingsNetworkEnv { env: "SLAKIO_WRITES=off".to_string() }, ":set cannot change it either");
     assert!(a.take_effects().is_empty(), "nothing saved, the governor not told");
-    assert!(!a.writes_allowed());
+    assert!(!a.reactions_allowed());
 }
 
 #[test]

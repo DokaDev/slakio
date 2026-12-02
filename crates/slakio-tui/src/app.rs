@@ -69,6 +69,7 @@ pub mod tips;
 pub mod todos;
 mod typing;
 pub(crate) mod work;
+mod writes;
 
 use crate::action::{Action, AppAction, PaneAction};
 use crate::keymap::{Ctx, KeyState, Keymap};

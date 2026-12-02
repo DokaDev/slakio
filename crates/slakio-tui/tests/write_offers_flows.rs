@@ -50,7 +50,7 @@ fn the_palette_offers_react_and_unreact_only_while_writes_are_allowed() {
     for (k, off) in OFFS.into_iter().enumerate() {
         for (line, add) in [("react tada", true), ("unreact tada", false)] {
             let mut s = booted(off);
-            assert_eq!(s.d.app.writes_allowed(), off.is_none(), "case {k}");
+            assert_eq!(s.d.app.reactions_allowed(), off.is_none(), "case {k}");
             typed(&mut s, line);
             let offered = s.d.app.palette_items().contains(&Item::React(add));
             assert_eq!(offered, off.is_none(), "case {k}: :{line}");

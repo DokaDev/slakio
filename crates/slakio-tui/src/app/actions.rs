@@ -2,7 +2,7 @@
 //! strip show them). Each names an [`Action`] of the registry (its id and label are the
 //! registry's) and adds when it is offered: an action is offered for a message when its
 //! `enabled` holds there and, for one that writes, while writes are allowed
-//! ([`App::writes_allowed`]). What is not offered is hidden, never greyed: the which-key popup of
+//! ([`App::reactions_allowed`]). What is not offered is hidden, never greyed: the which-key popup of
 //! `m`, the menu (`m m`, a right-click, [`menu`]), the palette and the help read the same rule.
 //!
 //! Quick reactions (`m 1` to `m 3`, never bare digits) are the three emoji the user reacts with
@@ -30,7 +30,7 @@ pub const QUICK: usize = 3;
 /// What decides which actions a message offers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionCtx {
-    /// A reaction may be sent now ([`App::writes_allowed`]).
+    /// A reaction may be sent now ([`App::reactions_allowed`]).
     pub writes: bool,
     /// The message is in a thread's pane.
     pub thread_pane: bool,
@@ -171,7 +171,7 @@ impl App {
     pub(crate) fn action_ctx_in(&self, p: &super::pane::Pane, ts: Ts) -> Option<ActionCtx> {
         let m = self.work.timeline(p).items.iter().find(|m| m.ts == ts)?;
         Some(ActionCtx {
-            writes: self.writes_allowed(),
+            writes: self.reactions_allowed(),
             thread_pane: p.is_thread(),
             reactions: !self.drawn_reactions(&p.target, m).is_empty(),
             links: !super::links::links_of(&m.body).is_empty(),
@@ -199,7 +199,7 @@ impl App {
     /// the undo only while there is one, copy link only where the address of the active pane's
     /// workspace is known.
     pub(crate) fn action_offered(&self, action: Action) -> bool {
-        if super::palette::react::writes(action) && !self.writes_allowed() {
+        if super::palette::react::writes(action) && !self.reactions_allowed() {
             return false;
         }
         match action {
