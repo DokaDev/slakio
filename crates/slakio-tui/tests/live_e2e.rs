@@ -193,6 +193,9 @@ fn net_off_closes_the_socket_and_sends_nothing_net_on_opens_it_again_and_catches
     let (requests, sockets) = (m.fake.log().len(), m.fake.upgrades().len());
     // Reading back, asking again: nothing goes out.
     run.type_bytes(b"gg");
+    // `:retry` is offered once the older page was refused: written at once, both would be read
+    // as one burst before that.
+    run.wait_for("the older page refused", |t| t.contains("Older messages not loaded"));
     run.type_bytes(b":retry\r");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!((m.fake.log().len(), m.fake.upgrades().len()), (requests, sockets), "nothing went out");

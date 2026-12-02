@@ -6,7 +6,7 @@ use crate::{Wiring, effects, inapp, pictures, stats, term};
 use futures::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::crossterm::event::EventStream;
+use ratatui::crossterm::event::{Event, EventStream};
 use slakio_core::backend::BackendHandle;
 use slakio_core::i18n::Label;
 use slakio_tui::app::App;
@@ -14,6 +14,7 @@ use slakio_tui::exchange;
 use slakio_tui::terminal::{Cursor, cursor_shape};
 use slakio_tui::ui;
 use std::io::{self, Stdout};
+use std::task::Poll;
 use std::time::Instant;
 
 /// Draw a frame: the cursor's shape and what the terminal is sent first (pictures). `true` when
@@ -35,6 +36,23 @@ fn frame(
         panic!("SLAKIO_DEBUG_PANIC: a panic after the first frame");
     }
     Ok(app.ask_images(Instant::now()))
+}
+
+/// The burst `first` begins: every event already waiting when it arrived, and the error that
+/// ended the burst, if any. The stream is polled once per event with this task's own waker, so
+/// the wake-up it arms when nothing is left is this loop's. Never `now_or_never`: the stream arms
+/// its wake-up once per wait, with the waker of the poll that found nothing, and a no-op one
+/// would leave the next key unread until something else woke the loop. Never `event::poll`,
+/// which cannot be mixed with the stream.
+async fn drain(first: Event, events: &mut EventStream) -> (Vec<Event>, Option<io::Error>) {
+    let mut burst = vec![first];
+    loop {
+        match std::future::poll_fn(|cx| Poll::Ready(events.poll_next_unpin(cx))).await {
+            Poll::Ready(Some(Ok(ev))) => burst.push(ev),
+            Poll::Ready(Some(Err(e))) => return (burst, Some(e)),
+            Poll::Ready(None) | Poll::Pending => return (burst, None),
+        }
+    }
 }
 
 /// The event loop: draw when something changed, then sleep until the next input event, signal,
@@ -87,7 +105,16 @@ pub(crate) async fn run(
         };
         redraw = tokio::select! {
             ev = events.next() => match ev {
-                Some(Ok(ev)) => app.handle_event(ev, Instant::now()),
+                // Every event already waiting is read with it: an Enter inside pasted text is
+                // told from one typed alone.
+                Some(Ok(first)) => {
+                    let (burst, err) = drain(first, &mut events).await;
+                    let changed = app.handle_events(burst, Instant::now());
+                    if let Some(e) = err {
+                        return Err(e);
+                    }
+                    changed
+                }
                 Some(Err(e)) => return Err(e),
                 // The input stream ended: nothing can ever ask to quit, so quit now.
                 None => break,

@@ -1,5 +1,6 @@
 //! Terminal events into the app: keys (a Hangul jamo outside text read as the QWERTY key at its
 //! place), pastes, the mouse, the size and the focus; then what each event may have changed.
+//! Events come in bursts ([`super::burst`]), each handled here one by one.
 
 use super::{App, Guide, WHICH_KEY_DELAY};
 use crate::input::hangul;
@@ -9,8 +10,14 @@ use slakio_core::i18n::Msg;
 use std::time::Instant;
 
 impl App {
-    /// Handle a terminal event at `now`. `true` when the screen may have changed.
+    /// Handle a terminal event at `now`: a burst of one ([`App::handle_events`]). `true` when the
+    /// screen may have changed.
     pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
+        self.handle_events(vec![ev], now)
+    }
+
+    /// One event of a burst, then what it may have changed.
+    pub(super) fn handle_one(&mut self, ev: Event, now: Instant) -> bool {
         let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
         let mouse = matches!(ev, Event::Mouse(_));
         let changed = self.handle(ev, now);

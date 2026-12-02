@@ -29,6 +29,7 @@
 pub mod actions;
 pub mod activity;
 mod answers;
+mod burst;
 pub mod cmdline;
 pub mod composer;
 pub mod dialog;
@@ -191,6 +192,8 @@ pub struct App {
     effects: Vec<Effect>,
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
+    /// The terminal input being handled, read as one burst ([`burst`]).
+    pub(crate) burst: burst::Burst,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
     /// The emoji the user reacts with most, per workspace (the binary keeps their files).
@@ -251,6 +254,7 @@ impl App {
             boots: Vec::new(),
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
+            burst: burst::Burst::default(),
             reacting: reacting::Reacting::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),
             tips: tips::Tips::default(),

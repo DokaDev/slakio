@@ -1,0 +1,107 @@
+// Korean text is written with `\u{…}` escapes (no Hangul in source files).
+
+use super::*;
+use crate::app::model::Row;
+use crate::app::shell::View;
+use crate::demo::DemoBackend;
+use crate::keymap::parse_keys;
+use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+use slakio_core::backend::Backend;
+use slakio_core::i18n::Lang;
+
+/// Keys in config notation (`enter`, `shift+enter`, `ctrl+j`), one event each.
+fn keys(notation: &str) -> Vec<Event> {
+    parse_keys(notation).unwrap().into_iter().map(|k| Event::Key(k.to_event())).collect()
+}
+
+/// Text as key presses, one per character (what a paste without brackets and an input method's
+/// commit arrive as).
+fn text(s: &str) -> Vec<Event> {
+    s.chars().map(|c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))).collect()
+}
+
+fn mouse_move() -> Event {
+    Event::Mouse(MouseEvent { kind: MouseEventKind::Moved, column: 3, row: 4, modifiers: KeyModifiers::NONE })
+}
+
+fn burst(parts: &[Vec<Event>]) -> Vec<Event> {
+    parts.concat()
+}
+
+/// The demo, writing in #backend; the time it is.
+fn writing() -> (App, DemoBackend, Instant) {
+    let now = Instant::now();
+    let mut app = App::new(Lang::En, crate::theme::Theme::terminal());
+    app.resize(120, 40);
+    let mut backend = DemoBackend::new(slakio_world::World::demo());
+    app.connect(backend.capabilities());
+    crate::exchange::exchange(&mut app, &mut backend, now);
+    app.show_unfolded(View::Home);
+    let rows = app.list_rows();
+    let at =
+        rows.iter().position(|r| matches!(r, Row::Conversation(i) if app.model.conversation(*i).name == "backend"));
+    app.focus_list_row(at.expect("the demo has #backend"));
+    for k in ["enter", "i"] {
+        app.handle_events(keys(k), now);
+        crate::exchange::exchange(&mut app, &mut backend, now);
+    }
+    assert_eq!(app.key_context(), Ctx::ComposerInsert);
+    (app, backend, now)
+}
+
+fn composer(app: &App) -> String {
+    app.focused_pane().expect("a pane has the focus").composer_text().to_string()
+}
+
+#[test]
+fn the_burst_rule_counts_three_printable_keys_on_each_side_of_enter() {
+    let enter = || keys("enter");
+    let cases: Vec<(&str, Vec<Event>, Read)> = vec![
+        ("nothing", vec![], Read::NoEnter),
+        ("three keys", text("abc"), Read::NoEnter),
+        ("a key typed alone", text("a"), Read::NoEnter),
+        ("an Enter alone", enter(), Read::SendAt(0)),
+        ("three before", burst(&[text("abc"), enter()]), Read::SendAt(3)),
+        ("four before", burst(&[text("abcd"), enter()]), Read::Paste),
+        ("three after", burst(&[enter(), text("abc")]), Read::SendAt(0)),
+        ("four after", burst(&[enter(), text("abcd")]), Read::Paste),
+        ("three on each side", burst(&[text("abc"), enter(), text("def")]), Read::SendAt(3)),
+        ("shifted keys are printable", burst(&[keys("A B C D"), enter()]), Read::Paste),
+        ("syllables", burst(&[text("\u{D55C}\u{AE00}"), enter()]), Read::SendAt(2)),
+        ("a mouse move after", burst(&[enter(), vec![mouse_move()], text("ab")]), Read::SendAt(0)),
+        ("mouse moves before", burst(&[text("ab"), vec![mouse_move(); 5], enter()]), Read::SendAt(7)),
+        ("a resize before", burst(&[vec![Event::Resize(80, 24)], enter()]), Read::SendAt(1)),
+        ("the focus after", burst(&[enter(), vec![Event::FocusLost]]), Read::SendAt(0)),
+        ("Tab after", burst(&[enter(), keys("tab")]), Read::Paste),
+        ("a second Enter", burst(&[enter(), enter()]), Read::Paste),
+        ("Backspace after", burst(&[enter(), keys("backspace")]), Read::Paste),
+        ("Esc after", burst(&[enter(), keys("esc")]), Read::Paste),
+        ("a chord after", burst(&[enter(), keys("ctrl+c")]), Read::Paste),
+        ("Alt and a letter after", burst(&[enter(), keys("alt+x")]), Read::Paste),
+        ("Shift+Enter before", burst(&[keys("shift+enter"), enter()]), Read::Paste),
+        ("Ctrl+J before", burst(&[keys("ctrl+j"), enter()]), Read::Paste),
+        ("Shift+Enter alone", keys("shift+enter"), Read::NoEnter),
+        ("a paste before", burst(&[vec![Event::Paste("x".into())], enter()]), Read::Paste),
+        ("a paste after", burst(&[enter(), vec![Event::Paste("x".into())]]), Read::Paste),
+        ("a paste alone", vec![Event::Paste("one\ntwo\n".into())], Read::NoEnter),
+        ("many keys without an Enter", text("hunter2"), Read::Paste),
+    ];
+    for (what, events, want) in cases {
+        assert_eq!(read(&events), want, "{what}");
+    }
+}
+
+#[test]
+fn every_burst_is_numbered_and_a_pasted_one_is_remembered() {
+    let (mut app, _backend, now) = writing();
+    let first = app.burst.id;
+    app.handle_events(text("ab"), now);
+    assert_eq!(composer(&app), "ab");
+    app.handle_event(Event::FocusGained, now);
+    assert_eq!(app.burst.id, first + 2, "one number a burst");
+    assert_eq!(app.burst.paste_at, None, "nothing pasted yet");
+    let later = now + Duration::from_secs(1);
+    app.handle_events(burst(&[text("abcd"), keys("enter")]), later);
+    assert_eq!(app.burst.paste_at, Some(later));
+    assert!(!app.burst.paste, "only while the burst is handled");
+}

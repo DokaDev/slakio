@@ -486,6 +486,9 @@ fn signed_out_while_running(tag: &str, size: (u16, u16), by_socket: bool) {
     let a_sent = (m.fakes[0].log().len(), m.fakes[0].upgrades().len());
     // However long it waits, and whatever is asked there, nothing more goes to A.
     run.type_bytes(b"gg");
+    // `:retry` is offered once the older page was refused: written at once, both would be read
+    // as one burst before that.
+    run.wait_for("the older page refused", |t| t.contains("Older messages not loaded"));
     run.type_bytes(b":retry\r");
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!((m.fakes[0].log().len(), m.fakes[0].upgrades().len()), a_sent, "{:?}", m.methods(0));
