@@ -323,7 +323,9 @@ pub(crate) fn show(posted: &Posted, request: &Logged, answer: &mut Value) {
 }
 
 /// The history `page` with the messages kept for it (bounded by `oldest` and `latest` when
-/// `bounded`), at most the request's `key` messages.
+/// `bounded`), at most the request's `key` messages. A bounded one (`conversations.history`)
+/// pages as Slack does: newest first, the `cursor` of the page after it naming how many came
+/// before (the world's page holds that many more for it, `shapes::history`).
 fn listed(posted: &Posted, channel: &str, request: &Logged, page: &mut Value, key: &str, bounded: bool) {
     let inclusive = field(request, "inclusive").as_deref() == Some("true");
     let bound = |k: &str| if bounded { field(request, k).as_deref().and_then(ts_of) } else { None };
@@ -336,15 +338,19 @@ fn listed(posted: &Posted, channel: &str, request: &Logged, page: &mut Value, ke
         .rev()
         .map(|k| k.message.clone())
         .collect();
+    let world_more = page["has_more"] == true;
     let Some(world) = page.get_mut("messages").and_then(Value::as_array_mut) else { return };
     list.append(world);
+    let skip = if bounded { crate::shapes::history_cursor(request).unwrap_or(0) } else { 0 };
     let max = limit(request, key);
-    let more = list.len() > max;
-    list.truncate(max);
+    let more = world_more || list.len() > skip + max;
+    let mut list: Vec<Value> = list.into_iter().skip(skip).take(max).collect();
     list.iter_mut().for_each(|m| counted(posted, channel, m));
     page["messages"] = Value::Array(list);
-    if more {
-        page["has_more"] = json!(true);
+    page["has_more"] = json!(more);
+    if bounded {
+        let next = if more { format!("{}{}", crate::shapes::HISTORY_CURSOR, skip + max) } else { String::new() };
+        page["response_metadata"] = json!({"next_cursor": next});
     }
 }
 

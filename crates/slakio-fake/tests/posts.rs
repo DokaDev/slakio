@@ -419,3 +419,64 @@ fn chat_post_message_applied_then_hang_keeps_the_post_and_never_answers() {
         assert_eq!(fake.methods().iter().filter(|m| *m == "chat.postMessage").count(), 2);
     });
 }
+
+/// One `conversations.history` page of `c` (at most 100), with `fields` too.
+async fn history_page(fake: &FakeSlack, c: &str, fields: &[(&str, &str)]) -> Value {
+    let mut all = vec![("channel", c), ("limit", "100")];
+    all.extend_from_slice(fields);
+    post(fake, "conversations.history", &all).await
+}
+
+/// The times of `page`'s messages, in its order.
+fn times(page: &Value) -> Vec<String> {
+    page["messages"].as_array().unwrap().iter().map(|m| m["ts"].as_str().unwrap().to_string()).collect()
+}
+
+/// The cursor of the page after `page` (empty: none).
+fn next_cursor(page: &Value) -> String {
+    page["response_metadata"]["next_cursor"].as_str().unwrap_or_default().to_string()
+}
+
+/// A message time as (seconds, microseconds), for ordering.
+fn instant(ts: &str) -> (u64, u64) {
+    let (s, m) = ts.split_once('.').unwrap();
+    (s.parse().unwrap(), m.parse().unwrap())
+}
+
+/// One `conversations.history` page after another, by the cursor each names, as Slack pages it:
+/// newest first, each page older than the one before, the kept messages first (they are the
+/// newest), `has_more` and the next cursor until the last; within `oldest` too.
+#[test]
+fn history_pages_by_cursor_newest_first_and_says_has_more() {
+    rt().block_on(async {
+        let world = World::new(7);
+        let c = conversations(&world).0[0].clone();
+        let in_world = world.message_count(&c);
+        let fake = FakeSlack::start(world).await.unwrap();
+        let filled = fake.fill(c.as_str(), 150);
+        // The first page: the newest hundred, all kept, newest first.
+        let first = history_page(&fake, c.as_str(), &[]).await;
+        assert_eq!(first["ok"], true, "{first}");
+        assert_eq!(times(&first), filled.iter().rev().take(100).cloned().collect::<Vec<_>>());
+        assert_eq!((first["has_more"].as_bool(), next_cursor(&first).is_empty()), (Some(true), false));
+        // Page after page to the start: each older, every message once.
+        let (mut seen, mut cursor, mut pages) = (times(&first), next_cursor(&first), 1);
+        while !cursor.is_empty() {
+            let page = history_page(&fake, c.as_str(), &[("cursor", &cursor)]).await;
+            assert!(!times(&page).is_empty() && times(&page).len() <= 100, "{page}");
+            assert_eq!(page["has_more"].as_bool(), Some(!next_cursor(&page).is_empty()), "{page}");
+            seen.extend(times(&page));
+            (cursor, pages) = (next_cursor(&page), pages + 1);
+        }
+        assert_eq!(seen.len(), 150 + in_world, "every message");
+        assert!(seen.windows(2).all(|w| instant(&w[0]) > instant(&w[1])), "newest first, none twice");
+        assert_eq!(pages, (150 + in_world).div_ceil(100));
+        // Within `oldest` (inclusive): from the hundredth kept on, one page, nothing more.
+        let bounded = history_page(&fake, c.as_str(), &[("oldest", &filled[99]), ("inclusive", "true")]).await;
+        assert_eq!(times(&bounded), filled[99..].iter().rev().cloned().collect::<Vec<_>>());
+        assert_eq!((bounded["has_more"].as_bool(), next_cursor(&bounded)), (Some(false), String::new()));
+        // A cursor this fake never gave is refused.
+        let bad = history_page(&fake, c.as_str(), &[("cursor", "bm90LW91cnM=")]).await;
+        assert_eq!(error(&bad), Some("invalid_cursor"), "{bad}");
+    });
+}
