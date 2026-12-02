@@ -10,6 +10,7 @@ use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_tui::app::{Mode, PaneKind};
 use slakio_tui::keymap::parse_keys;
+use std::time::Duration;
 
 /// The demo, writing in #backend.
 fn writing() -> Demo {
@@ -61,4 +62,86 @@ fn a_syllable_right_after_the_enter_in_its_burst_is_sent_with_the_text() {
     assert_eq!(composer(&d), "c");
     let last = d.pane(PaneKind::Conversation).unwrap().messages().last().unwrap().text.clone();
     assert_eq!(last.as_str(), "ab");
+}
+
+const PASTED: &str = "Pasted text: press Enter to send";
+
+#[test]
+fn an_enter_after_more_than_3_keys_in_one_burst_is_a_newline() {
+    let mut d = writing();
+    burst(&mut d, &[text("abcd"), keys("enter")]);
+    assert_eq!(composer(&d), "abcd\n", "nothing was sent");
+    assert!(d.status_line().contains(PASTED), "{}", d.status_line());
+    // Three keys and an Enter are an input method's commit and the Enter: they are sent.
+    let mut d = writing();
+    burst(&mut d, &[text("abc"), keys("enter")]);
+    assert_eq!(composer(&d), "");
+}
+
+#[test]
+fn a_short_one_line_non_bracketed_paste_ending_in_a_newline_never_sends() {
+    let mut d = writing();
+    burst(&mut d, &[text("482913"), keys("enter")]);
+    assert_eq!(composer(&d), "482913\n");
+    assert!(d.status_line().contains(PASTED), "{}", d.status_line());
+    // Enter pressed on its own afterwards sends it.
+    d.now += Duration::from_secs(1);
+    d.keys("enter");
+    assert_eq!(composer(&d), "");
+}
+
+#[test]
+fn a_non_bracketed_paste_starting_with_a_short_line_or_a_newline_never_sends() {
+    let pastes: [(&[&str], &str); 4] = [
+        (&["ok", "enter", "then the rest of it", "enter"], "ok\nthen the rest of it\n"),
+        (&["enter", "hello"], "\nhello"),
+        (&["enter", "ok", "enter"], "\nok\n"),
+        (&["enter", "enter", "ok"], "\n\nok"),
+    ];
+    for (parts, kept) in pastes {
+        let mut d = writing();
+        d.type_text("draft ");
+        let events: Vec<Vec<Event>> =
+            parts.iter().map(|p| if *p == "enter" { keys("enter") } else { text(p) }).collect();
+        burst(&mut d, &events);
+        assert_eq!(composer(&d), format!("draft {kept}"), "{parts:?}");
+        assert!(d.status_line().contains(PASTED), "{}", d.status_line());
+    }
+}
+
+#[test]
+fn a_bracketed_paste_with_newlines_never_sends() {
+    let mut d = writing();
+    d.type_text("x");
+    d.app.handle_event(Event::Paste("one\ntwo\n".into()), d.now);
+    d.pump();
+    assert_eq!(composer(&d), "xone\ntwo\n");
+    // An Enter read together with a paste is part of it.
+    burst(&mut d, &[vec![Event::Paste("three".into())], keys("enter")]);
+    assert_eq!(composer(&d), "xone\ntwo\nthree\n");
+    // Enter pressed on its own afterwards sends it.
+    d.now += Duration::from_secs(1);
+    d.keys("enter");
+    assert_eq!(composer(&d), "");
+}
+
+#[test]
+fn the_tail_of_a_paste_split_across_reads_never_sends() {
+    let mut d = writing();
+    burst(&mut d, &[text("hello world"), keys("enter")]);
+    d.now += Duration::from_millis(50);
+    burst(&mut d, &[text("ok"), keys("enter")]);
+    assert_eq!(composer(&d), "hello world\nok\n", "the rest of the paste, read 50 ms later");
+    // Read later than that, the same keys are typed: their Enter sends.
+    let mut d = writing();
+    burst(&mut d, &[text("hello world"), keys("enter")]);
+    d.now += Duration::from_millis(250);
+    burst(&mut d, &[text("ok"), keys("enter")]);
+    assert_eq!(composer(&d), "");
+    // A long line read without its line end, then the line end alone.
+    let mut d = writing();
+    burst(&mut d, &[text("a long line pasted")]);
+    d.now += Duration::from_millis(20);
+    burst(&mut d, &[keys("enter")]);
+    assert_eq!(composer(&d), "a long line pasted\n");
 }

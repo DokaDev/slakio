@@ -61,6 +61,8 @@ impl App {
 
     pub(super) fn composer(&mut self, a: ComposerAction, now: Instant) {
         match a {
+            // Pasted text is never sent: its Enter is a new line.
+            ComposerAction::Send if self.burst.paste => self.pasted_newline(now),
             // Never shown as sent where nothing can be sent.
             ComposerAction::Send if self.read_only() => self.info(Msg::Label(Label::ComposerReadOnly), now),
             ComposerAction::Send => {

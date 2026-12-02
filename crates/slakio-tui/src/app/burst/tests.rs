@@ -105,3 +105,20 @@ fn every_burst_is_numbered_and_a_pasted_one_is_remembered() {
     assert_eq!(app.burst.paste_at, Some(later));
     assert!(!app.burst.paste, "only while the burst is handled");
 }
+
+#[test]
+fn a_burst_fed_as_one_batch_is_read_before_any_of_it_runs() {
+    let events = burst(&[text("abcd"), keys("enter")]);
+    assert_eq!(read(&events), Read::Paste, "judged on the whole burst");
+    // One at a time, each reads as typed, and the Enter alone sends.
+    assert!(events.iter().all(|ev| read(std::slice::from_ref(ev)) != Read::Paste));
+    let (mut app, _backend, now) = writing();
+    for ev in events.clone() {
+        app.handle_event(ev, now);
+    }
+    assert_eq!(composer(&app), "", "sent");
+    // Read together, the Enter is a new line.
+    let (mut app, _backend, now) = writing();
+    assert!(app.handle_events(events, now));
+    assert_eq!(composer(&app), "abcd\n", "nothing sent");
+}

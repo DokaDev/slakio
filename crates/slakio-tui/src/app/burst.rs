@@ -6,16 +6,18 @@
 //! An Enter in the composer sends only when its burst reads as typed ([`read`]): at most
 //! [`AROUND`] printable keys before it and after it, nothing but printable keys after it, no new
 //! line key before it and no bracketed paste in the burst. Otherwise the whole burst is pasted
-//! text; so is every burst read within [`PASTE_TAIL`] of a pasted one (a paste the terminal
-//! delivered in several reads).
+//! text and every Enter in it is a new line; so is every burst read within [`PASTE_TAIL`] of a
+//! pasted one (a paste the terminal delivered in several reads). Pasted text is never sent.
 //!
 //! When the Enter sends, the printable keys right after it (an input method's commit, which some
 //! terminals deliver after the Enter) join the text first, so they go with it to the
 //! conversation it is sent to; whatever follows them runs after the Enter.
 
 use super::App;
+use super::composer::Composer;
 use crate::keymap::Ctx;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use slakio_core::i18n::{Label, Msg};
 use std::time::{Duration, Instant};
 
 /// The most printable keys on either side of an Enter that sends: an input method's commit.
@@ -94,8 +96,9 @@ pub(crate) fn read(events: &[Event]) -> Read {
 impl App {
     /// Handle the terminal events read together at `now` (one burst: every event already
     /// waiting when the first arrived), in order, each as [`App::handle_event`] alone would,
-    /// except that the printable keys right after an `Enter` that sends from the composer run
-    /// before it ([`read`]). `true` when the screen may have changed.
+    /// except that an `Enter` in the composer sends only when the burst reads as typed
+    /// ([`read`]; else it is a new line), and the printable keys right after an `Enter` that
+    /// sends run before it. `true` when the screen may have changed.
     pub fn handle_events(&mut self, events: Vec<Event>, now: Instant) -> bool {
         let read = read(&events);
         self.begin_burst(read, now);
@@ -134,6 +137,12 @@ impl App {
         }
         changed |= self.handle_one(enter, now);
         self.run_events(after, now) | changed
+    }
+
+    /// An `Enter` in pasted text: a new line, and the word that pasted text is not sent.
+    pub(super) fn pasted_newline(&mut self, now: Instant) {
+        self.work.with_draft(Composer::newline);
+        self.info(Msg::Label(Label::SendPasted), now);
     }
 }
 
