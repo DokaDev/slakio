@@ -21,3 +21,23 @@ fn only_a_lowercase_uuid_text_is_an_id_and_debug_never_prints_it() {
     let shown = format!("{:?}", ClientMsgId::parse(good));
     assert!(!shown.contains("0f8e") && !shown.contains("5a6b"), "{shown}");
 }
+
+#[test]
+fn client_msg_id_is_a_lowercase_uuid_v4_and_parse_is_strict() {
+    let id = ClientMsgId::from_bytes([0xff; 16]);
+    assert_eq!(id.as_str(), "ffffffff-ffff-4fff-bfff-ffffffffffff");
+    let id = ClientMsgId::from_bytes([0; 16]);
+    assert_eq!(id.as_str(), "00000000-0000-4000-8000-000000000000");
+    let id = ClientMsgId::from_bytes([
+        0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0,
+    ]);
+    assert_eq!(id.as_str(), "12345678-9abc-4ef0-9234-56789abcdef0");
+    let a = ClientMsgId::random();
+    let b = ClientMsgId::random();
+    assert_ne!(a, b, "a new one each time");
+    for id in [a, b] {
+        assert_eq!(ClientMsgId::parse(id.as_str()), Some(id), "parses back");
+        assert_eq!(&id.as_str()[14..15], "4");
+        assert!("89ab".contains(&id.as_str()[19..20]), "{}", id.as_str());
+    }
+}

@@ -17,18 +17,21 @@
 //!
 //! It answers the two reaction writes, `reactions.add` and `reactions.remove` ([`reactions`]),
 //! as the public docs describe them: it keeps the change, and pushes its frame to the open
-//! sockets ([`FakeSlack::set_reaction_echo`]).
+//! sockets ([`FakeSlack::set_reaction_echo`]). It answers `chat.postMessage` ([`posts`]) the
+//! same way, the worst case where the docs leave the outcome open.
 //!
 //! A session token can be revoked ([`FakeSlack::revoke`]), as when the user signs out of the
 //! workspace elsewhere: every request carrying it is answered `invalid_auth` (and still logged),
 //! a socket opened with it is refused `401`.
 
 pub mod frames;
+pub mod posts;
 pub mod reactions;
 mod shapes;
 mod sidebar;
 mod socket;
 
+pub use posts::Broadcast;
 pub use reactions::Echo;
 pub use socket::ClientFrame;
 
@@ -117,6 +120,10 @@ pub enum Fault {
     /// more nor closes until the client does: a download stalled in the middle (an API method
     /// is not answered at all, as [`Fault::Hang`]).
     Partial { length: u64, body: Vec<u8> },
+    /// The method's own answer made (a write kept and its frames pushed, as when answered), then
+    /// never sent, as [`Fault::Hang`]: a write applied whose answer is lost. A write refused
+    /// whose answer is lost is plain [`Fault::Hang`].
+    AppliedThenHang,
 }
 
 /// The name file downloads go by in [`FakeSlack::fail_next`] and [`Logged::method`].
@@ -156,6 +163,8 @@ struct Shared {
     /// The reactions the writes changed, and when their frames are pushed.
     written: reactions::Written,
     echo: Echo,
+    /// The posts kept, and how posts are answered.
+    posted: posts::Posted,
 }
 
 impl Shared {
@@ -168,6 +177,7 @@ impl Shared {
 /// A running fake Slack; it stops when dropped.
 pub struct FakeSlack {
     addr: SocketAddr,
+    world: Arc<World>,
     shared: Arc<Mutex<Shared>>,
     task: JoinHandle<()>,
 }
@@ -191,14 +201,14 @@ impl FakeSlack {
         let shared = Arc::new(Mutex::new(Shared { hello: true, ..Shared::default() }));
         let world = Arc::new(world);
         let task = {
-            let shared = Arc::clone(&shared);
+            let (shared, world) = (Arc::clone(&shared), Arc::clone(&world));
             tokio::spawn(async move {
                 while let Ok((stream, _)) = listener.accept().await {
                     tokio::spawn(serve(stream, Arc::clone(&world), team, Arc::clone(&shared)));
                 }
             })
         };
-        Ok(Self { addr, shared, task })
+        Ok(Self { addr, world, shared, task })
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -361,7 +371,10 @@ async fn serve(mut stream: TcpStream, world: Arc<World>, team: usize, shared: Ar
         return serve_picture(stream, &logged, fault).await;
     }
     let (status, extra, body) = match fault {
-        Some(Fault::Hang | Fault::Partial { .. }) => {
+        Some(f @ (Fault::Hang | Fault::Partial { .. } | Fault::AppliedThenHang)) => {
+            if f == Fault::AppliedThenHang {
+                world_answer(&world, team, &logged, &shared, paged, no_own_photo);
+            }
             let mut byte = [0u8; 1];
             while stream.read(&mut byte).await.is_ok_and(|n| n > 0) {}
             shared.lock().unwrap_or_else(PoisonError::into_inner).hangs_closed += 1;
@@ -378,24 +391,7 @@ async fn serve(mut stream: TcpStream, world: Arc<World>, team: usize, shared: Ar
             return write_raw(stream, status, &headers, &body).await;
         }
         None | Some(Fault::Pass | Fault::Late(_)) => {
-            let mut answer = if paged && logged.method() == "users.channelSections.list" {
-                sidebar::paged(&world, team, &logged)
-            } else if let Some(written) = reactions::answer(&world, team, &logged, &shared) {
-                written
-            } else {
-                shapes::answer(&world, team, &logged)
-            };
-            reactions::show(
-                &world,
-                team,
-                &shared.lock().unwrap_or_else(PoisonError::into_inner).written,
-                &logged,
-                &mut answer,
-            );
-            if no_own_photo && let Some(p) = answer.pointer_mut("/self/profile").and_then(|p| p.as_object_mut()) {
-                p.retain(|k, _| !k.starts_with("image_") && k != "is_custom_image");
-            }
-            (200, String::new(), answer.to_string())
+            (200, String::new(), world_answer(&world, team, &logged, &shared, paged, no_own_photo).to_string())
         }
     };
     let head = format!(
@@ -405,6 +401,36 @@ async fn serve(mut stream: TcpStream, world: Arc<World>, team: usize, shared: Ar
     let _ = stream.write_all(head.as_bytes()).await;
     let _ = stream.write_all(body.as_bytes()).await;
     let _ = stream.shutdown().await;
+}
+
+/// The answer from the world (and the writes kept) to `logged`: a write applied, a read showing
+/// the writes.
+fn world_answer(
+    world: &World,
+    team: usize,
+    logged: &Logged,
+    shared: &Arc<Mutex<Shared>>,
+    paged: bool,
+    no_own_photo: bool,
+) -> serde_json::Value {
+    let mut answer = if paged && logged.method() == "users.channelSections.list" {
+        sidebar::paged(world, team, logged)
+    } else if let Some(written) = reactions::answer(world, team, logged, shared) {
+        written
+    } else if let Some(posted) = posts::answer(world, team, logged, shared) {
+        posted
+    } else {
+        shapes::answer(world, team, logged)
+    };
+    {
+        let s = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        posts::show(&s.posted, logged, &mut answer);
+        reactions::show(world, team, &s.written, logged, &mut answer);
+    }
+    if no_own_photo && let Some(p) = answer.pointer_mut("/self/profile").and_then(|p| p.as_object_mut()) {
+        p.retain(|k, _| !k.starts_with("image_") && k != "is_custom_image");
+    }
+    answer
 }
 
 /// Answer a file's download: the world's file its path names (`/files-pri/<team>-<id>/…`),

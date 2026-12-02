@@ -31,8 +31,10 @@
 //!   one); the others go on;
 //! * a **least time between two requests** of a method Slack allows only a few of a minute
 //!   ([`spacing`]: `search.messages`): one asked sooner waits for its turn;
-//! * **writes' own rails** ([`write`]): a small budget of their own for the whole process, a run
-//!   ceiling, one pause for every write, and a lock no setting lifts ([`WRITES_ENV`]).
+//! * **writes' own rails** ([`write`]): small budgets of their own for the whole process
+//!   (reactions' and posts' apart, and one for every write), run ceilings, a switch for each
+//!   kind, posts spaced per conversation, one pause for every write, and a lock no setting
+//!   lifts ([`WRITES_ENV`]).
 //!
 //! The defaults are far above what the client needs (its start is three requests, opening a
 //! conversation one): they are ceilings that stop a bug from flooding Slack, not a pace.
@@ -40,12 +42,17 @@
 mod cdn;
 mod clock;
 mod env;
+mod limits;
 mod write;
 
 pub use cdn::{CDN_RUN_REACHED, CdnLimits, CdnSlot, HOST_PAUSE, HOST_PAUSE_MAX};
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use env::{NETWORK_ENV, WRITES_ENV, network_on, switches, writes_on};
-pub use write::{WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED, WRITES_OFF};
+pub use limits::Limits;
+pub use write::{
+    MESSAGES_OFF, POST_RUN_REACHED, PostPlace, REACTION_RUN_REACHED, WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED,
+    WRITES_OFF,
+};
 
 use crate::error::SlackError;
 use crate::method::Method;
@@ -71,81 +78,6 @@ pub fn spacing(method: Method) -> Option<Duration> {
     match method {
         Method::SearchMessages | Method::ActivityFeed => Some(Duration::from_secs(1)),
         _ => None,
-    }
-}
-
-/// How much may be sent, and how much at once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// Requests in any [`WINDOW`], all priorities together.
-    pub per_minute: u32,
-    /// Of those, the most background work may use: the rest is kept for the user.
-    pub background_per_minute: u32,
-    /// Requests in any [`HOUR`], all priorities together.
-    pub per_hour: u32,
-    /// Of those, the most background work may use: the rest of the hour is kept for the user.
-    pub background_per_hour: u32,
-    /// Of the background share of a minute, the most one workspace's lane uses.
-    pub lane_background_per_minute: u32,
-    /// Of the background share of an hour, the most one workspace's lane uses.
-    pub lane_background_per_hour: u32,
-    /// Of the background share of a minute, the most pictures use, every workspace together.
-    pub picture_per_minute: u32,
-    /// Of the background share of an hour, the most pictures use, every workspace together.
-    pub picture_per_hour: u32,
-    /// Of a lane's background share of a minute, the most its pictures use: the rest stays for
-    /// its socket's openings, catching up and lookups.
-    pub lane_picture_per_minute: u32,
-    /// Of a lane's background share of an hour, the most its pictures use.
-    pub lane_picture_per_hour: u32,
-    /// Requests for the life of the process: a safety ceiling far above any real use;
-    /// reaching it stops all network until the program starts again.
-    pub per_process: u32,
-    /// Requests in flight at once.
-    pub in_flight: usize,
-    /// Requests waiting for a slot; more are refused as busy.
-    pub waiting: usize,
-    /// Of the slots, the most one workspace's lane holds at once.
-    pub lane_in_flight: usize,
-    /// Of the waiting places, the most one workspace's lane takes.
-    pub lane_waiting: usize,
-    /// Writes in any [`WINDOW`], every workspace together.
-    pub write_per_minute: u32,
-    /// Writes in any [`HOUR`], every workspace together.
-    pub write_per_hour: u32,
-    /// Writes for the life of the process: reaching it locks writes until the program starts
-    /// again (reads go on).
-    pub write_per_process: u32,
-    /// Writes of one workspace's lane in flight at once.
-    pub lane_write_in_flight: usize,
-    /// The least time between two writes of a lane.
-    pub write_spacing: Duration,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            per_minute: 120,
-            background_per_minute: 90,
-            per_hour: 1500,
-            background_per_hour: 1000,
-            lane_background_per_minute: 60,
-            lane_background_per_hour: 700,
-            picture_per_minute: 45,
-            picture_per_hour: 500,
-            lane_picture_per_minute: 30,
-            lane_picture_per_hour: 350,
-            per_process: 10_000,
-            in_flight: 8,
-            waiting: 64,
-            lane_in_flight: 6,
-            lane_waiting: 48,
-            write_per_minute: 12,
-            write_per_hour: 120,
-            write_per_process: 500,
-            lane_write_in_flight: 1,
-            write_spacing: Duration::from_millis(250),
-        }
     }
 }
 

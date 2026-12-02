@@ -523,5 +523,9 @@ pub(crate) fn encode(s: &str) -> String {
 mod opening;
 pub(crate) use opening::{Opening, opening};
 
+mod post;
+pub use post::PostCall;
+pub(crate) use post::prepare_post;
+
 #[cfg(test)]
 mod tests;

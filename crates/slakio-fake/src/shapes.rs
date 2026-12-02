@@ -188,7 +188,7 @@ fn counts(world: &World, team: usize) -> Value {
     json!({"ok": true, "channels": channels, "ims": ims, "mpims": mpims, "threads": {"has_unreads": false, "mention_count": 0}})
 }
 
-fn limit(request: &Logged, key: &str) -> usize {
+pub(crate) fn limit(request: &Logged, key: &str) -> usize {
     field(request, key).and_then(|v| v.parse().ok()).unwrap_or(28).min(1000)
 }
 
@@ -203,7 +203,7 @@ fn page(messages: Vec<Message>, complete: bool) -> Value {
     json!({"messages": list, "has_more": !complete})
 }
 
-fn message(m: &Message, n: usize) -> Value {
+pub(crate) fn message(m: &Message, n: usize) -> Value {
     let mut v =
         json!({"type": "message", "ts": m.ts.to_string(), "user": m.user.as_str(), "text": m.text.unsanitized()});
     if let Some(t) = m.thread {

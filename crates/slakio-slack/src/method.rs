@@ -139,17 +139,21 @@ pub enum WriteMethod {
     ReactionsAdd,
     /// Remove the user's own reaction from a message.
     ReactionsRemove,
+    /// Post a message as the user (a new message or a thread reply).
+    ChatPostMessage,
 }
 
 impl WriteMethod {
     /// Every write that may be sent.
-    pub const ALL: &[WriteMethod] = &[WriteMethod::ReactionsAdd, WriteMethod::ReactionsRemove];
+    pub const ALL: &[WriteMethod] =
+        &[WriteMethod::ReactionsAdd, WriteMethod::ReactionsRemove, WriteMethod::ChatPostMessage];
 
     /// The method's name: the last part of its URL.
     pub fn name(self) -> &'static str {
         match self {
             WriteMethod::ReactionsAdd => "reactions.add",
             WriteMethod::ReactionsRemove => "reactions.remove",
+            WriteMethod::ChatPostMessage => "chat.postMessage",
         }
     }
 }

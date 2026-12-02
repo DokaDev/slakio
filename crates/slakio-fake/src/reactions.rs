@@ -77,7 +77,7 @@ pub(crate) fn answer(world: &World, team: usize, request: &Logged, shared: &Arc<
     Some(answer)
 }
 
-fn push(shared: &Mutex<Shared>, frame: &Value) {
+pub(crate) fn push(shared: &Mutex<Shared>, frame: &Value) {
     let mut s = shared.lock().unwrap_or_else(PoisonError::into_inner);
     s.sockets.retain(|t| t.send(socket::Push::Text(frame.to_string())).is_ok());
 }

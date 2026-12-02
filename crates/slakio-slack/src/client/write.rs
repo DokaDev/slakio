@@ -37,7 +37,7 @@ impl Client {
         if let Err(e) = self.still_signed_in() {
             return WriteOutcome::Refused(e);
         }
-        let _slot = match self.governor.admit_write(&self.lane, call.method()).await {
+        let _slot = match self.governor.admit_write(&self.lane, call.method(), None).await {
             Ok(slot) => slot,
             Err(e) => return WriteOutcome::Refused(e),
         };
@@ -55,7 +55,7 @@ impl Client {
         };
         // The last look before the bytes may leave (another write may have locked or paused
         // writes, or signed the client out, while this one waited for its turn).
-        if let Err(e) = self.governor.writes_open().and_then(|()| self.still_signed_in()) {
+        if let Err(e) = self.governor.writes_open(call.method()).and_then(|()| self.still_signed_in()) {
             return WriteOutcome::Refused(e);
         }
         if !self.governor.is_on() {
