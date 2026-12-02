@@ -3,6 +3,7 @@
 //! sent ([`App::reactions_allowed`]), and writing in a composer ([`App::write`]).
 
 use super::App;
+use crate::action::Action;
 use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
@@ -20,6 +21,13 @@ impl App {
             && self.prefs.config.reactions == "on"
             && self.prefs.writes_env.is_none()
             && !self.offline()
+    }
+
+    /// The action is offered here: a change of a saved item ([`Action::changes`]) or writing a
+    /// message ([`Action::composes`]) only while something can be changed in the workspace
+    /// shown ([`App::read_only`]); any other action always.
+    pub(crate) fn offers(&self, a: Action) -> bool {
+        !(a.changes() || a.composes()) || !self.read_only()
     }
 
     /// Write in the focused pane's composer; a read-only backend sends nothing, so it says so

@@ -126,7 +126,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     // The which-key popup lists the keys itself.
     let mut resolved: Vec<(String, Label)> = place(app)
         .filter(|_| !app.which_key_visible(now))
-        .map(|(p, ctx)| hints::resolve_offered(&app.keymap, p, ctx, app.read_only()))
+        .map(|(p, ctx)| hints::resolve_offered(&app.keymap, p, ctx, &|a| app.offers(a)))
         .unwrap_or_default();
     // The paste screen takes a paste first (the terminal's own key, not one of the app's); the
     // desktop picker takes one too, after its own keys (`p` among them); while a sign-in is

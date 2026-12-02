@@ -27,15 +27,16 @@ pub enum Action {
 }
 
 impl Action {
-    /// The action asks the backend to change something (a to-do, or writing a message to
-    /// send): a backend that changes nothing offers none of them.
+    /// The action asks the backend to change a saved item (a to-do): a backend that changes
+    /// nothing offers none of them.
     pub fn changes(self) -> bool {
-        matches!(
-            self,
-            Action::Shell(ShellAction::TodoToggle | ShellAction::TodoMove | ShellAction::TodoClear)
-                | Action::Pane(PaneAction::Insert)
-                | Action::Composer(ComposerAction::Send)
-        )
+        matches!(self, Action::Shell(ShellAction::TodoToggle | ShellAction::TodoMove | ShellAction::TodoClear))
+    }
+
+    /// The action writes a message to send: writing in a composer, or sending what it holds.
+    /// Offered only where a message can be written.
+    pub fn composes(self) -> bool {
+        matches!(self, Action::Pane(PaneAction::Insert) | Action::Composer(ComposerAction::Send))
     }
 }
 

@@ -271,7 +271,7 @@ impl App {
         for (i, s) in REGISTRY.iter().enumerate() {
             // What works here: a command, or a key from where the keyboard is.
             let works = offered(s.action, backend)
-                && (!s.action.changes() || !self.read_only())
+                && self.offers(s.action)
                 && (s.action != Action::App(AppAction::Retry) || self.failed_here().is_some())
                 && self.action_offered(s.action)
                 && (!matches!(s.action, Action::App(AppAction::ToggleNetwork | AppAction::SignInAgain))
