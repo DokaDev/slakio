@@ -1,9 +1,14 @@
-//! The demo reacts in memory only: a reaction changes its invented world (the user's own, once
-//! by `mine`), is answered as applied (a `Reacted`, never `Failed`), and nothing is sent.
+//! The demo writes in memory only: a reaction changes its invented world (the user's own, once
+//! by `mine`), is answered as applied (a `Reacted`, never `Failed`); a message posted is kept and
+//! answered as applied with its place (a `Posted`), and every read after holds it; nothing is
+//! sent.
 
-use slakio_core::backend::{Backend, Command, Envelope, Event, Generation, Request, WriteOutcome};
+use slakio_core::backend::{
+    Backend, Command, Envelope, Event, FailKind, Generation, Page, Post, Posted, Request, WriteOutcome,
+};
 use slakio_core::emoji_name::EmojiName;
-use slakio_core::model::{ConversationId, Message, Target, Ts, WorkspaceId};
+use slakio_core::model::{ClientMsgId, ConversationId, Message, Target, Ts, WorkspaceId};
+use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_tui::demo::DemoBackend;
 use slakio_world::World;
 
@@ -71,6 +76,107 @@ fn reacting_in_demo_changes_the_world_and_sends_nothing() {
     // Removed: gone again, once however often asked.
     for _ in 0..2 {
         assert_eq!(ask(&mut demo, false), before);
+    }
+    assert!(demo.poll().is_none(), "nothing pending: nothing on its way anywhere");
+}
+
+/// Ask `command` of the demo as request `id` for `ws`: its one answer.
+fn ask(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> Event {
+    demo.send(Request { id: Generation(id), workspace: Some(ws.clone()), command });
+    answer(demo, id).event
+}
+
+/// A post of `text` to `target`, sent as the id of `n`.
+fn post(target: Target, text: &str, n: u8) -> Command {
+    let text = OutgoingText::from_typed(&Typed::new(text), Broadcast::Plain).unwrap();
+    Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]) }))
+}
+
+/// How post `command` ended: it must be answered as `Posted`, of request `id`.
+fn posted(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> Posted {
+    match ask(demo, id, ws, command) {
+        Event::Posted(p) if p.request == Generation(id) => *p,
+        other => panic!("not a post's answer: {other:?}"),
+    }
+}
+
+/// The page `command` reads.
+fn page(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> Page {
+    match ask(demo, id, ws, command) {
+        Event::History(page) => *page,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn posting_in_demo_answers_applied_with_a_ts_and_the_next_read_holds_it() {
+    // No runtime and no client: every answer is ready the moment it is asked for.
+    let world = World::demo();
+    let ws = world.snapshot().workspaces[0].id.clone();
+    let me = world.me(&ws).unwrap().clone();
+    let conversations = world.snapshot().conversations.iter().filter(|c| c.workspace == ws);
+    let (c, root) = conversations
+        .filter_map(|c| {
+            let m =
+                (0..world.message_count(&c.id)).filter_map(|i| world.message(&c.id, i)).find(|m| m.thread.is_some())?;
+            Some((c.id.clone(), m))
+        })
+        .next()
+        .unwrap();
+    let newest = world.history(&c, None, 1).0[0].ts;
+    let mut demo = DemoBackend::new(world);
+    let caps = demo.capabilities();
+    assert!(caps.demo && caps.messages && caps.reactions && !caps.read_only, "{caps:?}");
+    let here = Target::Conversation { workspace: ws.clone(), conversation: c.clone() };
+    assert!(caps.allows(&post(here.clone(), "x", 0)));
+    // Applied at once, placed after the newest message, written by the user, kept as sent.
+    let p = posted(&mut demo, 1, &ws, post(here.clone(), "a < b & c", 1));
+    assert_eq!(
+        (p.outcome.clone(), &p.target, p.client),
+        (WriteOutcome::Applied, &here, ClientMsgId::from_bytes([1; 16]))
+    );
+    let ts = p.ts.expect("placed");
+    assert!(ts > newest, "after the newest");
+    for read in [
+        Command::Catchup { target: here.clone(), limit: 28 },
+        Command::History { target: here.clone(), before: None, limit: 28 },
+    ] {
+        let got = page(&mut demo, 2, &ws, read);
+        let mine = got.messages.iter().find(|m| m.ts == ts).expect("the next read holds it");
+        assert_eq!(
+            (&mine.user, mine.text.unsanitized(), mine.client_msg_id),
+            (&me, "a &lt; b &amp; c", Some(p.client))
+        );
+        assert_eq!(got.messages.last().map(|m| m.ts), Some(ts), "the newest");
+    }
+    // A reply: under its thread, read with it, counted on the thread's own message.
+    let thread = Target::Thread { workspace: ws.clone(), conversation: c.clone(), thread: root.ts };
+    let reply = posted(&mut demo, 3, &ws, post(thread.clone(), "a reply", 2));
+    let reply_ts = reply.ts.expect("placed");
+    let replies = page(&mut demo, 4, &ws, Command::History { target: thread.clone(), before: None, limit: 50 });
+    assert_eq!(replies.messages.last().map(|m| (m.ts, m.client_msg_id)), Some((reply_ts, Some(reply.client))));
+    let main = page(&mut demo, 5, &ws, Command::Around { target: here.clone(), at: root.ts, limit: 28 });
+    let counted = main.messages.iter().find(|m| m.ts == root.ts).and_then(|m| m.thread).expect("the root");
+    let before = root.thread.unwrap();
+    assert_eq!((counted.replies, counted.last_reply), (before.replies + 1, reply_ts));
+    // Read back from a minute before: there, by its id.
+    let oldest = Some(Ts(ts.0 - 60_000_000));
+    match ask(&mut demo, 6, &ws, Command::Recheck { target: here.clone(), oldest }) {
+        Event::Rechecked(r) => {
+            assert!(r.covers && r.messages.iter().any(|m| m.ts == ts && m.client_msg_id == Some(p.client)), "{r:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Nowhere the world knows: refused, nothing kept.
+    let nowhere = Target::Conversation { workspace: ws.clone(), conversation: ConversationId::new("C0NOWHERE") };
+    let no_root = Target::Thread { workspace: ws.clone(), conversation: c.clone(), thread: Ts(1) };
+    for (id, target) in [(7, nowhere), (8, no_root)] {
+        let p = posted(&mut demo, id, &ws, post(target, "lost", 3));
+        assert!(
+            matches!(&p.outcome, WriteOutcome::Refused { kind: FailKind::Api { code }, .. } if code == "channel_not_found"),
+            "{p:?}"
+        );
+        assert_eq!(p.ts, None);
     }
     assert!(demo.poll().is_none(), "nothing pending: nothing on its way anywhere");
 }
