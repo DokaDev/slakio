@@ -42,6 +42,9 @@ fn net(detail: &str) -> SlackError {
     SlackError::Network { detail: detail.to_string() }
 }
 
+/// The server could not be connected to: nothing of the request was written.
+const UNREACHED: SlackError = SlackError::Unreached { why: "could not connect" };
+
 const ONLY_LOCAL: SlackError = SlackError::Offline { why: "only a server on this machine can be reached" };
 const ONLY_SLACK: SlackError = SlackError::Offline { why: "only the workspace's Slack hosts can be reached" };
 
@@ -53,7 +56,7 @@ async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, Slac
             }
             let Some(path) = request.url().strip_prefix(&format!("http://{addr}")) else { return Err(ONLY_LOCAL) };
             allowed(path, true, true)?;
-            let stream = TcpStream::connect(addr).await.map_err(|_| net("could not connect"))?;
+            let stream = TcpStream::connect(addr).await.map_err(|_| UNREACHED)?;
             http1(TokioIo::new(stream), &addr.to_string(), path, request).await
         }
         Server::Slack { api_host } => {
@@ -62,7 +65,7 @@ async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, Slac
                 return Err(ONLY_SLACK);
             }
             allowed(path, host == api_host, host == EDGE_HOST)?;
-            let tcp = TcpStream::connect((host, 443)).await.map_err(|_| net("could not connect"))?;
+            let tcp = TcpStream::connect((host, 443)).await.map_err(|_| UNREACHED)?;
             over_tls(tcp, host, config()?, path, request).await
         }
     }
@@ -220,7 +223,7 @@ fn config() -> Result<Arc<rustls::ClientConfig>, SlackError> {
             Some(Arc::new(config))
         })
         .clone()
-        .ok_or_else(|| net("TLS is not available on this system"))
+        .ok_or(SlackError::Unreached { why: "TLS is not available on this system" })
 }
 
 /// `request` over TLS on `tcp` to `host`, with `config`.
