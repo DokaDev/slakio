@@ -35,6 +35,24 @@ fn pasted_escape_sequences_and_bidi_controls_never_get_in() {
 }
 
 #[test]
+fn a_pasted_escape_sequence_or_bidi_control_never_gets_into_the_composer() {
+    let mut c = Composer::default();
+    c.insert("pay\x1b[2J\x1b]0;t\x07 \u{202E}now\x07\0\x7f\u{9b}31m\u{85}ok\t.\u{2066}\u{E000}");
+    assert_eq!(c.text(), "pay now\nok    .", "controls are dropped, not marked");
+    // Typed keys go the same way, one at a time.
+    let t = typed("a\x1bb\u{200F}c\0\u{9f}");
+    assert_eq!(t.text(), "abc");
+}
+
+#[test]
+fn a_composers_debug_print_holds_no_text() {
+    let c = typed("secret 482913");
+    let printed = format!("{c:?}");
+    assert!(!printed.contains("secret") && !printed.contains("4829"), "{printed}");
+    assert!(printed.contains("13"), "its length shows: {printed}");
+}
+
+#[test]
 fn ctrl_w_deletes_the_word_before_the_cursor() {
     let mut c = typed("deploy the  build");
     assert!(c.delete_word_back());

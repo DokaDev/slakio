@@ -1,20 +1,29 @@
 //! A pane's composer: multiline text with a cursor, edited by grapheme cluster so Korean
 //! syllables and emoji sequences are never split. Text arrives typed, committed by an IME or
-//! pasted; whatever arrives goes through the sanitiser first, so the composer never holds an
-//! escape sequence or a bidi control, whoever put it on the clipboard.
+//! pasted; whatever arrives goes through the composer's sanitiser first, so the composer never
+//! holds an escape sequence, a control character or a bidi control, whoever put it on the
+//! clipboard. Its debug print shows the length only: a draft never reaches a log.
 //!
 //! The view wraps lines by cell width ([`Composer::view`]) and says where the cursor is, so the
 //! terminal's own cursor (and an IME's preedit) sits exactly where the next character goes.
 
 use crate::text::grapheme_width;
-use slakio_core::sanitize::{BLOCK_MAX_CHARS, sanitize_block};
+use slakio_core::sanitize::{BLOCK_MAX_CHARS, sanitize_composer};
+use std::fmt;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Composer {
     text: String,
     /// Byte index, always at a grapheme boundary.
     cursor: usize,
+}
+
+/// The length and the cursor, never the text.
+impl fmt::Debug for Composer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Composer").field("chars", &self.text.chars().count()).field("cursor", &self.cursor).finish()
+    }
 }
 
 /// The composer laid out for a width: its lines and the cursor's (line, column).
@@ -41,10 +50,10 @@ impl Composer {
         self.cursor
     }
 
-    /// Insert `s` at the cursor, sanitised (a pasted escape sequence or bidi control never gets
-    /// in) and cut to what fits in one message.
+    /// Insert `s` at the cursor, sanitised (a pasted escape sequence, control character or bidi
+    /// control never gets in) and cut to what fits in one message.
     pub fn insert(&mut self, s: &str) {
-        let clean = sanitize_block(s).into_string();
+        let clean = sanitize_composer(s).into_string();
         let room = BLOCK_MAX_CHARS.saturating_sub(self.text.chars().count());
         let clean: String = clean.chars().take(room).collect();
         self.text.insert_str(self.cursor, &clean);
