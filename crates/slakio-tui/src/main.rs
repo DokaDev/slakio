@@ -4,6 +4,7 @@ mod cli;
 mod effects;
 mod emoji_files;
 mod event_loop;
+mod first_send_files;
 mod inapp;
 mod pictures;
 mod saving;
@@ -249,8 +250,11 @@ fn main() -> ExitCode {
                 app.layout_unreadable(Instant::now());
             }
         }
-        let emoji = emoji_files::Files::new(paths.state.as_deref(), demo, wiring.workspaces.as_deref());
-        let saved = Saved { config: config_path.filter(|_| writable), errors: paths.errors_log(), layout, emoji };
+        let (state, accounts) = (paths.state.as_deref(), wiring.workspaces.as_deref());
+        let emoji = emoji_files::Files::new(state, demo, accounts);
+        let first_send = first_send_files::Files::new(state, demo, accounts);
+        let errors = paths.errors_log();
+        let saved = Saved { config: config_path.filter(|_| writable), errors, layout, emoji, first_send };
         event_loop::run(&mut terminal, app, backend, &mut stats, saved, &mut wiring).await
     });
     // What the cache was asked to keep is written before the process ends.

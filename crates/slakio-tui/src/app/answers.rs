@@ -265,6 +265,11 @@ impl App {
         (self.model.net, self.model.notices) = (net, notices);
         if !cached {
             self.boots[b].failed = None;
+            // Whether the first send was accepted in each, an earlier run's answer (the demo
+            // sends nothing to Slack and never asks).
+            if !self.backend.is_some_and(|c| c.demo) {
+                snapshot.workspaces.iter().for_each(|w| self.first_send.want(&w.id));
+            }
             if let Some(ws) = self.boots[b].workspace.clone().filter(|_| std::mem::take(&mut self.boots[b].again)) {
                 self.work.catch_up(&ws, true);
                 // Its own emoji and its user groups are read again when next shown.

@@ -87,6 +87,7 @@ pub(crate) async fn run(
         redraw |= effects::apply(&mut app, &mut saved, wiring, running)?;
         saved.keep_layout(&app, false);
         saved.keep_emoji_use(&mut app);
+        saved.keep_first_send(&mut app);
         // The pictures a frame would have shown are asked for at once (the backend's turn
         // comes first again).
         if redraw && frame(terminal, &mut app, &mut cursor, stats, panic_after_frame)? {
@@ -146,5 +147,6 @@ pub(crate) async fn run(
     }
     saved.keep_layout(&app, true);
     saved.keep_emoji_use(&mut app);
+    saved.keep_first_send(&mut app);
     Ok(())
 }

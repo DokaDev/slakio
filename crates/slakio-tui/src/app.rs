@@ -201,6 +201,9 @@ pub struct App {
     pub(crate) sending: sending::Sending,
     /// The emoji the user reacts with most, per workspace (the binary keeps their files).
     pub emoji_use: crate::emoji_use::EmojiUse,
+    /// Whether the user said yes, per workspace, to `Enter` sending to Slack (the binary keeps
+    /// the flags).
+    pub first_send: crate::first_send::FirstSend,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -261,6 +264,7 @@ impl App {
             reacting: reacting::Reacting::default(),
             sending: sending::Sending::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),
+            first_send: crate::first_send::FirstSend::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,

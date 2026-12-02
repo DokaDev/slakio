@@ -293,6 +293,7 @@ impl App {
             if other {
                 self.work.forget_workspace(&s.id);
                 self.sending.echoes.forget_workspace(&s.id);
+                self.first_send.forget(&s.id);
                 self.model.forget_workspace(&s.id);
                 self.images.forget_customs(&s.id);
                 self.images.forget_kept();

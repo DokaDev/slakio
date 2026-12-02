@@ -103,7 +103,7 @@ pub(crate) fn sign_out(
 }
 
 /// Sign out of `a` alone (others stay signed in): its credentials and line first, then its part
-/// of the cache, every picture kept on disk and its "Frequently used" emoji. Not while a slakio
+/// of the cache, every picture kept on disk, its "Frequently used" emoji and its first-send flag. Not while a slakio
 /// runs and writes the cache: nothing is changed then, and the user is told to quit it first.
 fn sign_out_one(
     store: &dyn SecretStore,
@@ -132,8 +132,9 @@ fn sign_out_one(
     }
     let workspace = shown(&a.name);
     let forgot = held.and_then(|held| held.map_or(Ok(()), |mut cache| cache.forget(&a.team)));
-    let emoji_use = emoji_use_gone(paths, |state| crate::emoji_files::forget_team(state, &a.team));
-    match forgot.and_then(|()| crate::store::remove_pictures(paths)).and(emoji_use) {
+    let emoji_use = state_files_gone(paths, |state| crate::emoji_files::forget_team(state, &a.team));
+    let first_send = state_files_gone(paths, |state| crate::first_send_files::forget_team(state, &a.team));
+    match forgot.and_then(|()| crate::store::remove_pictures(paths)).and(emoji_use).and(first_send) {
         Ok(()) => {
             println!("{}", i18n.msg(&Msg::LogoutDoneOne { workspace }));
             ExitCode::SUCCESS
@@ -149,7 +150,7 @@ fn sign_out_one(
 
 /// `slakio logout --all` (or of the one workspace there is): every signed-in workspace's
 /// credentials leave the store, then the file, and the local cache (with the "Frequently used"
-/// emoji) goes whether or not that worked: nothing of the sign-in is left. What it says names
+/// emoji and the first-send flags) goes whether or not that worked: nothing of the sign-in is left. What it says names
 /// the cache only when it is gone, once (it is one cache), and a keychain entry no workspace
 /// names by its team id. When the keychain could not be searched for such entries, it says so
 /// and still ends well: the ones the file names are gone. A slakio still running keeps showing
@@ -158,7 +159,9 @@ fn sign_out_all(store: &dyn SecretStore, path: Option<&std::path::Path>, i18n: &
     let errors = || ErrorLog::new(paths.errors_log());
     let forgot = path.map(|p| account::forget(store, p));
     let running = crate::store::in_use(paths);
-    let cache = crate::store::remove(paths).and(emoji_use_gone(paths, crate::emoji_files::forget_all));
+    let cache = (crate::store::remove(paths))
+        .and(state_files_gone(paths, crate::emoji_files::forget_all))
+        .and(state_files_gone(paths, crate::first_send_files::forget_all));
     let gone = cache.is_ok();
     let mut ok = gone;
     let mut several = false;
@@ -192,9 +195,9 @@ fn sign_out_all(store: &dyn SecretStore, path: Option<&std::path::Path>, i18n: &
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The "Frequently used" emoji files in the state directory removed by `forget` (signing out
-/// removes them with the cache, and says so as the cache).
-fn emoji_use_gone(paths: &Paths, forget: impl FnOnce(&std::path::Path) -> std::io::Result<()>) -> Result<(), Fault> {
+/// Files in the state directory removed by `forget`: the "Frequently used" emoji, the first-send
+/// flags (signing out removes them with the cache, and says so as the cache).
+fn state_files_gone(paths: &Paths, forget: impl FnOnce(&std::path::Path) -> std::io::Result<()>) -> Result<(), Fault> {
     paths.state.as_deref().map_or(Ok(()), forget).map_err(|e| Fault::io(&e))
 }
 

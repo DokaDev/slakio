@@ -19,6 +19,7 @@
 //! * [`mrkdwn`] — Slack's message markup read into styled pieces.
 //! * [`text`] — display widths and wrapping; [`time`] — message dates and times.
 //! * [`group_name`] — a group DM named by two of its people and how many more.
+//! * [`first_send`] — whether the user said yes, per workspace, to `Enter` sending to Slack.
 //!
 //! UI-independent logic lives in `slakio-core`.
 
@@ -29,6 +30,7 @@ pub mod demo;
 pub mod emoji;
 pub mod emoji_use;
 pub mod exchange;
+pub mod first_send;
 pub mod group_name;
 pub mod images;
 pub mod input;

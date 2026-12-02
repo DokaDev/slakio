@@ -1,5 +1,6 @@
 //! Where the binary's loop saves what the app asks it to: the config file, the tabs and panes
-//! for the next run, the emoji used most, and the error log for a save that fails.
+//! for the next run, the emoji used most, the first send accepted in each workspace, and the
+//! error log for a save that fails.
 
 use slakio_core::config;
 use slakio_core::fault::ErrorLog;
@@ -15,6 +16,8 @@ pub(crate) struct Saved {
     pub layout: LayoutFile,
     /// The "Frequently used" emoji of each workspace.
     pub emoji: crate::emoji_files::Files,
+    /// Whether the first send in each workspace was accepted.
+    pub first_send: crate::first_send_files::Files,
 }
 
 impl Saved {
@@ -34,6 +37,13 @@ impl Saved {
         let now = app.now_ts().secs();
         if let Err(e) = self.emoji.keep(&mut app.emoji_use, now) {
             ErrorLog::new(self.errors.clone()).record("emoji-use", &slakio_core::fault::Fault::io(&e));
+        }
+    }
+
+    /// Read the first-send flags the app now wants and write those accepted since.
+    pub fn keep_first_send(&mut self, app: &mut App) {
+        if let Err(e) = self.first_send.keep(&mut app.first_send) {
+            ErrorLog::new(self.errors.clone()).record("first-send", &slakio_core::fault::Fault::io(&e));
         }
     }
 
