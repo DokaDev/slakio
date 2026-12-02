@@ -1,14 +1,22 @@
 //! What is being written to each conversation and thread: one composer per [`Target`], shared
 //! by the panes that show it and kept when they close, so a draft is there again when its
 //! target is opened again (for as long as the app runs). A draft with text is never dropped.
+//! Its `Debug` print says how many drafts there are, never what they hold or where they go.
 
 use super::composer::Composer;
 use slakio_core::model::Target;
 use std::collections::HashMap;
+use std::fmt;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct DraftStore {
     drafts: HashMap<Target, Composer>,
+}
+
+impl fmt::Debug for DraftStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DraftStore").field("drafts", &self.drafts.len()).finish()
+    }
 }
 
 impl DraftStore {

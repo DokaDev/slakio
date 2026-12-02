@@ -56,6 +56,7 @@ mod reacting;
 pub(crate) mod requests;
 mod restore;
 pub mod search;
+pub mod sending;
 pub mod settings;
 pub mod shell;
 pub mod signin;
@@ -196,6 +197,8 @@ pub struct App {
     pub(crate) burst: burst::Burst,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
+    /// The messages sent and not settled yet ([`sending`]).
+    pub(crate) sending: sending::Sending,
     /// The emoji the user reacts with most, per workspace (the binary keeps their files).
     pub emoji_use: crate::emoji_use::EmojiUse,
     /// What the pointer rests on, for its tip ([`tips`]).
@@ -256,6 +259,7 @@ impl App {
             pointer: hover::Pointer::default(),
             burst: burst::Burst::default(),
             reacting: reacting::Reacting::default(),
+            sending: sending::Sending::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
@@ -362,7 +366,7 @@ impl App {
             AppAction::Quit => match self.dialog {
                 // Asked already: the question stays until it is answered.
                 Some(d) if d.question == Question::Quit => {}
-                _ if self.work.unsent() => self.confirm_quit(),
+                _ if self.unsent() => self.confirm_quit(),
                 _ => self.quit = true,
             },
             AppAction::Interrupt => {
@@ -396,10 +400,11 @@ impl App {
         }
     }
 
-    /// Ask before quitting: about the text not sent, else only whether to quit (a click is easy).
+    /// Ask before quitting: about the text not sent (a draft, or a message not known to be in
+    /// Slack), else only whether to quit (a click is easy).
     fn confirm_quit(&mut self) {
         self.help = None;
-        let q = if self.work.unsent() { Question::Quit } else { Question::QuitConfirm };
+        let q = if self.unsent() { Question::Quit } else { Question::QuitConfirm };
         self.dialog = Some(Dialog::new(q));
     }
 
