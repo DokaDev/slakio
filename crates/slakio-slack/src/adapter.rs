@@ -6,8 +6,9 @@
 //! conversation read this session (a reply: its thread read this session). A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
-//! `Failed(Busy)`; a catch-up, or a message read again to settle a reaction (`Reread`), never
-//! cancels nor is cancelled. Pages of other targets never cancel each other: the panes of a layout opened
+//! `Failed(Busy)`; a catch-up, a message read again to settle a reaction (`Reread`), or a
+//! conversation or thread read back to settle a post ([`recheck`]), never cancels nor is
+//! cancelled. Pages of other targets never cancel each other: the panes of a layout opened
 //! again ask for theirs at once, and each gets its own. They all go through the governor, which
 //! paces them. A newer search supersedes the one on its way the same way, and so does a newer
 //! page of Activity. When the UI is gone
@@ -79,6 +80,7 @@ mod files;
 mod pages;
 mod post;
 mod react;
+mod recheck;
 
 pub use pages::SKIPPED_MAX;
 use pages::{around, older};
@@ -230,11 +232,10 @@ fn opened(session: &Session, command: &Command) {
 }
 
 /// Why `request` must not be carried out by this backend (for the error log), if it must not:
-/// a save always (nothing here saves, whatever the capabilities say), a read of a post not
-/// carried out yet; else when `caps` do not allow it, or it is a write that is not this
-/// backend's to send ([`react`], [`post`]).
+/// a save always (nothing here saves, whatever the capabilities say); else when `caps` do not
+/// allow it, or it is a write that is not this backend's to send ([`react`], [`post`]).
 fn unsendable(caps: Capabilities, client: &Client, session: &Session, request: &Request) -> Option<&'static str> {
-    if matches!(request.command, Command::Save { .. } | Command::Recheck { .. }) {
+    if matches!(request.command, Command::Save { .. }) {
         return Some("");
     }
     react::unsendable(caps, client, session, request).or_else(|| post::unsendable(client, session, request))
@@ -316,8 +317,9 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
                 react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add))
             }
             Command::Post(post) => post::spawn(&mut tasks, client, tx, id, *post),
+            Command::Recheck { target, oldest } => recheck::spawn(&mut tasks, (client, ctx), tx, id, (target, oldest)),
             // Refused before it came here ([`unsendable`]).
-            Command::Save { .. } | Command::Recheck { .. } => {}
+            Command::Save { .. } => {}
         }
         in_flight.retain(|_, f| !f.task.is_finished());
         searching = searching.filter(|f| !f.task.is_finished());

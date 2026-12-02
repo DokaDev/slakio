@@ -6,7 +6,7 @@ use super::*;
 use crate::adapter::serve;
 use crate::governor::{FakeClock, Governor, Limits};
 use crate::request::Endpoints;
-use slakio_core::backend::{BackendHandle, FailKind};
+use slakio_core::backend::{BackendHandle, FailKind, RECHECK_PAGES, Rechecked};
 use slakio_core::model::{ClientMsgId, ConversationId, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_core::secret::Credentials;
@@ -275,5 +275,160 @@ fn a_post_reaches_the_fake_with_parse_none_its_thread_ts_and_client_msg_id() {
             assert_eq!(posted.outcome, WriteOutcome::Applied);
             assert_eq!(posted.ts.map(|t| t.to_string()).as_deref(), m["ts"].as_str());
         }
+    });
+}
+
+/// What a recheck of `target` from `oldest` answered.
+async fn rechecked(r: &mut Run, target: Target, oldest: Option<Ts>) -> Rechecked {
+    let e = r.ask(Command::Recheck { target, oldest }).await;
+    match e.event {
+        Event::Rechecked(x) if e.generation == Generation(r.next) => *x,
+        other => panic!("not a recheck's answer: {other:?}"),
+    }
+}
+
+/// The requests sent since the `since`th: each method with its own fields (not the token nor the
+/// client's marks every request carries), sorted.
+fn asked(r: &Run, since: usize) -> Vec<(String, Vec<(String, String)>)> {
+    let log = r.fake.log();
+    let own = |l: &slakio_fake::Logged| {
+        let mut f: Vec<(String, String)> = (l.fields().into_iter())
+            .filter(|(k, _)| *k != "token" && !k.starts_with("_x_"))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        f.sort();
+        f
+    };
+    log[since..].iter().map(|l| (l.method().to_string(), own(l))).collect()
+}
+
+/// `fields` as owned pairs, sorted.
+fn want(fields: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut f: Vec<(String, String)> = fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    f.sort();
+    f
+}
+
+/// A minute before `ts`, as the UI asks a recheck from.
+fn minute_before(ts: Ts) -> Ts {
+    Ts(ts.0 - 60_000_000)
+}
+
+#[test]
+fn more_than_five_pages_without_the_post_stays_unknown() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let target = r.at(&r.channel);
+        r.read(target.clone()).await;
+        let ts = r.posted(target.clone()).await.ts.expect("placed");
+        r.fake.fill(r.channel.as_str(), 600);
+        let since = r.fake.log().len();
+        let oldest = minute_before(ts);
+        let back = rechecked(&mut r, target, Some(oldest)).await;
+        assert!(!back.covers, "five pages did not reach back to it");
+        assert_eq!(back.messages.len(), 500);
+        assert!(back.messages.windows(2).all(|w| w[0].ts < w[1].ts), "oldest first");
+        assert!(!back.messages.iter().any(|m| m.ts == ts || m.client_msg_id.is_some()), "the post is past them");
+        let pages = asked(&r, since);
+        assert_eq!(pages.len(), RECHECK_PAGES, "{pages:?}");
+        let from = oldest.to_string();
+        for (i, (method, fields)) in pages.iter().enumerate() {
+            assert_eq!(method, "conversations.history");
+            let mut f =
+                vec![("channel", r.channel.as_str()), ("oldest", &from), ("inclusive", "true"), ("limit", "100")];
+            // The fields as sent, still form-encoded (`:` is `%3A`).
+            let cursor = format!("aGlzdG9yeQ%3A{}", i * 100);
+            if i > 0 {
+                f.push(("cursor", &cursor));
+            }
+            assert_eq!(fields, &want(&f), "page {i}");
+        }
+    });
+}
+
+#[test]
+fn a_recheck_covers_only_when_has_more_is_false() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let target = r.at(&r.channel);
+        r.read(target.clone()).await;
+        let ts = r.posted(target.clone()).await.ts.expect("placed");
+        r.fake.fill(r.channel.as_str(), 150);
+        let since = r.fake.log().len();
+        let back = rechecked(&mut r, target.clone(), Some(minute_before(ts))).await;
+        assert!(back.covers, "the second page said nothing more is left");
+        let id = ClientMsgId::parse(ID).unwrap();
+        assert!(back.messages.iter().any(|m| m.ts == ts && m.client_msg_id == Some(id)), "found, by its id");
+        assert_eq!(asked(&r, since).len(), 2, "one page more after the first said more");
+        // Slack's word missing, or more said without a cursor: the read ends, and covers nothing.
+        let unsaid = serde_json::json!({"ok": true, "messages": []});
+        let no_way_on = serde_json::json!({"ok": true, "messages": [], "has_more": true,
+            "response_metadata": {"next_cursor": ""}});
+        for answer in [unsaid, no_way_on] {
+            r.fake.fail_next("conversations.history", Fault::Answer(answer.clone()));
+            let since = r.fake.log().len();
+            let back = rechecked(&mut r, target.clone(), Some(minute_before(ts))).await;
+            assert!(!back.covers, "{answer}");
+            assert_eq!(asked(&r, since).len(), 1, "{answer}");
+        }
+        // A page that holds a message at the time asked from reaches it, whatever Slack says of
+        // more.
+        let at = serde_json::json!({"ok": true, "has_more": true, "response_metadata": {"next_cursor": "bmV4dA=="},
+            "messages": [{"type": "message", "ts": ts.to_string(), "user": "U0OTHER", "text": "x"}]});
+        r.fake.fail_next("conversations.history", Fault::Answer(at));
+        let since = r.fake.log().len();
+        assert!(rechecked(&mut r, target, Some(ts)).await.covers);
+        assert_eq!(asked(&r, since).len(), 1);
+    });
+}
+
+#[test]
+fn a_recheck_without_an_anchor_never_covers() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let target = r.at(&r.channel);
+        r.read(target.clone()).await;
+        let ts = r.posted(target.clone()).await.ts.expect("placed");
+        let since = r.fake.log().len();
+        let back = rechecked(&mut r, target.clone(), None).await;
+        assert!(!back.covers);
+        assert!(back.messages.iter().any(|m| m.ts == ts), "the newest are read");
+        let pages = asked(&r, since);
+        let f = [("channel", r.channel.as_str()), ("inclusive", "true"), ("limit", "100")];
+        assert_eq!(pages, vec![("conversations.history".to_string(), want(&f))], "one page, from the newest");
+        // Not even when Slack says nothing more is left.
+        r.fake.fail_next(
+            "conversations.history",
+            Fault::Answer(serde_json::json!({"ok": true, "messages": [], "has_more": false})),
+        );
+        assert!(!rechecked(&mut r, target, None).await.covers);
+    });
+}
+
+#[test]
+fn a_thread_recheck_reads_replies_directly_never_the_kept_thread() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        // Read, so the thread is kept; then a reply under it.
+        r.read(r.thread()).await;
+        let ts = r.posted(r.thread()).await.ts.expect("placed");
+        let since = r.fake.log().len();
+        let oldest = minute_before(ts);
+        let thread = r.thread();
+        let back = rechecked(&mut r, thread, Some(oldest)).await;
+        let (root, from) = (r.root.to_string(), oldest.to_string());
+        let f = [
+            ("channel", r.channel.as_str()),
+            ("ts", root.as_str()),
+            ("oldest", from.as_str()),
+            ("inclusive", "true"),
+            ("limit", "100"),
+        ];
+        assert_eq!(asked(&r, since), vec![("conversations.replies".to_string(), want(&f))], "asked of Slack, once");
+        assert!(back.covers, "Slack said nothing more is left");
+        let id = ClientMsgId::parse(ID).unwrap();
+        assert!(back.messages.iter().any(|m| m.ts == ts && m.client_msg_id == Some(id)), "the reply, by its id");
+        assert!(!back.messages.iter().any(|m| m.ts == r.root), "the thread's own message left out");
+        assert!(matches!(back.target, Target::Thread { thread, .. } if thread == r.root));
     });
 }
