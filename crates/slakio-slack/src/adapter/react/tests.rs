@@ -214,7 +214,7 @@ fn the_slack_adapter_has_no_save_path() {
 
 #[test]
 fn the_slack_backend_reacts_only_while_reactions_are_on() {
-    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true, messages: false });
+    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true, messages: true });
     assert!(CAPABILITIES.allows(&Command::React {
         conversation: ConversationId::new("C1"),
         ts: Ts(1),
