@@ -12,12 +12,13 @@ mod demo;
 use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_core::backend::{
-    BackendHandle, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live, Request,
-    WriteOutcome,
+    BackendHandle, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live, Post,
+    Posted, Request, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
-use slakio_core::model::{Target, Ts, WorkspaceId};
+use slakio_core::model::{ClientMsgId, Target, Ts, WorkspaceId};
+use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_tui::action::{Action, AppAction};
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::app::signin::SignIn;
@@ -577,5 +578,69 @@ fn a_write_is_never_forgotten_by_the_asked_cap() {
         old_end.tx.send(answer.clone()).await.unwrap();
         let got = tokio::time::timeout(wait, handle.rx.recv()).await.expect("the write's answer handed up").unwrap();
         assert_eq!(got, answer);
+    });
+}
+
+/// A post to `target` of A, sent as the id of `n`.
+fn post_to(target: Target, n: u8) -> Command {
+    let text = OutgoingText::from_typed(&Typed::new("POST-TEXT-RECOGNISABLE"), Broadcast::Plain).unwrap();
+    let client = ClientMsgId::from_bytes([n; 16]);
+    Command::Post(Box::new(Post { target, text, client }))
+}
+
+#[test]
+fn a_replaced_backend_answers_a_post_once_as_unknown() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: true, reactions: false, messages: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let target = target_a("general");
+        for (id, n) in [(9, 1), (10, 2)] {
+            let request =
+                Request { id: Generation(id), workspace: Some(ia.clone()), command: post_to(target.clone(), n) };
+            handle.send(request).unwrap();
+            tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
+        }
+        // The second is answered before the swap: handed up once, never again.
+        let applied = Posted {
+            request: Generation(10),
+            target: target.clone(),
+            client: ClientMsgId::from_bytes([2; 16]),
+            outcome: WriteOutcome::Applied,
+            ts: Some(Ts(1)),
+        };
+        old_end
+            .tx
+            .send(Envelope { generation: Generation(10), event: Answer::Posted(Box::new(applied)) })
+            .await
+            .unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(2), handle.rx.recv()).await.unwrap().unwrap();
+        assert_eq!(first.generation, Generation(10));
+        let (fresh, _fresh_end) = BackendHandle::pair(caps, 16);
+        assert!(replace.put(&ia, fresh));
+        // The first, on its way and never answered by the old backend: unknown, once; the old
+        // backend's late answer is not handed up.
+        let late = Posted {
+            request: Generation(9),
+            target: target.clone(),
+            client: ClientMsgId::from_bytes([1; 16]),
+            outcome: WriteOutcome::Applied,
+            ts: Some(Ts(2)),
+        };
+        let _ = old_end.tx.send(Envelope { generation: Generation(9), event: Answer::Posted(Box::new(late)) }).await;
+        let mut got = Vec::new();
+        while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(300), handle.rx.recv()).await {
+            got.push(e);
+        }
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].generation, Generation(9));
+        let Answer::Posted(p) = &got[0].event else { panic!("a post is answered as one: {got:?}") };
+        assert!(matches!(p.outcome, WriteOutcome::Unknown { kind: FailKind::Network, .. }), "it may have left: {p:?}");
+        assert_eq!(
+            (p.request, &p.target, p.client, p.ts),
+            (Generation(9), &target, ClientMsgId::from_bytes([1; 16]), None)
+        );
     });
 }
