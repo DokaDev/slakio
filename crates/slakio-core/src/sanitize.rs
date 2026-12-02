@@ -23,6 +23,9 @@
 //!   variation selector stays after a character);
 //! * private use code points (the icon fonts the UI itself draws with) and noncharacters become
 //!   `U+FFFD`, so remote text cannot pass for the UI's own icons;
+//! * in the user's own text ([`sanitize_composer`]: what is typed or pasted into a composer) the
+//!   control characters, private use code points and noncharacters are dropped instead, so what
+//!   is sent holds nothing the user did not see;
 //! * soft hyphens, Hangul fillers and the object replacement character, which draw as nothing
 //!   or pass for blank names, are removed;
 //! * at most [`MAX_MARKS`] combining marks follow a character (Latin, Hebrew and Arabic marks
@@ -164,14 +167,42 @@ impl fmt::Display for Safe {
     }
 }
 
+/// What the sanitiser makes text into.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// One line: names, titles, labels.
+    Line,
+    /// Line breaks kept: message bodies.
+    Block,
+    /// A block the user typed or pasted: what is removed leaves no mark.
+    Composer,
+}
+
+impl Mode {
+    /// The most characters kept, and the most bytes of input read.
+    fn limits(self) -> (usize, usize) {
+        match self {
+            Mode::Line => (LINE_MAX_CHARS, LINE_MAX_INPUT_BYTES),
+            Mode::Block | Mode::Composer => (BLOCK_MAX_CHARS, BLOCK_MAX_INPUT_BYTES),
+        }
+    }
+}
+
 /// `text` sanitised for one line (no line breaks), at most [`LINE_MAX_CHARS`] characters.
 pub fn sanitize_line(text: &str) -> Safe {
-    Safe(sanitize(text, false, LINE_MAX_CHARS))
+    Safe(sanitize_counted(text, Mode::Line).0)
 }
 
 /// `text` sanitised keeping its line breaks (`\n`), at most [`BLOCK_MAX_CHARS`] characters.
 pub fn sanitize_block(text: &str) -> Safe {
-    Safe(sanitize(text, true, BLOCK_MAX_CHARS))
+    Safe(sanitize_counted(text, Mode::Block).0)
+}
+
+/// `text` typed or pasted into a composer: sanitised as [`sanitize_block`] does, except that a
+/// control character (other than a line break or a tab), a private use code point or a
+/// noncharacter is dropped rather than marked with `U+FFFD`.
+pub fn sanitize_composer(text: &str) -> Safe {
+    Safe(sanitize_counted(text, Mode::Composer).0)
 }
 
 /// A C0 or C1 control character, or DEL.
@@ -342,20 +373,17 @@ fn read_at_most(s: &str, max_bytes: usize) -> (&str, bool) {
     (&s[..end], true)
 }
 
-fn sanitize(s: &str, block: bool, max: usize) -> String {
-    sanitize_counted(s, block, max).0
-}
-
 /// The characters [`sanitize_block`] (`block`) or [`sanitize_line`] looks at for `text`: at most
 /// a few per byte of input, whatever the input. For the fuzz target, which holds it linear.
 #[doc(hidden)]
 pub fn sanitize_steps(text: &str, block: bool) -> usize {
-    sanitize_counted(text, block, if block { BLOCK_MAX_CHARS } else { LINE_MAX_CHARS }).1
+    sanitize_counted(text, if block { Mode::Block } else { Mode::Line }).1
 }
 
 /// The sanitised text and the characters looked at to make it.
-fn sanitize_counted(s: &str, block: bool, max: usize) -> (String, usize) {
-    let max_bytes = if block { BLOCK_MAX_INPUT_BYTES } else { LINE_MAX_INPUT_BYTES };
+fn sanitize_counted(s: &str, mode: Mode) -> (String, usize) {
+    let block = mode != Mode::Line;
+    let (max, max_bytes) = mode.limits();
     let (s, truncated) = read_at_most(s, max_bytes);
     let mut scan = Scan { s, no_terminator_from: usize::MAX, steps: 0 };
     let mut out = String::with_capacity(s.len().min(max * 4));
@@ -389,6 +417,7 @@ fn sanitize_counted(s: &str, block: bool, max: usize) -> (String, usize) {
                 Some(if block { "\n" } else { " " })
             }
             '\t' => Some(if block { TAB } else { " " }),
+            c if (is_control(c) || is_unsafe_glyph(c)) && mode == Mode::Composer => continue,
             c if is_control(c) || is_unsafe_glyph(c) => Some("\u{FFFD}"),
             c if is_invisible(c) => continue,
             '\u{200D}' if !(last.is_some_and(is_emoji) && char_at(s, next).is_some_and(is_pictograph)) => continue,
