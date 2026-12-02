@@ -152,6 +152,11 @@ impl App {
         Some(PaneRef { pane, handle: PaneHandle(id), timeline, draft })
     }
 
+    /// The messages sent to `target` from here and not settled yet, in send order.
+    pub fn echoes<'a>(&'a self, target: &'a Target) -> Vec<&'a super::sending::echo::Echo> {
+        self.sending.echoes.of(target).collect()
+    }
+
     /// The pane `handle` names, while it is open.
     pub fn pane_for(&self, handle: PaneHandle) -> Option<PaneRef<'_>> {
         self.pane_ref(handle.0)

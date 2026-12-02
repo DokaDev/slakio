@@ -1,14 +1,40 @@
-//! Messages sent from the composer, as far as they got: each one is in the [`echo`] table from
-//! the moment it is sent until Slack's own copy of it is read. Text that may not be in Slack (on
-//! its way, not known, not there, refused) counts as not sent: quitting asks first.
+//! Sending what the composer holds, from the `Enter` that sends it to Slack's answer. The text
+//! belongs to the composer it was written in: `Enter` sends it where that composer's divider
+//! says, never where the selection is. Before anything leaves, in this order (each stop keeps the
+//! text in the composer and says why):
+//!
+//! 1. the composer may be written in ([`App::can_compose`]);
+//! 2. a message may be sent now ([`App::messages_allowed`]);
+//! 3. there is something to send, and it is short enough: at most
+//!    [`TEXT_MAX`](slakio_core::outgoing::TEXT_MAX) characters once escaped (Slack's limit) and,
+//!    since one message sent stays one message, at most [`MESSAGE_MAX`];
+//! 4. the questions it calls for are answered yes, one at a time ([`ask`]): the first message
+//!    sent in a workspace asks once ([`crate::first_send`]; never in the demo). `Esc` on any
+//!    sends nothing, and the next `Enter` asks again.
+//!
+//! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
+//! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
+//! its answer ([`answered`]) and Slack's own copy of it settle it. Nothing sends it again
+//! without a gesture of the user's, and a send's answer never reaches `r` or any backoff. Text
+//! that may not be in Slack counts as not sent: quitting asks first.
 
+mod answered;
+mod ask;
 pub mod echo;
+mod words;
 
 use super::App;
+use super::composer::Composer;
 use super::dialog::Question;
-use slakio_core::model::{ClientMsgId, Target};
-use slakio_core::outgoing::{Broadcast, BroadcastWord, Typed};
+use echo::{Echo, EchoState};
+use slakio_core::backend::{Command, Post};
+use slakio_core::i18n::{Msg, fmt_count};
+use slakio_core::model::{ClientMsgId, Target, Ts};
+use slakio_core::outgoing::{
+    Broadcast, BroadcastWord, MESSAGE_MAX, NotSendable, OutgoingText, Typed, escaped_chars, widest,
+};
 use std::fmt;
+use std::time::Instant;
 
 /// The messages sent and not settled yet, and the one a question asks about.
 #[derive(Debug, Default)]
@@ -59,6 +85,95 @@ impl App {
     /// not known to have arrived, not there, or refused.
     pub fn unsent(&self) -> bool {
         self.work.unsent() || self.sending.echoes.unsent()
+    }
+
+    /// `Enter` in the focused pane's composer: its text is sent to where the pane shows, once
+    /// the checks pass and the questions it calls for are answered (see the module's doc).
+    pub(in crate::app) fn send_composer(&mut self, now: Instant) {
+        let Some(target) = self.work.focused().map(|p| p.target.clone()) else { return };
+        if let Err(why) = self.can_compose(&target) {
+            return self.warn(why, now);
+        }
+        if !self.messages_allowed() {
+            return self.warn(self.send_off_why(), now);
+        }
+        let typed = Typed::new(self.work.drafts.get(&target).map_or("", Composer::text));
+        let chars = escaped_chars(&typed);
+        if chars == 0 {
+            return;
+        }
+        if let Some(over) = too_long(&typed, chars) {
+            return self.warn(Msg::SendTooLong { over: fmt_count(over as u64) }, now);
+        }
+        let mut next = Vec::new();
+        if !self.backend.is_some_and(|c| c.demo) && !self.first_send.accepted(target.workspace()) {
+            next.push(Question::FirstSend);
+        }
+        let widest = widest(typed.text());
+        let pending = Pending { target, typed, widest, confirmed: Broadcast::Plain, again: None, from_unknown: false };
+        self.ask_next(Ask { pending, next }, now);
+    }
+
+    /// Send `pending` now: its text taken from the composer (a send again sends its echo's own),
+    /// made into what goes on the wire, and asked of the backend once with its id; its echo shows
+    /// it on its way. Nothing is sent when the composer no longer holds what was asked about, or
+    /// when its id may be in Slack already (a second send of one on its way, sent or not known).
+    fn post(&mut self, pending: Pending, now: Instant) {
+        let Pending { target, typed, confirmed, again, .. } = pending;
+        let held = self.work.drafts.get(&target).map_or("", Composer::text);
+        if again.is_none() && held != typed.text() {
+            return;
+        }
+        let Ok(text) = OutgoingText::from_typed(&typed, confirmed) else { return };
+        let client = again.unwrap_or_else(ClientMsgId::random);
+        if !self.sending.echoes.may_post(client) {
+            return;
+        }
+        if again.is_none() {
+            self.work.drafts.entry(&target).take();
+        }
+        let anchor = self.anchor(&target);
+        let post = Post { target: target.clone(), text: text.clone(), client };
+        let request = self.work.requests.ask(Some(target.workspace().clone()), Command::Post(Box::new(post)));
+        if let Some(p) = self.work.focused_mut().filter(|p| p.target == target) {
+            p.echoed();
+        }
+        let state = EchoState::Sending;
+        self.sending.echoes.put(Echo {
+            client,
+            target,
+            typed,
+            text,
+            request,
+            state,
+            anchor,
+            changed: now,
+            ended: None,
+        });
+    }
+
+    /// The newest message's time held for `target`: in its own messages, else in any of its
+    /// workspace's (those loaded, and the newest of each conversation the list knows), else none.
+    fn anchor(&self, target: &Target) -> Option<Ts> {
+        let newest = |items: &[super::pane::Shown]| items.iter().map(|m| m.ts).max();
+        let own = self.work.timelines.get(target).and_then(|tl| newest(tl.items.as_slice()));
+        own.or_else(|| {
+            let ws = target.workspace();
+            let held = (self.work.timelines.iter())
+                .filter(|(t, _)| t.workspace() == ws)
+                .filter_map(|(_, tl)| newest(tl.items.as_slice()));
+            let listed = self.model.conversations().iter().filter(|c| &c.workspace == ws).filter_map(|c| c.latest);
+            held.chain(listed).max()
+        })
+    }
+}
+
+/// How many characters `typed` (`chars` of them once escaped) is over its limit, if it is: over
+/// Slack's [`TEXT_MAX`](slakio_core::outgoing::TEXT_MAX) first, else over [`MESSAGE_MAX`].
+fn too_long(typed: &Typed, chars: usize) -> Option<usize> {
+    match OutgoingText::from_typed(typed, Broadcast::Plain) {
+        Err(NotSendable::TooLong { over }) => Some(over),
+        _ => Some(chars.saturating_sub(MESSAGE_MAX)).filter(|over| *over > 0),
     }
 }
 

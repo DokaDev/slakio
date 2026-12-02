@@ -231,7 +231,6 @@
 "status.cached" = "cached"
 "status.dms" = "DM"
 "status.copied" = { one = "Copied {count} message", other = "Copied {count} messages" }
-"status.demo_echo" = "Demo: shown here only, not sent anywhere"
 "status.quit_hint" = "Press {keys} to quit"
 "status.no_pane_above" = "No pane above"
 "status.no_pane_below" = "No pane below"

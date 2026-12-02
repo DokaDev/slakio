@@ -2,8 +2,8 @@
 //! the help's filter; the settings screen's keys), and the composer's and the command line's own
 //! actions.
 
+use super::App;
 use super::composer::Composer;
-use super::{App, Label, Msg};
 use crate::action::{CommandLineAction, ComposerAction};
 use crate::keymap::{Ctx, KeyChord};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
@@ -63,13 +63,7 @@ impl App {
         match a {
             // Pasted text is never sent: its Enter is a new line.
             ComposerAction::Send if self.burst.paste => self.pasted_newline(now),
-            // Never shown as sent where nothing can be sent.
-            ComposerAction::Send if self.read_only() => self.info(Msg::Label(Label::ComposerReadOnly), now),
-            ComposerAction::Send => {
-                if self.work.send(&self.model) && self.backend.is_some_and(|c| c.demo) {
-                    self.info(Msg::Label(Label::StatusDemoEcho), now);
-                }
-            }
+            ComposerAction::Send => self.send_composer(now),
             ComposerAction::Newline => self.work.with_draft(Composer::newline),
             ComposerAction::Leave => self.work.set_insert(false),
             ComposerAction::DeleteWord => self.work.with_draft(|c| {

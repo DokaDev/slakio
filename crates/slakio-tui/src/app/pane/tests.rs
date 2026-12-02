@@ -108,13 +108,13 @@ fn steps_stop_at_the_ends_and_the_range_is_ordered() {
 }
 
 #[test]
-fn an_echo_goes_after_the_newest_and_brings_the_view_back_to_it() {
+fn the_users_own_message_after_the_newest_brings_the_view_back_to_it() {
     let mut p = Pane::new(target());
     let mut tl = Timeline::default();
     arrive(&mut tl, 0, 3, true);
     p.select_index(0, &tl);
     p.bottom.set(Some(Ts(1)));
-    echo(&mut tl.items, UserId::new("ME"), Safe::default(), slakio_core::sanitize::sanitize_block("hi"));
+    tl.items.push(Shown { own: true, ..msg(3) });
     p.echoed();
     let last = tl.items.last().unwrap();
     assert!(last.own && last.ts > Ts(2));
@@ -130,7 +130,7 @@ fn the_selection_and_the_anchor_stay_on_their_messages_whatever_arrives() {
     p.visual = Some(Ts(120));
     p.bottom.set(Some(Ts(150)));
     arrive(&mut tl, 0, 100, true);
-    echo(&mut tl.items, UserId::new("ME"), Safe::default(), Safe::default());
+    tl.items.push(msg(300));
     assert_eq!(p.selected_index(&tl).map(|i| tl.items[i].ts), Some(Ts(110)), "older messages came before it");
     assert_eq!(p.range(&tl), Some((110, 120)));
     assert_eq!(p.bottom.get(), Some(Ts(150)));

@@ -25,6 +25,12 @@ fn composer(d: &Demo) -> String {
     d.pane(PaneKind::Conversation).expect("a conversation is open").composer_text().to_string()
 }
 
+/// What was typed for the last message sent from the conversation's composer.
+fn last_sent(d: &Demo) -> String {
+    let target = d.pane(PaneKind::Conversation).expect("a conversation is open").target().clone();
+    d.app.echoes(&target).last().expect("a message sent").typed.text().to_string()
+}
+
 /// Keys in config notation, one event each.
 fn keys(notation: &str) -> Vec<Event> {
     parse_keys(notation).unwrap().into_iter().map(|k| Event::Key(k.to_event())).collect()
@@ -48,8 +54,7 @@ fn a_syllable_right_after_the_enter_in_its_burst_is_sent_with_the_text() {
     // Some terminals deliver an input method's commit after the Enter that made it.
     burst(&mut d, &[keys("enter"), text("\u{D55C}")]);
     assert_eq!(composer(&d), "", "the syllable went with the text, not into a new draft");
-    let last = d.pane(PaneKind::Conversation).unwrap().messages().last().unwrap().text.clone();
-    assert_eq!(last.as_str(), "ok \u{D55C}");
+    assert_eq!(last_sent(&d), "ok \u{D55C}");
     // A mouse move ends what joins the text: the keys after it run after the Enter.
     d.type_text("a");
     let moved = Event::Mouse(ratatui::crossterm::event::MouseEvent {
@@ -60,8 +65,7 @@ fn a_syllable_right_after_the_enter_in_its_burst_is_sent_with_the_text() {
     });
     burst(&mut d, &[keys("enter"), text("b"), vec![moved], text("c")]);
     assert_eq!(composer(&d), "c");
-    let last = d.pane(PaneKind::Conversation).unwrap().messages().last().unwrap().text.clone();
-    assert_eq!(last.as_str(), "ab");
+    assert_eq!(last_sent(&d), "ab");
 }
 
 const PASTED: &str = "Pasted text: press Enter to send";

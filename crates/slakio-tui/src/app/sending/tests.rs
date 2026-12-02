@@ -4,7 +4,7 @@ use crate::action::{Action, AppAction};
 use crate::app::App;
 use crate::app::dialog::Question;
 use crate::theme::Theme;
-use slakio_core::backend::Generation;
+use slakio_core::backend::{Capabilities, Command, Generation};
 use slakio_core::i18n::{Label, Lang, Msg};
 use slakio_core::model::{ClientMsgId, ConversationId, Target, Ts, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
@@ -46,12 +46,46 @@ fn a_message_asked_about_debug_prints_no_text_or_ids() {
         thread: Ts(1_700_000_000_000_001),
     };
     let typed = Typed::new("RECOGNISABLE @here");
-    let again = Some(ClientMsgId::from_bytes([9; 16]));
+    let id = ClientMsgId::from_bytes([9; 16]);
     let widest = slakio_core::outgoing::widest(typed.text());
-    let pending = Pending { target, typed, widest, confirmed: Broadcast::Confirmed, again, from_unknown: true };
+    let pending =
+        Pending { target, typed, widest, confirmed: Broadcast::Confirmed, again: Some(id), from_unknown: true };
     let printed = format!("{:?}", Ask { pending, next: vec![Question::Broadcast] });
-    for never in ["RECOGNISABLE", "@here", "TWORKSPACE", "CCHANNEL", "1700000000", again.unwrap().as_str()] {
+    for never in ["RECOGNISABLE", "@here", "TWORKSPACE", "CCHANNEL", "1700000000", id.as_str()] {
         assert!(!printed.contains(never), "{never} in {printed}");
     }
     assert!(printed.contains("chars") && printed.contains("Broadcast"), "{printed}");
+}
+
+#[test]
+fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
+    let now = Instant::now();
+    let mut app = App::new(Lang::En, Theme::terminal());
+    app.connect(Capabilities { demo: false, read_only: true, reactions: true, messages: true });
+    app.take_commands(now);
+    let first = echo(EchoState::Sending);
+    let (id, target) = (first.client, first.target.clone());
+    let again = |app: &mut App| {
+        let typed = Typed::new("hello");
+        let confirmed = Broadcast::Plain;
+        let pending =
+            Pending { target: target.clone(), typed, widest: None, confirmed, again: Some(id), from_unknown: false };
+        app.post(pending, now);
+        app.take_commands(now).into_iter().filter(|r| matches!(r.command, Command::Post(_))).collect::<Vec<_>>()
+    };
+    // On its way, sent, or not known: never asked again with its id.
+    let unknown = EchoState::Unknown { check: Check::Idle };
+    let placed = EchoState::SentUnplaced { check: Check::Idle };
+    for state in [EchoState::Sending, EchoState::Sent { ts: Ts(5), answered: Generation(3) }, placed, unknown] {
+        app.sending.echoes.put(echo(state.clone()));
+        assert!(again(&mut app).is_empty(), "{state:?}");
+        assert_eq!(app.sending.echoes.get(id).map(|e| e.state.clone()), Some(state));
+    }
+    // Known not to be in Slack: sent again with the same id, once.
+    app.sending.echoes.put(echo(EchoState::Failed { why: Msg::Label(Label::SendNotIn) }));
+    let posts = again(&mut app);
+    assert_eq!(posts.len(), 1);
+    let Command::Post(p) = &posts[0].command else { unreachable!() };
+    assert_eq!(p.client, id);
+    assert!(again(&mut app).is_empty(), "now on its way");
 }

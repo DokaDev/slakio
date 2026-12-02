@@ -487,25 +487,5 @@ pub enum Landed {
     Quiet(Ts),
 }
 
-/// The user's own message (the demo's local echo), after the newest of `items`.
-pub fn echo(items: &mut Vec<Shown>, user: UserId, author: Safe, text: Safe) {
-    let ts = items.last().map_or(Ts(0), |m| Ts(m.ts.0 + 1_000_000));
-    let body = crate::mrkdwn::parse(text.as_str());
-    items.push(Shown {
-        ts,
-        user,
-        author,
-        own: true,
-        text,
-        body,
-        thread: None,
-        reactions: Vec::new(),
-        edited: false,
-        emoji_pictures: Vec::new(),
-        system: None,
-        files: Vec::new(),
-    });
-}
-
 #[cfg(test)]
 pub(crate) mod tests;

@@ -10,7 +10,7 @@ use super::super::status::Level;
 use super::super::work::live::Place;
 use slakio_core::backend::{Connection, Live};
 use slakio_core::i18n::{Label, Msg};
-use slakio_core::model::{User, Workspace, WorkspaceId};
+use slakio_core::model::{Target, User, Workspace, WorkspaceId};
 use std::time::Instant;
 
 impl App {
@@ -43,6 +43,13 @@ impl App {
                 self.model.add_users(&workspace, &users);
                 let at = Place { workspace: &workspace, conversation: &conversation, thread, broadcast };
                 let mut drawn = self.work.on_live_message(at, changed, &message, &self.model);
+                // A message sent from here: its own copy settles it (its echo goes).
+                let (ws, conversation_id) = (workspace.clone(), conversation.clone());
+                let target = match thread {
+                    Some(thread) => Target::Thread { workspace: ws, conversation: conversation_id, thread },
+                    None => Target::Conversation { workspace: ws, conversation: conversation_id },
+                };
+                drawn |= self.settle_live(&target, &message);
                 // A reply counts in the conversation only when shown there too; the user's own
                 // messages (sent from another client) are read, yet make it the newest.
                 let counts = !changed && (thread.is_none() || broadcast);

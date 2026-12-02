@@ -200,13 +200,16 @@ impl App {
                 // Its authors' names first: a page's messages are drawn with them as it arrives.
                 self.model.add_users(page.target.workspace(), &page.users);
                 self.learn_own_reactions(&page);
-                if let Some(changed) = self.reread_answered(id, &page) {
+                // A message sent from here that the page holds is settled (its echo goes).
+                let settled = self.settle_page(id, &page);
+                let changed = if let Some(changed) = self.reread_answered(id, &page) {
                     changed
                 } else {
                     self.jump_answered(id, None);
                     let took = self.work.on_page(id, &page, &self.model);
                     took | self.settled_by_read(id, &page, took)
-                }
+                };
+                changed | settled
             }
             Event::Found(found) => self.on_found(id, *found),
             Event::Activity(feed) => self.on_activity(id, *feed, now),
@@ -218,8 +221,9 @@ impl App {
             // A download stopped answers for itself.
             Event::Cancelled { .. } => false,
             Event::Reacted(r) => self.on_reacted(&r, now),
-            // Nothing here posts or reads back a post yet.
-            Event::Posted(_) | Event::Rechecked(_) => false,
+            Event::Posted(p) => self.on_posted(&p, now),
+            // Nothing reads back a message sent yet.
+            Event::Rechecked(_) => false,
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             // A workspace's user groups: its text is drawn again with their handles.
@@ -441,6 +445,6 @@ const DETAIL_MAX: usize = 200;
 /// `detail` as one line of the error log: control characters (a terminal escape among them)
 /// become spaces, and it is cut to [`DETAIL_MAX`] characters. An adapter puts no message text,
 /// token or cookie in a detail; this only keeps a stray one from growing the log.
-fn log_safe(detail: &str) -> String {
+pub(in crate::app) fn log_safe(detail: &str) -> String {
     detail.chars().map(|c| if c.is_control() { ' ' } else { c }).take(DETAIL_MAX).collect()
 }

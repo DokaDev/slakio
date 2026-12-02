@@ -1,20 +1,31 @@
 //! Writing and sending from the composer over a scripted backend: the composer takes text only
 //! where a message could be posted (a backend that posts, a workspace booted from it, a
-//! conversation of the user's), by key or by click, and says why not elsewhere.
+//! conversation of the user's), by key or by click, and says why not elsewhere; `Enter` sends
+//! what the composer holds once, where its divider says, whatever else the same input does; what
+//! cannot be sent (too long, sending off) stays in the composer with the reason; Slack's answer
+//! settles the message, refused or not known it is never sent again by itself.
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "support/posting.rs"]
+mod posting;
 #[path = "support/scripted.rs"]
 #[expect(dead_code, reason = "no read is failed here")]
 mod scripted;
 
-use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use posting::{answer_post, ch, here, is_post, key, posts, refused, sent_texts, unknown};
+use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
-use slakio_core::backend::{Command, Envelope, Event};
-use slakio_core::model::SavedState;
+use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, WriteOutcome};
+use slakio_core::i18n::{I18n, Label, Lang, Msg};
+use slakio_core::model::{Message, SavedState, Target, Ts, UserId};
+use slakio_core::sanitize::Remote;
 use slakio_tui::app::Mode;
+use slakio_tui::app::dialog::Question;
 use slakio_tui::app::model::Row;
+use slakio_tui::app::sending::echo::EchoState;
 use slakio_world::World;
+use std::time::Duration;
 
 /// `name` open from the list, its newest page in.
 fn opened(s: &mut Scripted, name: &str) {
@@ -136,4 +147,348 @@ fn a_cached_start_offers_no_insert_and_a_fresh_boot_does() {
     assert!(!s.d.app.showing_cached());
     s.keys("i");
     assert_eq!(s.d.app.mode(), Mode::Insert, "a fresh boot does");
+}
+
+/// The messages sent to `target` not settled yet: (state, what was typed).
+fn echoes(s: &Scripted, target: &Target) -> Vec<(EchoState, String)> {
+    s.d.app.echoes(target).iter().map(|e| (e.state.clone(), e.typed.text().to_string())).collect()
+}
+
+/// What the focused pane's composer holds.
+fn composer(s: &Scripted) -> String {
+    s.d.app.focused_pane().expect("a pane").composer_text().to_string()
+}
+
+#[test]
+fn enter_sends_once_and_the_echo_shows_sending_then_sent_in_place() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    s.type_text("hello there");
+    s.keys("enter");
+    let sent = posts(&s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((&sent[0].target, sent[0].text.wire()), (&target, "hello there"));
+    let held = s.b.held.iter().find(|r| is_post(r)).expect("the post held");
+    assert_eq!(held.workspace.as_ref(), Some(target.workspace()), "asked of its own workspace");
+    assert_eq!(echoes(&s, &target), [(EchoState::Sending, "hello there".to_string())]);
+    assert!(composer(&s).is_empty(), "taken from the composer");
+    assert_eq!(s.d.app.mode(), Mode::Insert, "still writing");
+    // A second Enter finds nothing to send.
+    s.keys("enter");
+    assert_eq!(posts(&s).len(), 1);
+    // Slack's answer: sent, at its place; nothing said.
+    let newest = s.d.app.focused_pane().unwrap().messages().last().unwrap().ts;
+    let ts = Ts(newest.0 + 1_000_000);
+    answer_post(&mut s, WriteOutcome::Applied, Some(ts));
+    let answered = s.d.app.echoes(&target);
+    assert!(matches!(answered[0].state, EchoState::Sent { ts: t, .. } if t == ts), "{:?}", answered[0]);
+    assert!(!s.d.status_line().contains("sent"), "{}", s.d.status_line());
+    // Its own copy comes live: the echo goes, the message is in the timeline at its place.
+    let client = posts(&s)[0].client;
+    let me = s.d.app.model.me(target.workspace()).unwrap().clone();
+    let mut message = message(ts, &me, "hello there");
+    message.client_msg_id = Some(client);
+    live(&mut s, &target, message);
+    assert!(echoes(&s, &target).is_empty(), "settled by its own copy");
+    let last = s.d.app.focused_pane().unwrap().messages().last().unwrap().clone();
+    assert!(last.ts == ts && last.own && last.text.as_str() == "hello there");
+    assert_eq!(posts(&s).len(), 1, "sent once");
+}
+
+/// `m` comes live in `at`.
+fn live(s: &mut Scripted, at: &Target, m: Message) {
+    let (workspace, conversation) = (at.workspace().clone(), at.conversation().clone());
+    let thread = match at {
+        Target::Thread { thread, .. } => Some(*thread),
+        Target::Conversation { .. } => None,
+    };
+    let live = Live::Message {
+        workspace,
+        conversation,
+        thread,
+        broadcast: false,
+        changed: false,
+        mention: false,
+        message: m,
+        users: Vec::new(),
+    };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
+fn message(ts: Ts, user: &UserId, text: &str) -> Message {
+    Message {
+        ts,
+        user: user.clone(),
+        text: Remote::new(text),
+        thread: None,
+        reactions: Vec::new(),
+        edited: false,
+        files: Vec::new(),
+        emoji_pictures: Vec::new(),
+        system: None,
+        client_msg_id: None,
+    }
+}
+
+/// Two syllables of Korean, and one more that an input method commits with the `Enter`.
+const TYPED: &str = "\u{C548}\u{B155}";
+const COMMIT: char = '\u{D558}';
+
+#[test]
+fn an_ime_commit_in_the_same_burst_as_enter_is_part_of_the_message() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    // The syllable committed before the Enter, in its burst.
+    s.type_text(TYPED);
+    s.burst(vec![ch(COMMIT), key(KeyCode::Enter)]);
+    // And after it (some terminals deliver the Enter first).
+    s.type_text(TYPED);
+    s.burst(vec![key(KeyCode::Enter), ch(COMMIT)]);
+    let whole = format!("{TYPED}{COMMIT}");
+    assert_eq!(sent_texts(&s), [whole.clone(), whole], "both orders send the syllable with the text");
+    assert!(composer(&s).is_empty(), "nothing left behind");
+}
+
+#[test]
+fn a_late_ime_commit_after_send_stays_in_the_composer_unsent() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text(TYPED);
+    s.burst(vec![key(KeyCode::Enter)]);
+    s.d.now += Duration::from_millis(50);
+    s.burst(vec![ch(COMMIT)]);
+    assert_eq!(sent_texts(&s), [TYPED.to_string()]);
+    assert_eq!(composer(&s), COMMIT.to_string(), "a new draft, shown, not sent on its own");
+    s.d.now += Duration::from_secs(5);
+    s.d.app.on_tick(s.d.now);
+    s.pump();
+    assert_eq!(posts(&s).len(), 1);
+}
+
+#[test]
+fn keys_after_enter_in_one_burst_never_change_the_send_target() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let backend = here(&s);
+    s.type_text("to backend");
+    // Keys after the Enter in its burst (x, Esc, Space w l): the burst reads as pasted, nothing
+    // is sent anywhere, the text stays where it was written.
+    s.burst(vec![key(KeyCode::Enter), ch('x'), key(KeyCode::Esc), ch(' '), ch('w'), ch('l')]);
+    assert!(posts(&s).is_empty(), "{:?}", posts(&s));
+    let draft = s.d.app.pane_showing(&backend).expect("backend still open").composer_text().to_string();
+    assert_eq!(draft, "to backend\nx");
+    // A click on another conversation in the burst of an Enter that sends: sent where the Enter
+    // was, then the other one opens.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("still to backend");
+    let screen = s.d.screen();
+    // A conversation row of the list panel other than backend's.
+    let (y, line) = (screen.lines().enumerate())
+        .find(|(_, l)| l.starts_with("\u{2502}   # ") && !l.contains("backend"))
+        .expect("a list row");
+    let x = line.chars().take_while(|c| *c != '#').count() as u16 + 2;
+    let (down, up) = (MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left));
+    let mouse = |kind| Term::Mouse(MouseEvent { kind, column: x, row: y as u16, modifiers: KeyModifiers::NONE });
+    s.burst(vec![key(KeyCode::Enter), mouse(down), mouse(up)]);
+    let sent = posts(&s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((&sent[0].target, sent[0].text.wire()), (&backend, "still to backend"));
+    assert_ne!(here(&s), backend, "the click ran after the send, and opened the other one");
+}
+
+#[test]
+fn a_held_enter_sends_once() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("once");
+    for _ in 0..8 {
+        s.burst(vec![key(KeyCode::Enter)]);
+        s.d.now += Duration::from_millis(30);
+    }
+    assert_eq!(sent_texts(&s), ["once"]);
+}
+
+#[test]
+fn the_draft_is_keyed_by_target_so_enter_sends_only_where_the_divider_says() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let backend = here(&s);
+    s.type_text("for backend");
+    s.keys("esc");
+    s.writing("random");
+    let random = here(&s);
+    assert!(s.d.screen().contains("Message #random"), "{}", s.d.screen());
+    assert!(composer(&s).is_empty(), "random has its own composer");
+    s.type_text("for random");
+    s.keys("enter");
+    let sent = posts(&s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((&sent[0].target, sent[0].text.wire()), (&random, "for random"));
+    s.keys("esc");
+    s.writing("backend");
+    assert_eq!(here(&s), backend);
+    assert_eq!(composer(&s), "for backend", "backend's draft stays, not sent");
+}
+
+#[test]
+fn a_pasted_escape_sequence_never_reaches_the_post() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.burst(vec![Term::Paste("\x1b[31mred\x1b[0m\x07".to_string())]);
+    s.burst(vec![key(KeyCode::Enter)]);
+    let sent = sent_texts(&s);
+    assert_eq!(sent.len(), 1, "a paste never sends; the Enter after it does");
+    assert!(sent[0].contains("red"), "{:?}", sent[0]);
+    assert!(sent[0].chars().all(|c| c == '\n' || c >= ' '), "a control character in {:?}", sent[0]);
+    assert!(!sent[0].contains('\u{FFFD}'), "{:?}", sent[0]);
+    assert!(!sent[0].contains('\u{7F}'), "{:?}", sent[0]);
+}
+
+/// Paste `text` into the empty composer as its own burst, then `Enter`.
+fn paste_and_send(s: &mut Scripted, text: &str) {
+    s.keys("ctrl+u");
+    s.burst(vec![Term::Paste(text.to_string())]);
+    s.burst(vec![key(KeyCode::Enter)]);
+}
+
+#[test]
+fn a_message_over_4000_characters_is_refused_with_the_overflow_and_over_40000_too() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    paste_and_send(&mut s, &"a".repeat(4_001));
+    assert!(posts(&s).is_empty());
+    assert!(s.d.status_line().contains("Too long by 1 characters"), "{}", s.d.status_line());
+    assert_eq!(composer(&s).chars().count(), 4_001, "the text is kept");
+    // Counted escaped: `&` is five characters on the wire.
+    paste_and_send(&mut s, &"&".repeat(1_000));
+    assert!(posts(&s).is_empty());
+    assert!(s.d.status_line().contains("Too long by 1,000 characters"), "{}", s.d.status_line());
+    // Over Slack's own 40,000: by how much past it.
+    paste_and_send(&mut s, &"&".repeat(9_000));
+    assert!(posts(&s).is_empty());
+    assert!(s.d.status_line().contains("Too long by 5,000 characters"), "{}", s.d.status_line());
+    // 4,000 exactly is sent.
+    paste_and_send(&mut s, &"a".repeat(4_000));
+    assert_eq!(posts(&s).len(), 1);
+}
+
+#[test]
+fn refused_keeps_the_text_as_failed() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    s.type_text("keep me");
+    s.keys("enter");
+    answer_post(&mut s, refused(FailKind::Api { code: "not_in_channel".to_string() }), None);
+    let why = Msg::Label(Label::SendNotIn);
+    assert_eq!(echoes(&s, &target), [(EchoState::Failed { why }, "keep me".to_string())]);
+    assert!(s.d.status_line().contains("You are not in this conversation"), "{}", s.d.status_line());
+    // Not sent: quitting asks.
+    s.keys("esc");
+    s.keys("ctrl+q");
+    assert_eq!(s.d.app.question(), Some(Question::Quit));
+}
+
+#[test]
+fn a_refused_post_says_why_in_both_languages() {
+    let api = |code: &str| FailKind::Api { code: code.to_string() };
+    let cases = [
+        (
+            api("not_in_channel"),
+            "You are not in this conversation",
+            "\u{CC38}\u{C5EC}\u{D558}\u{C9C0} \u{C54A}\u{C544}",
+        ),
+        (api("is_archived"), "This channel is archived", "\u{BCF4}\u{AD00}\u{B41C} \u{CC44}\u{B110}"),
+        (api("restricted_action"), "Slack does not allow posting here", "\u{D5C8}\u{C6A9}\u{D558}\u{C9C0}"),
+        (api("odd_code"), "Slack refused the message (odd_code)", "\u{AC70}\u{BD80}\u{D588}\u{C2B5}\u{B2C8}\u{B2E4}"),
+        (FailKind::RateLimited { retry_after: None }, "try again in 30s", "\u{C18D}\u{B3C4}\u{B97C}"),
+        (FailKind::CapReached, "Too many messages in a minute", "\u{B108}\u{BB34} \u{B9CE}\u{C2B5}\u{B2C8}\u{B2E4}"),
+        (FailKind::Network, "Could not reach Slack", "\u{C5F0}\u{ACB0}\u{D558}\u{C9C0} \u{BABB}\u{D574}"),
+    ];
+    for (lang, ko) in [(Lang::En, false), (Lang::Ko, true)] {
+        for (kind, en_words, ko_words) in &cases {
+            let mut s = Scripted::posting();
+            s.d.app.i18n = I18n::new(lang);
+            s.writing("backend");
+            s.type_text("hi");
+            s.keys("enter");
+            answer_post(&mut s, refused(kind.clone()), None);
+            let line = s.d.status_line();
+            let words = if ko { ko_words } else { en_words };
+            assert!(line.contains(words), "{kind:?} in {lang:?}: {line}");
+            assert!(!line.contains("hi "), "no text of the message: {line}");
+        }
+    }
+    // Unknown: not sure, checking.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("hi");
+    s.keys("enter");
+    answer_post(&mut s, unknown(), None);
+    assert!(s.d.status_line().contains("Not sure the message was sent: checking"), "{}", s.d.status_line());
+    assert!(matches!(s.d.app.echoes(&here(&s))[0].state, EchoState::Unknown { .. }));
+}
+
+#[test]
+fn after_every_post_failure_r_and_any_backoff_send_nothing_more() {
+    let outcomes = [
+        refused(FailKind::Network),
+        refused(FailKind::RateLimited { retry_after: Some(Duration::from_secs(1)) }),
+        refused(FailKind::Api { code: "not_in_channel".to_string() }),
+        refused(FailKind::Offline),
+        unknown(),
+    ];
+    for outcome in outcomes {
+        let mut s = Scripted::posting();
+        s.writing("backend");
+        s.type_text("once only");
+        s.keys("enter");
+        answer_post(&mut s, outcome.clone(), None);
+        s.keys("esc");
+        s.keys("r");
+        for _ in 0..10 {
+            s.d.now += Duration::from_secs(60);
+            s.d.app.on_tick(s.d.now);
+            s.pump();
+        }
+        s.keys("r");
+        assert_eq!(posts(&s).len(), 1, "{outcome:?}: sent again");
+    }
+}
+
+#[test]
+fn messages_off_keeps_the_text_and_says_why_and_writes_env_off_wins() {
+    let mut s = Scripted::posting();
+    s.d.app.prefs.config.messages = "off".to_string();
+    s.d.list_cursor_on("backend");
+    s.keys("enter");
+    s.answer_reads();
+    assert!(s.d.screen().contains("Sending is off: Enter keeps the text"), "{}", s.d.screen());
+    s.keys("i");
+    assert_eq!(s.d.app.mode(), Mode::Insert, "a draft may still be written");
+    s.type_text("draft");
+    s.keys("enter");
+    assert!(posts(&s).is_empty());
+    assert_eq!(composer(&s), "draft");
+    assert!(s.d.status_line().contains("Sending messages is off: :set messages=on"), "{}", s.d.status_line());
+    // SLAKIO_WRITES=off says itself, whatever the setting.
+    s.d.app.prefs.writes_env = Some("off".to_string());
+    s.keys("enter");
+    assert!(s.d.status_line().contains("Sending is switched off for this run"), "{}", s.d.status_line());
+    s.d.app.prefs.config.messages = "on".to_string();
+    s.keys("enter");
+    assert!(s.d.status_line().contains("Sending is switched off for this run"), "{}", s.d.status_line());
+    // The network off.
+    s.d.app.prefs.writes_env = None;
+    s.d.app.model.net.off = true;
+    s.keys("enter");
+    assert!(s.d.status_line().contains("Network is off: nothing was sent"), "{}", s.d.status_line());
+    assert!(posts(&s).is_empty() && composer(&s) == "draft", "nothing queued, the text kept");
+    // On again: the next Enter sends (nothing was queued meanwhile).
+    s.d.app.model.net.off = false;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["draft"]);
 }

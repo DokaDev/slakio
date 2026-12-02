@@ -137,8 +137,7 @@ impl App {
                 self.settings.icons = yes;
                 self.effects.push(Effect::Save { key: "icons", value: if yes { "on" } else { "off" }.to_string() });
             }
-            // What was to be sent goes with the question (its text stays in the composer).
-            Question::FirstSend | Question::Broadcast | Question::SendAgain => self.sending.asking = None,
+            Question::FirstSend | Question::Broadcast | Question::SendAgain => self.answer_send(d.question, yes, now),
         }
     }
 }

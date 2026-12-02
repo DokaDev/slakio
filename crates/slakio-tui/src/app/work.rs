@@ -34,7 +34,7 @@
 use super::composer::Composer;
 use super::drafts::DraftStore;
 use super::model::Model;
-use super::pane::{History, Pane, Shown, echo};
+use super::pane::{History, Pane, Shown};
 use super::requests::Requests;
 use super::timelines::{Timeline, TimelineStore};
 use crate::screen::THREAD_SHARE;
@@ -42,7 +42,7 @@ use slakio_core::backend::Request;
 use slakio_core::layout::tabs::{Tab, Tabs};
 use slakio_core::layout::{Dir, Node, PaneId};
 use slakio_core::model::{Message, Target, WorkspaceId};
-use slakio_core::sanitize::{Safe, sanitize_block, sanitize_line};
+use slakio_core::sanitize::sanitize_line;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -482,26 +482,6 @@ impl Work {
             f(c);
         }
         self.fill();
-    }
-
-    /// Send what the active pane's composer holds. The demo only echoes it locally: it is
-    /// shown as the user's message and goes nowhere. `false` when there was nothing to send, or
-    /// it could not be sent (the composer keeps it then).
-    pub fn send(&mut self, model: &Model) -> bool {
-        let Some(target) = self.focused().map(|p| p.target.clone()) else { return false };
-        // Everything that can stop the send is checked before the text leaves the composer.
-        let Some(me) = model.me(target.workspace()).cloned() else { return false };
-        let draft = self.drafts.entry(&target);
-        if draft.text().trim().is_empty() {
-            return false;
-        }
-        let text = draft.take();
-        let author = model.user(target.workspace(), &me).map_or_else(Safe::default, |u| u.display_name.line());
-        echo(&mut self.timelines.entry(&target).items, me, author, sanitize_block(&text));
-        if let Some(p) = self.focused_mut() {
-            p.echoed();
-        }
-        true
     }
 
     /// Drop what no longer exists after a new boot answer: the panes of a conversation that is

@@ -7,7 +7,9 @@
 mod demo;
 
 use demo::{Demo, assert_harmless, mask_hangul};
+use slakio_core::model::Target;
 use slakio_tui::app::dialog::Question;
+use slakio_tui::app::sending::echo::EchoState;
 use slakio_tui::app::{Effect, Focus, Mode, Overlay, PaneKind, PaneRef};
 use slakio_tui::ui::timeline;
 
@@ -191,7 +193,7 @@ fn the_hostile_channel_draws_nothing_a_terminal_would_act_on() {
 }
 
 #[test]
-fn the_composer_takes_korean_ime_text_and_enter_echoes_it_locally() {
+fn the_composer_takes_korean_ime_text_and_enter_sends_it() {
     let mut d = Demo::new(120, 40);
     d.open("backend");
     d.keys("i");
@@ -206,12 +208,12 @@ fn the_composer_takes_korean_ime_text_and_enter_echoes_it_locally() {
     d.keys("ctrl+w");
     d.keys("enter");
     let main = conversation(&d);
-    let last = main.messages().last().unwrap();
-    assert!(last.own && last.text.as_str() == format!("{HELLO} "), "{:?}", last.text);
+    // Sent through the demo backend, which answers at once: as typed, and on the wire trimmed.
+    let echoes = d.app.echoes(main.target());
+    let last = echoes.last().expect("the message sent");
+    assert_eq!((last.typed.text(), last.text.wire()), (format!("{HELLO} ").as_str(), HELLO));
+    assert!(matches!(last.state, EchoState::Sent { .. }), "{:?}", last.state);
     assert!(main.composer_text().is_empty());
-    assert!(d.status_line().contains("not sent anywhere"), "{}", d.status_line());
-    let s = d.screen();
-    assert!(s.contains("Me  ") && s.contains(HELLO), "the echo is in view, under the user's name: {s}");
     d.keys("esc");
     assert_eq!(d.app.mode(), Mode::Normal);
 }
@@ -232,20 +234,23 @@ fn the_composer_is_multiline_and_a_paste_is_sanitised() {
     let s = d.screen();
     assert!(s.contains("│ › one") && s.contains("│   two") && s.contains("│   three four"), "{s}");
     d.keys("enter");
-    let last = conversation(&d).messages().last().unwrap().text.clone();
-    assert_eq!(last.as_str(), "one\ntwo\nthree four");
+    let main = conversation(&d);
+    assert_eq!(d.app.echoes(main.target()).last().expect("sent").typed.text(), "one\ntwo\nthree four");
 }
 
 #[test]
-fn a_reply_in_the_thread_panel_is_echoed_there() {
+fn a_reply_in_the_thread_panel_is_sent_to_its_thread() {
     let mut d = Demo::new(120, 40);
     d.open("long-threads");
     d.keys("g g enter i");
     d.type_text("ack");
     d.keys("enter esc");
     let thread = d.pane(PaneKind::Thread).unwrap();
-    assert_eq!(thread.messages().last().unwrap().text.as_str(), "ack");
-    assert_ne!(conversation(&d).messages().last().unwrap().text.as_str(), "ack");
+    assert!(matches!(thread.target(), Target::Thread { .. }));
+    let texts =
+        |p: PaneRef<'_>| d.app.echoes(p.target()).iter().map(|e| e.typed.text().to_string()).collect::<Vec<_>>();
+    assert_eq!(texts(thread), ["ack"]);
+    assert!(texts(conversation(&d)).is_empty(), "not to the conversation");
 }
 
 #[test]
@@ -379,12 +384,13 @@ fn two_panes_on_one_conversation_share_its_messages_and_load_it_once() {
     assert!(!panes[0].messages().is_empty() && panes[0].messages() == panes[1].messages());
     assert_eq!(d.app.focused_pane().map(|p| p.handle()), Some(panes[1].handle()));
     assert!(d.app.pane_showing(&target).is_some());
-    // Written in one, sent: the message is in both, and the draft is gone from both.
+    // Written in one, sent: the message sent is both's (it is the conversation's), and the
+    // draft is gone from both.
     d.keys("i");
     d.type_text("both");
     d.keys("enter esc");
     for p in d.app.open_panes() {
-        assert_eq!(p.messages().last().unwrap().text.as_str(), "both");
+        assert_eq!(d.app.echoes(p.target()).last().expect("sent").typed.text(), "both");
         assert!(p.composer_text().is_empty());
     }
 }
