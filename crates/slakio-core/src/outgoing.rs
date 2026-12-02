@@ -16,6 +16,10 @@ use std::ops::Range;
 /// The most characters of escaped text Slack keeps of a message (it cuts the rest off).
 pub const TEXT_MAX: usize = 40_000;
 
+/// Above this many characters of escaped text ([`escaped_chars`]) a message is not sent at all:
+/// Slack documents splitting longer ones into several, and one message sent stays one message.
+pub const MESSAGE_MAX: usize = 4_000;
+
 /// What the user typed (or pasted) for one message, as the composer holds it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Typed {
@@ -56,8 +60,9 @@ pub enum NotSendable {
     TooLong { over: usize },
 }
 
-/// One of the words that notify everyone in a conversation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One of the words that notify everyone in a conversation, in the order of how many they
+/// notify (`@here` the fewest, `@everyone` the most).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BroadcastWord {
     Here,
     Channel,
@@ -65,6 +70,15 @@ pub enum BroadcastWord {
 }
 
 impl BroadcastWord {
+    /// The word as it is typed: `@here`, `@channel` or `@everyone`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Here => "@here",
+            Self::Channel => "@channel",
+            Self::Everyone => "@everyone",
+        }
+    }
+
     /// Slack's own sequence for it.
     fn token(self) -> &'static str {
         match self {
@@ -210,6 +224,17 @@ pub fn broadcast_words(text: &str) -> Vec<(Range<usize>, BroadcastWord)> {
         i += rest.chars().next().map_or(1, char::len_utf8);
     }
     found
+}
+
+/// The broadcast word of `text` that notifies the most ([`broadcast_words`]), if it has one.
+pub fn widest(text: &str) -> Option<BroadcastWord> {
+    broadcast_words(text).into_iter().map(|(_, word)| word).max()
+}
+
+/// The characters of `typed` the limits count ([`MESSAGE_MAX`], [`TEXT_MAX`]): its text trimmed
+/// as [`OutgoingText::from_typed`] trims it, then escaped; `0` when it is blank.
+pub fn escaped_chars(typed: &Typed) -> usize {
+    escape(&trimmed(&typed.text)).chars().count()
 }
 
 /// Nothing, or a character that does not join a word (not a letter, a digit or `_`).
