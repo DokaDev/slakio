@@ -480,7 +480,7 @@ fn footer(app: &App, pane: &Pane, tl: &Timeline, i: usize, w: usize) -> Vec<Laid
         } else if tl.complete {
             // A blank row apart from the message, as between blocks.
             out.push((Line::raw(""), Kind::Gap, Vec::new()));
-            out.push((Line::styled(no_replies(app, w), t.faint()), Kind::Rule, Vec::new()));
+            out.push((Line::styled(no_replies(app, pane, w), t.faint()), Kind::Rule, Vec::new()));
         }
     }
     out
@@ -495,10 +495,10 @@ pub fn rule(label: &str, w: usize, style: Style) -> Line<'static> {
 }
 
 /// "No replies yet · i reply", with the key bound; in `w` cells, without the key where it does
-/// not fit whole.
-fn no_replies(app: &App, w: usize) -> String {
+/// not fit whole or `pane`'s composer may not be written in.
+fn no_replies(app: &App, pane: &Pane, w: usize) -> String {
     let short = app.i18n.label(slakio_core::i18n::Label::ThreadNoRepliesReadOnly).to_string();
-    if app.read_only() {
+    if app.can_compose(&pane.target).is_err() {
         return short;
     }
     let keys = super::super::empty::key_of(app, Action::Pane(PaneAction::Insert), Ctx::PaneNormal).unwrap_or_default();

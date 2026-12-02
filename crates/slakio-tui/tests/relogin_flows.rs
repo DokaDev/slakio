@@ -47,8 +47,8 @@ fn ids() -> (WorkspaceId, WorkspaceId) {
     (s.workspaces[0].id.clone(), s.workspaces[1].id.clone())
 }
 
-/// A workspace's backend over the demo world (changes allowed, so a draft can be written) that
-/// counts the requests it is handed (`asked`) and, once `gone`, refuses each for the sign-in.
+/// A workspace's backend over the demo world (changes allowed) that counts the requests it is
+/// handed (`asked`) and, once `gone`, refuses each for the sign-in.
 fn revocable(gone: Arc<AtomicBool>, asked: Arc<AtomicUsize>) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
     let (handle, mut end) =
@@ -133,6 +133,14 @@ impl Two {
         self.settle().await;
     }
 
+    /// The app may write in a composer, as over a backend that posts (nothing is sent here: a
+    /// draft is all that is written).
+    fn writable(&mut self) {
+        if let Some(c) = self.d.app.backend.as_mut() {
+            c.messages = true;
+        }
+    }
+
     fn label(&self, l: Label) -> String {
         self.d.app.i18n.label(l).to_string()
     }
@@ -152,6 +160,7 @@ fn a_workspace_signed_out_while_running_keeps_its_panes_and_drafts_and_alone_sig
             t.settle().await;
             // A conversation of A open, a draft in it; another in a tab of its own.
             t.d.list_cursor_on("general");
+            t.writable();
             t.keys("enter i").await;
             t.text("half a thought").await;
             t.keys("esc").await;
@@ -459,6 +468,7 @@ fn signed_in_again_as_someone_else_nothing_of_the_user_before_stays() {
         let mut t = Two::new(120, 40, Lang::En);
         t.settle().await;
         t.d.list_cursor_on("general");
+        t.writable();
         t.keys("enter i").await;
         t.text("half a thought").await;
         t.keys("esc").await;

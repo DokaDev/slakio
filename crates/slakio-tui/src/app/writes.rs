@@ -1,11 +1,13 @@
-//! What the app may change in Slack, and what it offers for it: no change while nothing can be
-//! changed in the workspace shown ([`App::read_only`]), a reaction only while reactions may be
-//! sent ([`App::reactions_allowed`]), a message only while messages may be
-//! ([`App::messages_allowed`]), and writing in a composer ([`App::write`]).
+//! What the app may change in Slack, and what it offers for it: no change of a saved item while
+//! nothing can be changed in the workspace shown ([`App::read_only`]), a reaction only while
+//! reactions may be sent ([`App::reactions_allowed`]), a message only while messages may be
+//! ([`App::messages_allowed`]), and writing in a composer only where a message could be posted
+//! ([`App::can_compose`]; with sending switched off a draft may still be written).
 
 use super::App;
 use crate::action::Action;
 use slakio_core::i18n::{Label, Msg};
+use slakio_core::model::Target;
 use std::time::Instant;
 
 impl App {
@@ -48,20 +50,42 @@ impl App {
         })
     }
 
-    /// The action is offered here: a change of a saved item ([`Action::changes`]) or writing a
-    /// message ([`Action::composes`]) only while something can be changed in the workspace
-    /// shown ([`App::read_only`]); any other action always.
-    pub(crate) fn offers(&self, a: Action) -> bool {
-        !(a.changes() || a.composes()) || !self.read_only()
+    /// The composer of `target` may be written in: the backend can post, the workspace has
+    /// booted from it (one shown only from the cache of an earlier run takes no text), and the
+    /// conversation is one of the user's ([`Model::can_post`]). Else why not, in words. Whether
+    /// a message may be sent now is apart ([`App::messages_allowed`]): with sending switched off
+    /// a draft may still be written.
+    ///
+    /// [`Model::can_post`]: super::model::Model::can_post
+    pub(crate) fn can_compose(&self, target: &Target) -> Result<(), Msg> {
+        let posts = self.backend.is_some_and(|c| c.messages);
+        if !posts || !self.model.is_fresh(target.workspace()) {
+            return Err(Msg::Label(Label::ComposerReadOnly));
+        }
+        // Not in the list: the model has no name for it either.
+        if !self.model.can_post(target) {
+            return Err(Msg::Label(Label::SendNotMemberUnnamed));
+        }
+        Ok(())
     }
 
-    /// Write in the focused pane's composer; a read-only backend sends nothing, so it says so
-    /// instead.
+    /// The action is offered here: a change of a saved item ([`Action::changes`]) only while
+    /// something can be changed in the workspace shown ([`App::read_only`]), writing a message
+    /// ([`Action::composes`]) only where the active pane's composer may be written in
+    /// ([`App::can_compose`]); any other action always.
+    pub(crate) fn offers(&self, a: Action) -> bool {
+        if a.composes() {
+            return self.work.focused().is_some_and(|p| self.can_compose(&p.target).is_ok());
+        }
+        !a.changes() || !self.read_only()
+    }
+
+    /// Write in the focused pane's composer; where it may not be written in, say why instead.
     pub(super) fn write(&mut self, now: Instant) {
-        if self.read_only() {
-            self.info(Msg::Label(Label::ComposerReadOnly), now);
-        } else if self.work.focused().is_some() {
-            self.work.set_insert(true);
+        let Some(target) = self.work.focused().map(|p| p.target.clone()) else { return };
+        match self.can_compose(&target) {
+            Ok(()) => self.work.set_insert(true),
+            Err(why) => self.info(why, now),
         }
     }
 }

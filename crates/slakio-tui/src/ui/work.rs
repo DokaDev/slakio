@@ -229,7 +229,7 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     f.render_widget(Paragraph::new("›").style(if insert { t.accent() } else { t.faint() }), prompt);
     let text_area = Rect { x: input.x + 3, width: input.width.saturating_sub(4), ..input };
     if app.work.draft(pane).is_empty() && !insert {
-        let hint = composer_hint(app, thread);
+        let hint = composer_hint(app, pane);
         f.render_widget(Paragraph::new(clip(&hint, usize::from(text_area.width))).style(t.faint()), text_area);
         return title_w;
     }
@@ -381,15 +381,19 @@ fn new_below(app: &App, pane: &Pane) -> usize {
     items.iter().rev().take_while(|m| m.ts > bottom).filter(|m| new(m.ts)).count()
 }
 
-/// What an empty composer says: how to write (or reply), or, where nothing can be sent, that.
-fn composer_hint(app: &App, thread: bool) -> String {
-    if app.read_only() {
-        return app.i18n.label(Label::ComposerReadOnly).to_string();
+/// What `pane`'s empty composer says: how to write (or reply); where it may not be written in,
+/// why not; while sending is off, that `Enter` keeps the text.
+fn composer_hint(app: &App, pane: &Pane) -> String {
+    if let Err(why) = app.can_compose(&pane.target) {
+        return app.i18n.msg(&why).to_string();
+    }
+    if !app.messages_allowed() {
+        return app.i18n.label(Label::ComposerSendingOff).to_string();
     }
     let insert_key = super::empty::key_of(app, Action::Pane(PaneAction::Insert), Ctx::PaneNormal);
     insert_key
         .map(|keys| {
-            let hint = if thread { Msg::ComposerReplyHint { keys } } else { Msg::ComposerHint { keys } };
+            let hint = if pane.is_thread() { Msg::ComposerReplyHint { keys } } else { Msg::ComposerHint { keys } };
             app.i18n.msg(&hint).to_string()
         })
         .unwrap_or_default()

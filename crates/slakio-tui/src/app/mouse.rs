@@ -208,12 +208,21 @@ impl App {
         let Some(&layout) = self.frame().pane_at(at) else { return };
         self.set_focus(Focus::on(layout.id));
         let Some(pane) = self.work.focused() else { return };
+        let target = pane.target.clone();
         let parts = layout.parts;
         let hit = pane.hit(at.y).filter(|_| parts.messages.contains(at));
         let link = pane.links.borrow().iter().find(|l| l.y == at.y && (l.x0..l.x1).contains(&at.x)).cloned();
         // Just after the links moved, what is under the pointer may not be what was aimed at.
         let settled = pane.links_moved.get().is_none_or(|t| now.duration_since(t) >= LINK_SETTLE);
-        self.work.set_insert(parts.input.contains(at));
+        // Into the composer only where it may be written in (else why not); anywhere else, out.
+        match parts.input.contains(at).then(|| self.can_compose(&target)) {
+            Some(Ok(())) => self.work.set_insert(true),
+            Some(Err(why)) => {
+                self.work.set_insert(false);
+                self.info(why, now);
+            }
+            None => self.work.set_insert(false),
+        }
         let Some(hit) = hit else { return };
         self.work.with_pane(|p, tl| {
             p.select_index(hit.message, tl);

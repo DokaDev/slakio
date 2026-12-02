@@ -368,9 +368,11 @@ fn without_focus_events_the_first_click_on_a_quick_reaction_row_after_2s_idle_se
 #[test]
 fn a_right_click_while_writing_leaves_the_composer_and_jamo_run_in_the_menu() {
     let mut s = ready(true);
-    // A click in the composer: Insert mode.
+    // A backend that posts too (as Slack's): a click in the composer is Insert mode.
+    s.b.caps.messages = true;
+    s.d.app.backend = Some(s.b.caps);
     let screen = s.d.screen();
-    let input = screen.lines().position(|l| l.contains("\u{203A} Read only")).expect("the composer") as u16;
+    let input = screen.lines().position(|l| l.contains("\u{203A} Press i to write")).expect("the composer") as u16;
     mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (60, input));
     mouse(&mut s, MouseEventKind::Up(MouseButton::Left), (60, input));
     assert!(s.d.app.typing_text(), "in the composer");
