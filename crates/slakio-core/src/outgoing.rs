@@ -176,8 +176,12 @@ pub fn broadcast_words(text: &str) -> Vec<(Range<usize>, BroadcastWord)> {
     while i < text.len() {
         let rest = &text[i..];
         if let Some(block) = rest.strip_prefix("```") {
-            i += 3 + block.find("```").map_or(block.len(), |end| end + 3);
-            continue;
+            // An unclosed fence hides nothing (Slack shows it as written): detection errs towards
+            // asking.
+            if let Some(end) = block.find("```") {
+                i += 3 + end + 3;
+                continue;
+            }
         }
         if let Some(span) = rest.strip_prefix('`') {
             let line = span.split('\n').next().unwrap_or_default();

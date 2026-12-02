@@ -57,7 +57,7 @@ fn broadcast_words_are_found_case_insensitive_by_punctuation_and_never_in_code()
         ("@channels @heres @everyone_x x@here", &[]),
         ("`@here` and ``` @channel\n@everyone ```", &[]),
         ("`@here and @channel", &[("@here", Here), ("@channel", Channel)]),
-        ("```\n@here", &[]),
+        ("```\n@here", &[("@here", Here)]),
         ("@", &[]),
         ("@her", &[]),
     ];
