@@ -122,6 +122,12 @@ fn the_status_mark_stands_out_while_writes_are_allowed() {
     let t = &s.d.app.theme;
     assert_ne!(t.accent().fg, t.muted().fg, "the theme tells them apart");
     assert_eq!(mark_colour(&s, "reactions on"), t.accent().fg, "the accent while a click writes");
+    // A backend that may post too: `writes on`, in the accent as well.
+    let mut s = booted(None);
+    (s.b.caps.read_only, s.b.caps.messages) = (false, true);
+    s.d.app.backend = Some(s.b.caps);
+    let t = &s.d.app.theme;
+    assert_eq!(mark_colour(&s, "writes on"), t.accent().fg, "the accent while Enter sends");
     // Read-only: as it was, never the accent.
     let s = Scripted::booted(true, None);
     let t = &s.d.app.theme;
