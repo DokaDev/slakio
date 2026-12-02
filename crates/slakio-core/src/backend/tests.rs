@@ -38,7 +38,7 @@ fn only_a_change_is_refused_and_every_command_is_classified() {
 
 #[test]
 fn a_full_queue_is_busy_and_a_gone_backend_offline() {
-    let caps = Capabilities { demo: false, read_only: false, reactions: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false, messages: false };
     let (handle, end) = BackendHandle::pair(caps, 1);
     assert!(handle.send(request(Command::Boot)).is_ok());
     let full = handle.send(request(Command::Boot)).expect_err("no room");
@@ -126,7 +126,7 @@ fn allows_is_exhaustive_and_denies_save_and_react_without_the_capability() {
     let target = Target::Conversation { workspace: WorkspaceId::new("T1"), conversation: ConversationId::new("C1") };
     commands.extend([react(true), react(false), Command::Emoji, Command::Reread { target, at: crate::model::Ts(1) }]);
     for (read_only, reactions) in [(true, false), (true, true), (false, false), (false, true)] {
-        let caps = Capabilities { demo: false, read_only, reactions };
+        let caps = Capabilities { demo: false, read_only, reactions, messages: false };
         for command in &commands {
             let allowed = match command {
                 Command::Save { .. } => !read_only,
@@ -137,7 +137,7 @@ fn allows_is_exhaustive_and_denies_save_and_react_without_the_capability() {
         }
     }
     // Refused at the handle: a reaction's answer is `Reacted`, never `Failed`.
-    let caps = Capabilities { demo: false, read_only: true, reactions: false };
+    let caps = Capabilities { demo: false, read_only: true, reactions: false, messages: false };
     let (handle, _end) = BackendHandle::pair(caps, 4);
     let refused = handle.send(request(react(true))).expect_err("no reactions");
     match refused.event {
@@ -152,7 +152,7 @@ fn allows_is_exhaustive_and_denies_save_and_react_without_the_capability() {
     assert!(matches!(refused.event, Event::Failed { kind: FailKind::ReadOnly, .. }));
     assert!(handle.send(request(Command::Boot)).is_ok());
     // With the capability it goes; a full queue or a gone backend answers a reaction as `Reacted`.
-    let caps = Capabilities { demo: false, read_only: true, reactions: true };
+    let caps = Capabilities { demo: false, read_only: true, reactions: true, messages: false };
     let (handle, end) = BackendHandle::pair(caps, 1);
     assert!(handle.send(request(react(true))).is_ok());
     let full = handle.send(request(react(false))).expect_err("no room");

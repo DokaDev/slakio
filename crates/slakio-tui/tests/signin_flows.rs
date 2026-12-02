@@ -116,7 +116,7 @@ fn once_signed_in_the_app_connects_and_says_where() {
         },
     ];
     app.signed_in(
-        Capabilities { demo: false, read_only: false, reactions: false },
+        Capabilities { demo: false, read_only: false, reactions: false, messages: false },
         &signed,
         None,
         &["Example".into()],
@@ -165,7 +165,7 @@ fn signing_in_beside_a_workspace_says_it_adds_one_and_lands_on_the_one_added() {
         },
     ];
     app.signed_in(
-        Capabilities { demo: false, read_only: true, reactions: false },
+        Capabilities { demo: false, read_only: true, reactions: false, messages: false },
         &signed,
         Some(&signed[1].id),
         &["B side".into()],

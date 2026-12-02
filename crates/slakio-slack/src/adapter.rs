@@ -71,8 +71,8 @@ pub const PICTURES_MAX: usize = 16;
 /// whatever the UI asks: one more is answered `Failed(Busy)`.
 pub const PREVIEWS_MAX: usize = 4;
 
-/// What the backend can do: read, never change, and never react.
-pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
+/// What the backend can do: read and react; it changes no saved item and sends no message.
+pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true, messages: false };
 
 mod files;
 mod pages;

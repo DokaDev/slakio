@@ -36,7 +36,8 @@ fn ids() -> Vec<WorkspaceId> {
 /// for the sign-in (as Slack's backend does once signed out).
 fn revocable(gone: Arc<AtomicBool>) -> BackendHandle {
     let BackendHandle { tx: inner, rx: mut answers, .. } = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    let (handle, mut end) = BackendHandle::pair(Capabilities { demo: false, read_only: true, reactions: false }, 16);
+    let (handle, mut end) =
+        BackendHandle::pair(Capabilities { demo: false, read_only: true, reactions: false, messages: false }, 16);
     tokio::spawn(async move {
         loop {
             tokio::select! {

@@ -44,7 +44,7 @@ impl DemoBackend {
 
 impl Backend for DemoBackend {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: false, reactions: true }
+        Capabilities { demo: true, read_only: false, reactions: true, messages: false }
     }
 
     fn send(&mut self, request: Request) {

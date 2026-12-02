@@ -193,6 +193,7 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
         read_only: backends.iter().all(|(_, b)| b.capabilities.read_only),
         // Each workspace's own backend decides again for its requests.
         reactions: backends.iter().any(|(_, b)| b.capabilities.reactions),
+        messages: backends.iter().any(|(_, b)| b.capabilities.messages),
     };
     let (handle, mut end) = BackendHandle::pair(caps, BOUND);
     let served: Vec<Served> = backends

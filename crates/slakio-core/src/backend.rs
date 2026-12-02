@@ -46,6 +46,9 @@ pub struct Capabilities {
     /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that changes
     /// nothing else may still react.
     pub reactions: bool,
+    /// Messages and thread replies can be sent; without it none is. Apart from
+    /// [`Capabilities::read_only`]: a backend that saves nothing may still post.
+    pub messages: bool,
 }
 
 /// A command, with the id its answers carry and the workspace it is about (`None`: every one).

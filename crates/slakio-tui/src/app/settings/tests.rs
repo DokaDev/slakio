@@ -180,7 +180,8 @@ fn reactions_row_defaults_on_is_in_the_network_group_and_applies_at_once() {
     let spec = SETTINGS[k];
     assert_eq!((spec.group, spec.restart), (table::Group::Network, false), "a network row, at once");
     assert_eq!(a.setting_value(k), "on", "on unless turned off");
-    a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
+    a.backend =
+        Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true, messages: false });
     a.resize(120, 40);
     assert!(a.reactions_allowed());
     // Off from the screen: the governor is told at once, the file keeps it.
@@ -220,7 +221,8 @@ fn the_reaction_words_are_in_both_languages() {
 fn slakio_writes_off_keeps_the_reactions_row_off() {
     let mut a = app();
     let k = find("reactions").unwrap();
-    a.backend = Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true });
+    a.backend =
+        Some(slakio_core::backend::Capabilities { demo: false, read_only: true, reactions: true, messages: false });
     a.resize(120, 40);
     a.prefs.writes_env = Some("off".to_string());
     assert!(!a.reactions_allowed(), "the environment wins over the setting on");

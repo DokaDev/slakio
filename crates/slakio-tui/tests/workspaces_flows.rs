@@ -22,7 +22,7 @@ use slakio_tui::{exchange, many};
 use slakio_world::World;
 use std::time::{Duration, Instant};
 
-const READ_ONLY: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+const READ_ONLY: Capabilities = Capabilities { demo: false, read_only: true, reactions: false, messages: false };
 
 fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
@@ -37,7 +37,7 @@ fn ids() -> (WorkspaceId, WorkspaceId) {
 /// A workspace's backend over the demo world, as read-only (or not) as asked.
 fn world(read_only: bool) -> BackendHandle {
     let mut h = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    h.capabilities = Capabilities { demo: false, read_only, reactions: false };
+    h.capabilities = Capabilities { demo: false, read_only, reactions: false, messages: false };
     h
 }
 
