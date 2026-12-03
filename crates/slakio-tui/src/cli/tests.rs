@@ -53,3 +53,18 @@ fn mistakes_are_errors_with_the_usage() {
     }
     assert!(parse(&["--nope"]).unwrap_err().contains("usage: slakio"));
 }
+
+/// `--help` says what is sent and how to stop it: messages and reactions only when asked,
+/// `SLAKIO_WRITES=off` sends neither for the run.
+#[test]
+fn the_help_says_writes_off_sends_no_message_and_no_reaction() {
+    assert!(!HELP.contains("read-only except reactions"), "{HELP}");
+    assert!(HELP.contains("Enter in a composer sends"), "{HELP}");
+    assert!(HELP.contains(":set messages=off"), "{HELP}");
+    let writes = HELP.split_once("\n  SLAKIO_WRITES=off").map(|(_, rest)| rest).expect("the variable");
+    let said = writes.split("\n  SLAKIO_").next().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(said.contains("no message and no reaction"), "{said}");
+    let messages = HELP.split_once("\nmessages: ").map(|(_, rest)| rest).expect("what is said of messages");
+    let paragraph = messages.split("\n\n").next().unwrap_or_default();
+    assert!(paragraph.lines().all(|l| l.chars().count() <= 80), "{paragraph}");
+}

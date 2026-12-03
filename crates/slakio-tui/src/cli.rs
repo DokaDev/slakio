@@ -4,8 +4,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub(crate) const HELP: &str = "slakio - an unofficial terminal client for Slack (early development:
-read-only except reactions; not affiliated with or endorsed by Slack)
+pub(crate) const HELP: &str = "slakio - an unofficial terminal client for Slack (early development;
+not affiliated with or endorsed by Slack). It sends messages, thread replies
+and reactions only when you ask for them, as your own account.
 
 usage: slakio [--demo] [--offline] [--config <path>]
        slakio login [--paste]   sign in to a workspace (from the Slack desktop app,
@@ -35,6 +36,13 @@ tools (Network tab), reload, right-click any request to /api/ and choose
 Copy > Copy as cURL, then run `slakio login --paste` and paste it (or
 `pbpaste | slakio login`). The token and cookies go to the macOS Keychain.
 
+messages: Enter in a composer sends what you wrote to Slack as your own
+account, as the Slack web client would (Ctrl+J adds a new line; a paste never
+sends). The first Enter in each workspace asks once; @here, @channel or
+@everyone ask first; more than 4,000 characters are not sent.
+`:set messages=off` (or messages = \"off\" in the config file) stops sending at
+once; a sent message cannot be taken back from slakio yet.
+
 reactions: they are sent as your own account, as the Slack web client would.
 Click a reaction chip to add yours (or remove it when it is yours);
 `:react <name>` and `:unreact <name>` do the same on the selected message;
@@ -47,8 +55,9 @@ environment:
                                keychain (default: keychain)
   SLAKIO_NETWORK=off           never send anything to Slack (default: on, unless
                                the config file says network = \"off\")
-  SLAKIO_WRITES=off            send no reaction for the whole run, whatever the
-                               reactions setting (default: on)
+  SLAKIO_WRITES=off            send nothing for the whole run: no message and no
+                               reaction, whatever the messages and reactions
+                               settings (default: on)
   SLAKIO_DEBUG_PICTURES=1      write picture diagnostics (stages and hosts only) to
                                pictures.log in the state folder
   NO_COLOR=1                   draw without colours
