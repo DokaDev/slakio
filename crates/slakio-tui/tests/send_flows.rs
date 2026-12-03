@@ -387,6 +387,10 @@ fn a_message_over_4000_characters_is_refused_with_the_overflow_and_over_40000_to
     paste_and_send(&mut s, &"&".repeat(9_000));
     assert!(posts(&s).is_empty());
     assert!(s.d.status_line().contains("Too long by 41,000 characters"), "{}", s.d.status_line());
+    // A broadcast word goes as Slack's sequence (`@here` as `<!here>`): two more.
+    paste_and_send(&mut s, &format!("@here {}", "a".repeat(3_994)));
+    assert!(posts(&s).is_empty());
+    assert!(s.d.status_line().contains("Too long by 2 characters"), "{}", s.d.status_line());
     // 4,000 exactly is sent.
     paste_and_send(&mut s, &"a".repeat(4_000));
     assert_eq!(posts(&s).len(), 1);

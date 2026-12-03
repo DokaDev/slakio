@@ -508,8 +508,8 @@ read within 200 ms of a paste) is a new line, as is one whose read began in anot
 the one that has the keyboard when it runs. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
-`SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters once
-escaped (`outgoing::MESSAGE_MAX`); else nothing is sent, the text stays and the status line says
+`SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as
+sent (`outgoing::MESSAGE_MAX`: escaped, a broadcast word as Slack's sequence); else nothing is sent, the text stays and the status line says
 why. Then it asks, one dialog each and in this order: the first send in each workspace (a flag
 per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
 logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;

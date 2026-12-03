@@ -231,10 +231,13 @@ pub fn widest(text: &str) -> Option<BroadcastWord> {
     broadcast_words(text).into_iter().map(|(_, word)| word).max()
 }
 
-/// The characters of `typed` the limits count ([`MESSAGE_MAX`], [`TEXT_MAX`]): its text trimmed
-/// as [`OutgoingText::from_typed`] trims it, then escaped; `0` when it is blank.
+/// The characters of `typed` the limits count ([`MESSAGE_MAX`], [`TEXT_MAX`]), as it is sent: its
+/// text trimmed as [`OutgoingText::from_typed`] trims it, escaped, and each broadcast word counted
+/// as Slack's sequence (two more: text with one goes only as [`Broadcast::Confirmed`]); `0` when
+/// it is blank.
 pub fn escaped_chars(typed: &Typed) -> usize {
-    escape(&trimmed(&typed.text)).chars().count()
+    let text = trimmed(&typed.text);
+    escape(&text).chars().count() + 2 * broadcast_words(&text).len()
 }
 
 /// Nothing, or a character that does not join a word (not a letter, a digit or `_`).

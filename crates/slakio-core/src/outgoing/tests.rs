@@ -153,9 +153,13 @@ fn the_widest_broadcast_word_is_everyone_then_channel_then_here() {
 
 proptest! {
     #[test]
-    fn escaped_chars_is_the_length_of_the_plain_wire_text(s in "[ a-z<>&@\n\r\t\u{AC00}]{0,40}") {
+    fn escaped_chars_is_the_length_of_the_wire_text_as_sent(
+        s in "([ a-z<>&@`\n\r\t\u{AC00}]|@here|@channel|@everyone){0,30}"
+    ) {
         let n = escaped_chars(&Typed::new(s.clone()));
-        match OutgoingText::from_typed(&Typed::new(s), Broadcast::Plain) {
+        // A broadcast word goes only as confirmed (there is no plain choice for it); without one
+        // the two are the same text.
+        match OutgoingText::from_typed(&Typed::new(s), Broadcast::Confirmed) {
             Ok(t) => prop_assert_eq!(n, t.chars()),
             Err(NotSendable::Empty) => prop_assert_eq!(n, 0),
             Err(NotSendable::TooLong { over }) => prop_assert_eq!(n, TEXT_MAX + over),
@@ -180,4 +184,21 @@ fn escaped_chars_counts_what_the_limits_count() {
     let long = "<".repeat(TEXT_MAX / 4 + 1);
     assert_eq!(escaped_chars(&Typed::new(long.clone())), TEXT_MAX + 4);
     assert_eq!(OutgoingText::from_typed(&Typed::new(long), Broadcast::Plain), Err(NotSendable::TooLong { over: 4 }));
+}
+
+#[test]
+fn escaped_chars_counts_a_broadcast_word_as_the_sequence_it_is_sent_as() {
+    // 4,000 typed: `@channel` goes as `<!channel>`, two more.
+    let typed = Typed::new(format!("@channel {}", "a".repeat(MESSAGE_MAX - 9)));
+    assert_eq!(typed.text().chars().count(), MESSAGE_MAX);
+    assert_eq!(escaped_chars(&typed), MESSAGE_MAX + 2);
+    assert_eq!(escaped_chars(&typed), OutgoingText::from_typed(&typed, Broadcast::Confirmed).unwrap().chars());
+    // Each word is two more, whichever it is, in any case.
+    assert_eq!(
+        escaped_chars(&Typed::new("@here @Everyone & @CHANNEL")),
+        "<!here> <!everyone> &amp; <!channel>".chars().count()
+    );
+    // In a code span it is no broadcast word: counted as typed.
+    assert_eq!(escaped_chars(&Typed::new("`@here`")), 7);
+    assert_eq!(escaped_chars(&Typed::new("name@channel @channels")), 22, "not a word on its own");
 }
