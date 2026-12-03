@@ -10,7 +10,7 @@ unless it says so.
 |---|---|---|
 | `slakio-core` | UI-free and network-free core: the domain model, the backend protocol (commands and events tagged with a generation), the terminal-escape sanitiser, paths, atomic file writes, the config file, the secret store interface, faults, i18n | nothing of slakio |
 | `slakio-world` | a seeded, deterministic fake world (two workspaces, ~300 channels, DMs, a Slack Connect channel, a 10k-message channel, a 1,200-reply thread, hostile strings) for the demo mode and the tests | `slakio-core` |
-| `slakio-slack` | the Slack transport and backend, read-only by construction, with each workspace's live updates (a socket that only receives): the method allowlist, requests in the official web client's format, tolerant decoding, errors as data, the process-wide request cap, in-flight limit and kill switch (see [the Slack transport](#the-slack-transport)) | `slakio-core` |
+| `slakio-slack` | the Slack transport and backend, with each workspace's live updates (a socket that only receives): the method allowlist (reads, and three writes: adding and removing a reaction, posting a message), requests in the official web client's format, tolerant decoding, errors as data, the process-wide request cap, the writes' locks, switches and budgets, in-flight limit and kill switch (see [the Slack transport](#the-slack-transport)) | `slakio-core` |
 | `slakio-auth` | signing in: a browser request pasted as cURL parsed for the workspace's address, the session token and the cookies; the OS keychain behind the secret store (macOS); `workspaces.toml`, the signed-in workspace without any secret (see [Signing in](#signing-in)) | `slakio-core` |
 | `slakio-store` | the local cache: the last boot snapshot and the newest messages of the conversations opened, in one SQLite file (bundled SQLite), private to the user, one writer at a time, pruned to caps, set up again when unreadable; the cache in front of a backend (see [The local cache](#the-local-cache)) | `slakio-core` |
 | `slakio-fake` | an in-process fake Slack server for the tests, seeded by `slakio-world`; it logs every request as received | `slakio-core`, `slakio-world` (dev-dependency only) |
@@ -170,7 +170,10 @@ comes back); people and channels are named from the read model when drawn
 (`usergroups.list` without members, one background request after the first frame that shows
 such a group, `Command::Groups`; `groups.rs`, `app/model/mentions.rs`), else its id. The list
 is read again only once the workspace's live updates come back after a loss or it is signed in
-again; Slack refusing it is remembered by the backend for its session, so it is not sent again. The composer sanitises what is typed or pasted into it.
+again; Slack refusing it is remembered by the backend for its session, so it is not sent again. The composer keeps what is typed or pasted into it through
+`sanitize_composer` (escape sequences, control, bidi and private-use characters dropped, not
+marked; line breaks kept, a tab as four spaces). What a post sends is made from it once, at
+send, by `slakio_core::outgoing` ([Posting](#posting)).
 
 ## Robustness
 
@@ -238,10 +241,13 @@ again; Slack refusing it is remembered by the backend for its session, so it is 
 
 ## The Slack transport
 
-`slakio-slack` is the only crate that may talk to Slack. It is read-only by construction, and
-every rail sits in the transport, below the backend, so no caller can go around it:
+`slakio-slack` is the only crate that may talk to Slack. It reads, and sends only three writes,
+each when the user asks for it: a reaction added (`reactions.add`) or removed
+(`reactions.remove`), and a message or thread reply posted (`chat.postMessage`,
+[Posting](#posting)). Every rail sits in the transport, below the backend, so no caller can go
+around it:
 
-1. **Allowlist.** A request is built from a `Method`, an enum of read-only methods
+1. **Allowlist.** A read is built from a `Method`, an enum of read-only methods
    (`client.userBoot`, `client.counts`, `client.shouldReload`, `conversations.view` / `history` /
    `replies` / `info`, `users.info`, `users.prefs.get`, `users.channelSections.list`,
    `emoji.list`, `stars.list`, `usergroups.list`, `dnd.info`, `dnd.teamInfo`, `search.messages`
@@ -250,7 +256,10 @@ every rail sits in the transport, below the backend, so no caller can go around 
    (the texts of the messages that page names, by id), and the edge cache's
    `channels/info` and `users/info`). A name that comes in as text is refused
    (`ReadOnly`) before anything is counted or sent. No write, and no directory listing
-   (`users.list`, `conversations.list`), is on it.
+   (`users.list`, `conversations.list`), is on it. The three writes are a type of their own
+   (`WriteMethod`) that no text, key, command, link or setting names, each sent only through
+   the client's typed calls built from typed ids: `Client::write` (`WriteCall`, a reaction) and
+   `Client::post` (`PostCall`, a post).
 2. **Kill switch.** `SLAKIO_NETWORK=off` or `network = "off"` in the config file: nothing is
    sent. A value of the variable that is not `on` or `off` stops the program (exit code 2).
    `Governor::stop` turns it off while running and ends what is in flight; `Governor::switch`
@@ -307,6 +316,17 @@ every rail sits in the transport, below the backend, so no caller can go around 
    `FailKind` (`Auth`, `RateLimited { retry_after }`, `Network`, `Offline`, `Busy`, `CapReached`,
    `Api { code }`); the error log gets the method, the code or the status, never a body, a token
    or a message.
+8. **Writes** (`governor/write.rs`). `Governor::admit_write` is the only way a write is let
+   through, past the kill switch, the request cap (as the user's) and the in-flight limit like
+   any request. `SLAKIO_WRITES=off` (or a write run ceiling reached) locks every write for the
+   run; the `reactions` and `messages` settings switch each kind off while running
+   (`set_reactions`, `set_messages`). A write is counted when let through, in its kind's own
+   windows (a reaction 12 a minute, 120 an hour, 500 a run; a post 10, 150 and 400, the run
+   ceiling locking posts only) and in the shared ones (every write 20, 250 and 800). Posts to
+   one conversation of a workspace go at least 1.1 s apart, 3 at most waiting; a lane sends one
+   write at a time, 250 ms apart; a write Slack asks to slow down pauses every write, not the
+   reads. The locks, the switch of its kind, the pause and the network are looked at again just
+   before it is sent.
 
 **Pictures** (`picture.rs`, `http/fetch.rs`; the UI's `images`): the UI asks for a picture
 (`Command::Image`) only when it would draw it and the terminal draws pictures. A file's smaller
@@ -473,10 +493,49 @@ blocks are more than rich text (a bot's sections, headers, context) or whose tex
 written out as Slack markup from its blocks; attachments follow the text (`blocks.rs`); the
 files it shares are its own (`Message::files`: id, name, kind, size, and the download address
 when it is on the file host and the file is hosted there, not deleted or hidden); a bot is
-named as it posts. A read-only backend offers no composer: nothing is
-ever shown as sent. The binary runs one for
+named as it posts. A backend that cannot post (`Capabilities::messages` off, a read-only one
+among them) offers no composer to write in. The binary runs one for
 each signed-in workspace, behind one handle (`slakio_tui::many`, below); the tests run it
 against `slakio-fake` (one fake per workspace, `FakeSlack::start_team`). The HTTP stack is chosen in [ADR 0001](architecture/0001-http-stack.md).
+
+### Posting
+
+A message or thread reply goes to Slack only from `Enter` in a composer (`App::send_composer`,
+`app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
+bracketed paste, more than 3 characters on either side of it in one read, or a read within 200
+ms of a paste) is a new line. The app checks, in order, that the composer may be written in
+(`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
+one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
+`SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters once
+escaped (`outgoing::MESSAGE_MAX`); else nothing is sent, the text stays and the status line says
+why. Then it asks, one dialog each and in this order: the first send in each workspace (a flag
+per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
+logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
+`outgoing::widest`), and a send of a message Slack may already have (sent before, and not known
+or not found). A send dialog ignores its sending keys for 300 ms and every key of the input that
+opened it.
+
+The wire text is made once, at send (`OutgoingText::from_typed`): `&`, `<` and `>` escaped, so
+nothing typed forms one of Slack's `<…>` sequences, and a broadcast word written as Slack's
+sequence only after its dialog's yes. It goes as `Command::Post` to the target's workspace with
+a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
+(`app/sending/echo.rs`, memory only, as are the drafts). The backend (`adapter/post.rs`) sends a
+post only for its own workspace and into a conversation, and a thread, read this session, once,
+on a task of its own; `Client::post` builds its one request after the write admission and looks
+at the rails again just before sending it (`prepare_post`: `channel`, `text`, `parse=none`,
+`thread_ts` for a reply and `client_msg_id`, no other field) and never sends it again. The
+answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a usable one),
+`Refused` (nothing was posted: refused before sending, or a refusal Slack documents, a sign-in
+error or a rate limit) or `Unknown` (the bytes may have left: a timeout, a reset, an answer cut
+off, a code Slack does not document). The echo shows as sending, then sent until Slack's own
+copy arrives (live or in a page asked after the answer), or as refused with the reason, or as
+not known. A post not known, or applied without a `ts`, is read back once 5 s later
+(`Command::Recheck`, in the background share: the conversation or the thread from a minute
+before the newest message held, at most 5 pages of 100) and found by its `client_msg_id` (or,
+when no message read has one, by its text among the user's own); only a read that covers that
+span and does not find it says it is not there. Nothing is ever sent again by itself: send again
+(`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
+same `ClientMsgId`. The demo answers a post in memory and sends nothing.
 
 ## The local cache
 
