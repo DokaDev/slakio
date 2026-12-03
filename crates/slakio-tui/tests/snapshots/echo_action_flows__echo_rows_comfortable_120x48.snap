@@ -41,7 +41,7 @@ expression: s.d.snap()
 │   # feed-draft-84          ││ ───────────────────────────────────── 2030-03-17 ───────────────────────────────────── │
 │   # feed-index-199      2  ││  M    Me                                                                               │
 │   # feed-index-39          ││       Refused, and a longer text that wraps onto a second row of the pane              │
-│   # feed-index-5        1  ││       Not sent: You are not in this conversation: nothing was sent                     │
+│   # feed-index-5        1  ││       Not sent: you are not in this conversation                                       │
 │   # feed-invoice-16        ││       Not known · Not sure it was sent · checking                                      │
 │   # feed-invoice-168       ││       Not placed · Sent                                                                │
 │   # feed-latency-144       ││       Sent, waiting for its copy                                                       │

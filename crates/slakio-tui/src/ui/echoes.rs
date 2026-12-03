@@ -12,7 +12,7 @@
 //!       Deploying now
 //!       Rolled back · Sending…
 //!       Deploying again
-//!       Not sent: You are not in this conversation: nothing was sent
+//!       Not sent: you are not in this conversation
 //! ```
 //!
 //! | Known | Its text | Then |
@@ -183,10 +183,24 @@ fn look(app: &App, e: &Echo) -> (Style, Option<(String, Mark)>) {
         EchoState::Unknown { .. } => (t.muted(), muted(Label::EchoChecking)),
         EchoState::Absent => (t.text(), warning(app.i18n.label(Label::EchoAbsent).to_string())),
         EchoState::Failed { why } => {
-            let reason = app.i18n.msg(why).to_string();
+            let reason = app.i18n.msg(&row_reason(why)).to_string();
             (t.text(), warning(app.i18n.msg(&Msg::EchoFailed { reason }).to_string()))
         }
     }
+}
+
+/// The reason an unsent row gives: the status line's words without what the row says already
+/// ("not sent") or what goes stale on screen (a countdown).
+fn row_reason(why: &Msg) -> Msg {
+    Msg::Label(match why {
+        Msg::SendSlowDown { .. } => Label::EchoSlowDown,
+        Msg::Label(Label::SendNotIn) => Label::EchoNotIn,
+        Msg::Label(Label::SendArchived) => Label::EchoArchived,
+        Msg::Label(Label::SendNetOff) => Label::EchoNetOff,
+        Msg::Label(Label::SendUnreached) => Label::EchoUnreached,
+        Msg::Label(Label::FailBusy) => Label::EchoBusy,
+        other => return other.clone(),
+    })
 }
 
 /// Who the rows are by: the user's id, name as drawn, and handle (for the initials of a name

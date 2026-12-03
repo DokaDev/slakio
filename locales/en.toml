@@ -961,6 +961,12 @@
 "echo.checking" = "Not sure it was sent · checking"
 "echo.absent" = "Not sent, as far as Slack shows"
 "echo.failed" = "Not sent: {reason}"
+"echo.not_in" = "you are not in this conversation"
+"echo.archived" = "this channel is archived"
+"echo.net_off" = "the network is off"
+"echo.unreached" = "could not reach Slack"
+"echo.busy" = "slakio was busy"
+"echo.slow_down" = "Slack asked to slow down"
 "echo.more" = { one = "{count} more not shown", other = "{count} more not shown" }
 "action.pane.send_again" = "Send again"
 "action.pane.edit_unsent" = "Edit"

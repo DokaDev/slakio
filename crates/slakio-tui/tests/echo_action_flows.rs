@@ -93,7 +93,7 @@ fn refused_keeps_the_text_as_failed_with_send_again_and_edit() {
     let screen = s.d.screen();
     // Under the newest message: the text, and why it was not sent.
     assert!(screen.contains("keep me"), "{screen}");
-    assert!(screen.contains("Not sent: You are not in this conversation: nothing was sent"), "{screen}");
+    assert!(screen.contains("Not sent: you are not in this conversation"), "{screen}");
     assert_eq!(s.d.app.selected_echo(), None, "not selected by itself");
     // `j` reaches it past the newest message, `k` goes back.
     s.keys("j");
@@ -128,6 +128,48 @@ fn refused_keeps_the_text_as_failed_with_send_again_and_edit() {
     s.keys("esc");
     assert_eq!(s.d.app.selected_echo(), None);
     assert!(!s.d.screen().contains("Not sent"), "{}", s.d.screen());
+}
+
+#[test]
+fn an_unsent_row_says_why_once_and_never_a_countdown() {
+    use slakio_core::i18n::{I18n, Lang};
+    let slow = refused(FailKind::RateLimited { retry_after: Some(Duration::from_secs(20)) });
+    let cases = [
+        (Lang::En, not_in(), "Not sent: you are not in this conversation"),
+        (Lang::En, refused(FailKind::Api { code: "is_archived".to_string() }), "Not sent: this channel is archived"),
+        (Lang::En, refused(FailKind::Network), "Not sent: could not reach Slack"),
+        (Lang::En, slow.clone(), "Not sent: Slack asked to slow down"),
+        (
+            Lang::Ko,
+            not_in(),
+            "\u{BCF4}\u{B0B4}\u{C9C0} \u{C54A}\u{C74C}: \u{C774} \u{B300}\u{D654}\u{C5D0} \u{CC38}\u{C5EC}\u{D558}\u{C9C0} \u{C54A}\u{C558}\u{C2B5}\u{B2C8}\u{B2E4}",
+        ),
+        (
+            Lang::Ko,
+            slow,
+            "\u{BCF4}\u{B0B4}\u{C9C0} \u{C54A}\u{C74C}: Slack\u{C774} \u{C18D}\u{B3C4}\u{B97C} \u{B2A6}\u{CDB0} \u{B2EC}\u{B77C}\u{ACE0} \u{D588}\u{C2B5}\u{B2C8}\u{B2E4}",
+        ),
+    ];
+    for (lang, outcome, says) in cases {
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        sent(&mut s, "zq why", outcome);
+        let screen = s.d.screen();
+        let row = screen.lines().find(|l| l.contains(says)).unwrap_or_else(|| panic!("{says:?} in:\n{screen}"));
+        // The status line said that nothing was sent, and when to try again: the row does not
+        // say it again, nor a countdown that would stand still on screen.
+        for twice in
+            ["nothing was sent", "try again in", "\u{BCF4}\u{B0B4}\u{C9C0} \u{C54A}\u{C558}", "\u{CD08} \u{B4A4}"]
+        {
+            assert!(!row.contains(twice), "{twice:?} in {row:?}");
+        }
+        // Above the status line (the last one), nowhere.
+        assert!(!screen.lines().rev().skip(1).any(|l| l.contains("try again in")), "{screen}");
+    }
+    // The status line keeps its countdown.
+    let mut s = Scripted::posting();
+    sent(&mut s, "zq slow", refused(FailKind::RateLimited { retry_after: Some(Duration::from_secs(20)) }));
+    assert!(s.d.status_line().contains("Slack asked to slow down: try again in 20s"), "{}", s.d.status_line());
 }
 
 #[test]
@@ -800,7 +842,7 @@ fn echo_rows_in_both_densities() {
         s.d.app.resize(120, 20);
         let screen = s.d.screen();
         assert!(screen.contains("more not shown"), "{screen}");
-        assert!(screen.contains("Not sent: You are not in this conversation"), "the selected one stays: {screen}");
+        assert!(screen.contains("Not sent: you are not in this conversation"), "the selected one stays: {screen}");
     }
 }
 
