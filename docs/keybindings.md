@@ -406,7 +406,7 @@ Type `:` and the command, then `Enter`.
 
 ## Keys that need the kitty keyboard protocol or Option as Alt
 
-Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M` as `Enter`, `Ctrl+[` as `Esc`, and on some terminals `Backspace` as `Ctrl+H`; on macOS, `Alt` keys need "Option as Alt" (Ghostty: `macos-option-as-alt = true`). Each of these keys has another key that works everywhere.
+Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M` and `Shift+Enter` as `Enter`, `Ctrl+[` as `Esc`, and on some terminals `Backspace` as `Ctrl+H`; on macOS, `Alt` keys need "Option as Alt" (Ghostty: `macos-option-as-alt = true`). Each of these keys has another key that works everywhere.
 
 | Keys | Action | Also |
 |---|---|---|
@@ -423,4 +423,5 @@ Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M`
 | `Alt+7` | Tab 7 | `Space 7` |
 | `Alt+8` | Tab 8 | `Space 8` |
 | `Alt+9` | Tab 9 | `Space 9` |
-| `Alt+Enter` | New line | `Shift+Enter` `Ctrl+J` |
+| `Shift+Enter` (bound only with the kitty keyboard protocol) | New line | `Ctrl+J` |
+| `Alt+Enter` | New line | `Ctrl+J` |
