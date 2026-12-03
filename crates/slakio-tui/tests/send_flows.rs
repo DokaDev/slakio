@@ -594,3 +594,26 @@ fn the_counter_shows_from_3600_and_warns_past_4000() {
     s.keys("ctrl+u");
     assert!(cells_of(&s, "/ 4,000").is_none());
 }
+
+#[test]
+fn the_empty_composer_in_insert_names_the_newline_key_that_works() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let composer =
+        |s: &Scripted| s.d.screen().lines().find(|l| l.contains("\u{203A} ")).unwrap_or_default().to_string();
+    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J new line"), "{}", composer(&s));
+    // With the kitty keyboard protocol too: Ctrl+J is a new line in every terminal.
+    s.d.app.keymap = slakio_tui::keymap::Keymap::new(true);
+    assert!(composer(&s).contains("Ctrl+J new line"), "{}", composer(&s));
+    // Gone once something is written.
+    s.type_text("x");
+    assert!(!composer(&s).contains("new line"), "{}", composer(&s));
+    s.keys("ctrl+u");
+    // In Korean.
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    assert!(composer(&s).contains("Ctrl+J \u{C904} \u{BC14}\u{AFC8}"), "{}", composer(&s));
+    // While sending is off, Enter sends nothing: it says so instead.
+    s.d.app.i18n = I18n::new(Lang::En);
+    s.d.app.prefs.config.messages = "off".to_string();
+    assert!(composer(&s).contains("Sending is off: Enter keeps the text"), "{}", composer(&s));
+}

@@ -15,7 +15,7 @@
 //! ```
 
 use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
-use crate::action::{Action, PaneAction};
+use crate::action::{Action, ComposerAction, PaneAction};
 use crate::app::composer::View;
 use crate::app::pane::{Pane, Tip, TipSpot};
 use crate::app::shell::Region;
@@ -231,20 +231,32 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     if !draw_divider(f, app, pane, (area, layout.parts.divider), focused) {
         return title_w;
     }
-    let input = layout.parts.input;
+    draw_composer(f, app, pane, (layout.parts.input, view), insert);
+    title_w
+}
+
+/// `pane`'s composer in `input`: the prompt, then what is written (the cursor in it while it is
+/// written in), or what the empty composer says.
+fn draw_composer(f: &mut Frame, app: &App, pane: &Pane, (input, view): (Rect, &View), insert: bool) {
+    let t = &app.theme;
     let prompt = Rect { x: input.x + 1, width: 2.min(input.width), ..input };
     f.render_widget(Paragraph::new("›").style(if insert { t.accent() } else { t.faint() }), prompt);
     let text_area = Rect { x: input.x + 3, width: input.width.saturating_sub(4), ..input };
     if app.work.draft(pane).is_empty() && !insert {
         let hint = composer_hint(app, pane);
         f.render_widget(Paragraph::new(clip(&hint, usize::from(text_area.width))).style(t.faint()), text_area);
-        return title_w;
+        return;
     }
     let h = usize::from(text_area.height);
     let top = (view.cursor.0 + 1).saturating_sub(h);
     for (k, l) in view.lines.iter().skip(top).take(h).enumerate() {
         let row = Rect { y: text_area.y + k as u16, height: 1, ..text_area };
         f.render_widget(Paragraph::new(l.as_str()).style(t.text()), row);
+    }
+    // Empty while written in: what Enter does, and the key for a new line here.
+    if insert && app.work.draft(pane).is_empty() {
+        let row = Rect { height: 1, ..text_area };
+        f.render_widget(Paragraph::new(clip(&insert_hint(app), usize::from(row.width))).style(t.faint()), row);
     }
     if insert {
         let x = text_area.x + (view.cursor.1 as u16).min(text_area.width.saturating_sub(1));
@@ -253,7 +265,6 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     }
     // Width of what is drawn never exceeds the area: the composer wraps at its width.
     debug_assert!(view.lines.iter().all(|l| width(l) <= usize::from(text_area.width.max(2))));
-    title_w
 }
 
 pub(super) use crate::app::model::breadcrumb;
@@ -376,6 +387,18 @@ fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, O
     spans.push(Span::styled("┤", style));
     f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: divider, height: 1, ..area });
     true
+}
+
+/// What an empty composer says while it is written in: `Enter sends · Ctrl+J new line`, naming
+/// the newline key that works in this terminal (one that needs a keyboard protocol it may not
+/// speak is never named); while sending is off, that `Enter` keeps the text.
+fn insert_hint(app: &App) -> String {
+    if !app.messages_allowed() {
+        return app.i18n.label(Label::ComposerSendingOff).to_string();
+    }
+    let newline = Action::Composer(ComposerAction::Newline);
+    let newline = super::empty::key_of(app, newline, Ctx::ComposerInsert).unwrap_or_default();
+    app.i18n.msg(&Msg::ComposerInsertHint { newline }).to_string()
 }
 
 /// From this many characters (90 % of the most one message sends) the composer counts them.
