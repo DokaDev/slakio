@@ -62,10 +62,10 @@ async fn take_burst(first: Event, events: &mut EventStream, app: &mut App) -> io
     let (burst, err) = drain(first, events).await;
     app.take_events(burst, Instant::now());
     if let Some(e) = err {
-        while app.next_event().is_some() {}
+        while app.next_event(Instant::now()).is_some() {}
         return Err(e);
     }
-    Ok(app.next_event().unwrap_or(false))
+    Ok(app.next_event(Instant::now()).unwrap_or(false))
 }
 
 /// The event loop: draw when something changed, then sleep until the next input event, signal,
@@ -112,7 +112,7 @@ pub(crate) async fn run(
         }
         // What is left of a burst runs first, an event a turn, as keys read one by one: the
         // backend has its turn and a frame is drawn between them.
-        if let Some(changed) = app.next_event() {
+        if let Some(changed) = app.next_event(Instant::now()) {
             redraw = changed;
             continue;
         }

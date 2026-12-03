@@ -130,24 +130,24 @@ fn a_burst_runs_one_event_a_step_and_reads_as_one_until_its_last() {
     // `:qa` and its Enter read together: a step a key, the command run by its Enter.
     app.take_events(burst(&[text(":qa"), keys("enter")]), now);
     let id = app.burst.id;
-    assert_eq!(app.next_event(), Some(true));
+    assert_eq!(app.next_event(now), Some(true));
     assert_eq!(app.key_context(), Ctx::CommandLine, "the first step ran the first key alone");
-    assert_eq!((app.next_event(), app.next_event()), (Some(true), Some(true)));
+    assert_eq!((app.next_event(now), app.next_event(now)), (Some(true), Some(true)));
     assert!(!app.quit, "nothing quits before the Enter");
-    assert_eq!(app.next_event(), Some(true));
+    assert_eq!(app.next_event(now), Some(true));
     assert!(app.quit, "the Enter ran the command typed before it in its burst");
-    assert_eq!(app.next_event(), None, "the burst is over");
+    assert_eq!(app.next_event(now), None, "the burst is over");
     assert_eq!(app.burst.id, id, "one number for the whole burst");
     // Pasted text in the composer: pasted until its last event ran, its Enter a new line.
     let (mut app, _backend, now) = writing();
     app.take_events(burst(&[text("abcd"), keys("enter"), text("e")]), now);
     for step in 0..5 {
-        assert_eq!(app.next_event(), Some(true));
+        assert_eq!(app.next_event(now), Some(true));
         assert!(app.burst.paste, "step {step}: still pasted text");
     }
-    assert_eq!(app.next_event(), Some(true));
+    assert_eq!(app.next_event(now), Some(true));
     assert!(!app.burst.paste, "only while the burst runs");
-    assert_eq!(app.next_event(), None);
+    assert_eq!(app.next_event(now), None);
     assert_eq!(composer(&app), "abcd\ne", "nothing sent");
 }
 
@@ -204,11 +204,27 @@ fn a_sending_enter_sends_nothing_once_the_focus_moved_since_its_burst_was_read()
     // A key and Enter read together in #general; between them something moves the keyboard to
     // the first pane, still written in.
     app.take_events(burst(&[text("g"), keys("enter")]), now);
-    assert_eq!(app.next_event(), Some(true));
+    assert_eq!(app.next_event(now), Some(true));
     app.set_focus(crate::app::Focus::on(first));
     app.work.set_insert(true);
     assert_eq!(app.key_context(), Ctx::ComposerInsert);
-    while app.next_event().is_some() {}
+    while app.next_event(now).is_some() {}
     assert_eq!(posts(&mut app, now), 0, "nothing sent from a composer the burst was not typed in");
     assert_eq!(composer(&app), "b\n", "a new line where the keyboard is now");
+}
+
+#[test]
+fn the_paste_tail_counts_from_when_the_pasted_burst_ran_out() {
+    let (mut app, _backend, read_at) = writing();
+    app.take_commands(read_at);
+    // A long line pasted without brackets: its keys run a loop turn each, a frame between them,
+    // the last one 300 ms after it was read.
+    app.take_events(burst(&[text("a long pasted line"), keys("enter")]), read_at);
+    let ran_out = read_at + Duration::from_millis(300);
+    while app.next_event(ran_out).is_some() {}
+    // Its tail, read 100 ms after it ran out (400 ms after it was read): pasted text too.
+    let tail = read_at + Duration::from_millis(400);
+    app.handle_events(burst(&[text("ok"), keys("enter")]), tail);
+    assert_eq!(composer(&app), "a long pasted line\nok\n");
+    assert_eq!(posts(&mut app, tail), 0, "nothing sent");
 }

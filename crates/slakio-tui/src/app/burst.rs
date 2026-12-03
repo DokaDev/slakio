@@ -8,9 +8,9 @@
 //! (before it, no other key, so nothing that edits or leaves the text, moves the cursor or the
 //! keyboard, and no click), and no bracketed paste in the burst. Otherwise the whole burst is
 //! pasted text and every Enter in it is a new line; so is every burst read within
-//! [`PASTE_TAIL`] of a pasted one (a paste the terminal delivered in several reads). Pasted text
-//! is never sent: a paste without bracketed paste comes as keys, and only [`AROUND`] characters
-//! and an Enter, as an input method commits them, read as typed.
+//! [`PASTE_TAIL`] of the end of a pasted one (a paste the terminal delivered in several reads).
+//! Pasted text is never sent: a paste without bracketed paste comes as keys, and only
+//! [`AROUND`] characters and an Enter, as an input method commits them, read as typed.
 //!
 //! When the Enter sends, the keys right after it that type a character outside ASCII (an input
 //! method's commit, which some terminals deliver after the Enter) join the text first, so they
@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 /// The most printable keys on either side of an Enter that sends: an input method's commit.
 pub(crate) const AROUND: usize = 3;
-/// A burst read this soon after a pasted one is pasted text too.
+/// A burst read this soon after a pasted one ran out is pasted text too.
 pub(crate) const PASTE_TAIL: Duration = Duration::from_millis(200);
 
 /// How a burst reads.
@@ -57,7 +57,7 @@ pub(crate) struct Burst {
     pub(crate) id: u64,
     /// It reads as pasted text.
     pub(crate) paste: bool,
-    /// When the last pasted burst was read.
+    /// When the last pasted burst was read, then when its last event ran.
     pub(crate) paste_at: Option<Instant>,
     /// The key being handled is not the first of the keys one Hangul jamo or syllable stands
     /// for: the key before it came in the same key event.
@@ -146,7 +146,7 @@ impl App {
     pub fn handle_events(&mut self, events: Vec<Event>, now: Instant) -> bool {
         self.take_events(events, now);
         let mut changed = false;
-        while let Some(c) = self.next_event() {
+        while let Some(c) = self.next_event(now) {
             changed |= c;
         }
         changed
@@ -170,9 +170,11 @@ impl App {
     }
 
     /// Run the next event of the burst taken, as [`App::handle_event`] alone would but for the
-    /// burst's reading; `None` once none is left. `Some(true)` when the screen may have changed.
-    pub fn next_event(&mut self) -> Option<bool> {
-        let now = self.burst.left.at?;
+    /// burst's reading (at the time it was read); `None` once none is left. `Some(true)` when the
+    /// screen may have changed. `now`: when this is called; a pasted burst's [`PASTE_TAIL`]
+    /// counts from when its last event ran, as it may take a while to run.
+    pub fn next_event(&mut self, now: Instant) -> Option<bool> {
+        let at = self.burst.left.at?;
         // The `Enter` that sends from the composer is next: the keys an input method commits
         // right after it run first.
         if self.burst.left.send_at == Some(0) && self.key_context() == Ctx::ComposerInsert {
@@ -184,9 +186,12 @@ impl App {
         }
         let left = &mut self.burst.left;
         left.send_at = left.send_at.and_then(|n| n.checked_sub(1));
-        let changed = left.events.pop_front().map(|ev| self.handle_one(ev, now));
+        let changed = left.events.pop_front().map(|ev| self.handle_one(ev, at));
         if self.burst.left.events.is_empty() {
             (self.burst.left.at, self.burst.left.from) = (None, None);
+            if self.burst.paste {
+                self.burst.paste_at = Some(now);
+            }
             self.burst.paste = false;
         }
         changed
