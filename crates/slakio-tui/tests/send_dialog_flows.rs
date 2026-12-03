@@ -31,7 +31,7 @@ fn the_first_send_in_a_workspace_asks_once_and_esc_sends_nothing_and_asks_again(
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
     let screen = s.d.screen();
     assert!(screen.contains("Enter now sends to Slack as you"), "{screen}");
-    assert!(screen.contains("Send this message to #backend?"), "{screen}");
+    assert!(screen.contains("Send this message to #backend in A company?"), "{screen}");
     assert!(screen.contains("[ Back to editing ]") && screen.contains("[ Send ]"), "{screen}");
     assert!(posts(&s).is_empty(), "nothing sent while it asks");
     // Esc: back to editing; nothing sent, the text kept, not remembered.
@@ -257,4 +257,27 @@ fn typing_on_or_pasting_never_answers_a_send_question_and_only_enter_says_yes() 
     assert_eq!(s.d.app.mode(), Mode::Insert);
     assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "@here hi");
     assert!(posts(&s).is_empty());
+}
+
+#[test]
+fn the_first_send_question_names_the_workspace_and_a_reply_as_one() {
+    // A thread reply, and the workspace named: the yes is kept for it.
+    let mut s = Scripted::asking();
+    s.writing("long-threads");
+    s.keys("esc g g enter");
+    s.answer_reads();
+    s.keys("i");
+    assert!(matches!(here(&s), slakio_core::model::Target::Thread { .. }));
+    s.type_text("a reply");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    let screen = s.d.screen();
+    assert!(screen.contains("Send this thread reply to #long-threads in A company?"), "{screen}");
+    s.d.now += HOLD;
+    s.keys("esc");
+    // In Korean too.
+    s.d.app.i18n = slakio_core::i18n::I18n::new(slakio_core::i18n::Lang::Ko);
+    s.keys("enter");
+    let screen = s.d.screen();
+    assert!(screen.contains("A company\u{C758} #long-threads"), "{screen}");
 }

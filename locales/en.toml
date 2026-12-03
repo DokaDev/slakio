@@ -920,7 +920,8 @@
 
 # Sending messages: the dialogs before a send.
 "dialog.first_send_title" = "Enter now sends to Slack as you"
-"dialog.first_send_text" = "Send this message to {name}?"
+"dialog.first_send_text" = "Send this message to {name} in {workspace}?"
+"dialog.first_send_reply" = "Send this thread reply to {name} in {workspace}?"
 "dialog.first_send_no" = "Back to editing"
 "dialog.first_send_yes" = "Send"
 "dialog.broadcast_title" = "Notify everyone?"

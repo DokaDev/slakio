@@ -571,7 +571,10 @@ fn the_divider_names_the_workspace_when_several_are_open_and_the_handle_when_nam
     s.type_text("hi");
     s.keys("enter");
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
-    assert!(s.d.screen().contains("Send this message to Minsu Kim (@minsu.kim)?"), "{}", s.d.screen());
+    // (wrapped in the dialog's width after "in A")
+    let screen = s.d.screen();
+    assert!(screen.contains("Send this message to Minsu Kim (@minsu.kim) in A "), "{screen}");
+    assert!(screen.contains("\u{2502} company?"), "{screen}");
 }
 
 /// Where `text` is drawn on the screen, by cells: its row and first column.

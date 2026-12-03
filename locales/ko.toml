@@ -868,7 +868,8 @@
 
 # Sending messages: the dialogs before a send.
 "dialog.first_send_title" = "이제 Enter를 누르면 내 계정으로 Slack에 보냅니다"
-"dialog.first_send_text" = "이 메시지를 {name}에 보낼까요?"
+"dialog.first_send_text" = "이 메시지를 {workspace}의 {name}에 보낼까요?"
+"dialog.first_send_reply" = "이 스레드 답글을 {workspace}의 {name}에 보낼까요?"
 "dialog.first_send_no" = "계속 쓰기"
 "dialog.first_send_yes" = "보내기"
 "dialog.broadcast_title" = "모두에게 알릴까요?"
