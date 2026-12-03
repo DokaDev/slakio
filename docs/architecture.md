@@ -512,8 +512,10 @@ why. Then it asks, one dialog each and in this order: the first send in each wor
 per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
 logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
 `outgoing::widest`), and a send of a message Slack may already have (sent before, and not known
-or not found). A send dialog ignores its sending keys for 300 ms and every key of the input that
-opened it.
+or not found). A send dialog reads its keys itself, not through the key map: only `Enter` sends
+and only `Esc` or `Ctrl+C` goes back to the text; it takes no answer from the input that opened
+it or from pasted text, and `Enter` only 300 ms after it opened or after the last other key, so
+typing on (`y`, a Hangul syllable, the next line) never answers it.
 
 The wire text is made once, at send (`OutgoingText::from_typed`): `&`, `<` and `>` escaped, so
 nothing typed forms one of Slack's `<…>` sequences, and a broadcast word written as Slack's
@@ -528,12 +530,15 @@ answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a
 `Refused` (nothing was posted: refused before sending, or a refusal Slack documents, a sign-in
 error or a rate limit) or `Unknown` (the bytes may have left: a timeout, a reset, an answer cut
 off, a code Slack does not document). The echo shows as sending, then sent until Slack's own
-copy arrives (live or in a page asked after the answer), or as refused with the reason, or as
-not known. A post not known, or applied without a `ts`, is read back once 5 s later
+copy arrives (live, or in a page asked after the answer that a timeline took), or as refused
+with the reason, or as not known. A post not known, or applied without a `ts`, is read back once 5 s later
 (`Command::Recheck`, in the background share: the conversation or the thread from a minute
-before the newest message held, at most 5 pages of 100) and found by its `client_msg_id` (or,
-when no message read has one, by its text among the user's own); only a read that covers that
-span and does not find it says it is not there. Nothing is ever sent again by itself: send again
+before the newest message held, at most 5 pages of 100) and found by its `client_msg_id` (or by
+its text among the user's own messages without one). Only a read that covers that span (a
+conversation's page reaching back to it, or Slack saying nothing more is left; for a thread,
+whose replies come oldest first, only the latter), does not find it and holds no message of the
+user's without an id that could be it says it is not there; without the user's own id it never
+does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
 same `ClientMsgId`. The demo answers a post in memory and sends nothing.
 
