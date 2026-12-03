@@ -3,7 +3,7 @@
 //! Enter too), a reply under its thread; a post whose answer is lost is read back and never sent
 //! twice; `SLAKIO_WRITES=off` and the setting send nothing; the first send asks once per
 //! workspace until a logout; a paste never sends and never carries a control character; a
-//! broadcast goes only once confirmed. Unix only.
+//! broadcast goes only once confirmed; nothing typed or sent is written to disk. Unix only.
 //!
 //! Input is written as a person types it: a burst of more than three keys reads as pasted, so
 //! text goes in short pieces, each waited for on screen, and its Enter in a write of its own. A
@@ -21,7 +21,7 @@ use pty::{COOKIE, Run, TOKEN, dirs};
 use serde_json::Value;
 use slakio_fake::{Broadcast, Echo, FakeSlack, Fault};
 use slakio_world::World;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -461,4 +461,73 @@ fn a_confirmed_at_channel_is_the_only_broadcast_the_fake_sees() {
     holds_for_a_while("one post", || m.calls("chat.postMessage") == 1);
     normal(&mut run);
     run.quit();
+}
+
+/// The directories the binary may write in, inside `dir` (not the test's own files).
+fn own_dirs(dir: &Path) -> Vec<PathBuf> {
+    ["config", "data", "state", "cache", "downloads"].into_iter().map(|d| dir.join(d)).collect()
+}
+
+/// Every file under `roots` that holds `text`.
+fn files_holding(roots: &[PathBuf], text: &str) -> Vec<PathBuf> {
+    fn walk(path: &Path, out: &mut Vec<PathBuf>) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+                walk(&entry.path(), out);
+            }
+        } else if path.is_file() {
+            out.push(path.to_path_buf());
+        }
+    }
+    let mut files = Vec::new();
+    for root in roots {
+        walk(root, &mut files);
+    }
+    let needle = text.as_bytes();
+    assert!(!needle.is_empty());
+    files.retain(|f| std::fs::read(f).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle)));
+    files
+}
+
+/// In `#deploys`: `sent` sent (when given), `refused` sent and refused by Slack, `draft` typed
+/// and left; then quit anyway.
+fn write_three(m: &Machine, run: &mut Run, sent: Option<&str>, refused: &str, draft: &str) {
+    m.write_in_deploys(run);
+    if let Some(sent) = sent {
+        type_text(run, sent);
+        send_first(run);
+        run.wait_for("in place", |t| in_place(t, sent));
+    }
+    m.fake.set_not_member(&m.deploys());
+    type_text(run, refused);
+    run.type_bytes(b"\r");
+    run.wait_for("refused", |t| t.contains("Not sent:") && t.contains(EMPTY));
+    type_text(run, draft);
+}
+
+#[test]
+fn drafts_and_sent_text_are_never_written_to_disk() {
+    let m = Machine::new("disk");
+    let (sent, refused, draft) = ("sentzq marker", "refusedzq marker", "draftzq marker");
+    let Some(mut run) = m.start() else { return };
+    write_three(&m, &mut run, Some(sent), refused, draft);
+    quit_unsent(run);
+    for text in [sent, refused, draft] {
+        assert_eq!(files_holding(&own_dirs(&m.dir), text), Vec::<PathBuf>::new(), "{text}");
+    }
+    // With the cache on too: it keeps what was read from Slack, never a draft or a message Slack
+    // refused.
+    let config = "icons = \"off\"\ncache = \"on\"\n";
+    let Some(mut run) = m.start_with(2, config, &[]) else { return };
+    let (refused2, draft2) = ("refusedzq again", "draftzq again");
+    write_three(&m, &mut run, None, refused2, draft2);
+    quit_unsent(run);
+    // The scan sees into the cache: a message read from Slack is there.
+    let deploys = slakio_core::model::ConversationId::new(m.deploys());
+    let read = m.world.history(&deploys, None, 20).0;
+    let words = read.iter().map(|x| x.text.unsanitized()).find(|t| t.len() > 12 && t.is_ascii()).expect("a text");
+    assert!(!files_holding(&[m.dir.join("cache")], words).is_empty(), "the cache keeps what was read");
+    for text in [refused, draft, refused2, draft2] {
+        assert_eq!(files_holding(&own_dirs(&m.dir), text), Vec::<PathBuf>::new(), "{text}");
+    }
 }
