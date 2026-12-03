@@ -108,6 +108,25 @@ fn asked_broadcast(s: &Scripted, sent: usize) -> String {
     s.d.screen()
 }
 
+/// The words of the dialog in the middle of the screen, its rows joined (it wraps its text) and
+/// each run of blank space made one.
+fn dialog_words(s: &Scripted) -> String {
+    let buf = s.d.buffer();
+    let w = buf.area.width.saturating_sub(4).min(60);
+    let left = (buf.area.width - w) / 2;
+    let mut words = String::new();
+    for y in 0..buf.area.height {
+        let mut x = left + 1;
+        while x < left + w - 1 {
+            let sym = buf[(x, y)].symbol();
+            words.push_str(sym);
+            x += (ratatui::text::Span::raw(sym).width() as u16).max(1);
+        }
+        words.push(' ');
+    }
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[test]
 fn a_broadcast_word_asks_in_every_conversation_dm_included_and_names_the_widest() {
     let mut s = Scripted::posting();
@@ -130,7 +149,9 @@ fn a_broadcast_word_asks_in_every_conversation_dm_included_and_names_the_widest(
     s.type_text("@channel lunch?");
     s.keys("enter");
     let screen = asked_broadcast(&s, 1);
-    assert!(screen.contains("@channel notifies every member of"), "{screen}");
+    let said = dialog_words(&s);
+    assert!(said.contains("@channel notifies everyone in this conversation with Minsu Kim."), "{screen}");
+    assert!(!said.contains("every member of"), "{screen}");
     s.d.now += HOLD;
     s.keys("enter");
     assert_eq!(sent_texts(&s)[1], "<!channel> lunch?");
@@ -162,6 +183,30 @@ fn a_broadcast_word_asks_in_every_conversation_dm_included_and_names_the_widest(
     s.d.now += HOLD;
     s.keys("enter");
     assert_eq!(sent_texts(&s), ["<!channel> hello"]);
+    // A group DM: the conversation with its people, never "every member of" them.
+    let mut s = Scripted::posting();
+    let m = &s.d.app.model;
+    let group = (m.conversations().iter())
+        .find(|c| matches!(c.kind, slakio_core::model::ConversationKind::GroupDm { .. }))
+        .map(|c| c.name.unsanitized().to_string())
+        .expect("a group DM");
+    s.writing(&group);
+    s.type_text("@here standup");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 0);
+    let said = dialog_words(&s);
+    assert!(said.contains("@here notifies everyone in this conversation with "), "{screen}");
+    assert!(said.contains(" who is active now."), "{screen}");
+    assert!(!said.contains("every member of"), "{screen}");
+    // In Korean, the DM's name apart from the words around it.
+    let mut s = Scripted::posting();
+    s.d.app.i18n = slakio_core::i18n::I18n::new(slakio_core::i18n::Lang::Ko);
+    s.writing("Minsu Kim");
+    s.type_text("@everyone hi");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 0);
+    let said = dialog_words(&s);
+    assert!(said.contains("@everyone\u{C740} \u{C774} \u{B300}\u{D654}(Minsu Kim)\u{C758}"), "{screen}");
 }
 
 #[test]
