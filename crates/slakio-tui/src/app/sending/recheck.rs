@@ -6,9 +6,12 @@
 //! | The read | Not known | Not placed |
 //! |---|---|---|
 //! | holds it (the user's own, with its id) | sent | sent, at its place |
-//! | holds the user's own with its text, and no message has an id | sent | sent, at its place |
+//! | holds the user's own without an id, with its text | sent | sent, at its place |
+//! | holds the user's own without an id, with another text (Slack may change a text) | not known | not placed |
 //! | covers the time it was sent at, without it | not there | not placed |
 //! | does not reach so far back, has no time to reach, or failed | not known | not placed |
+//!
+//! Only the user's own messages from the read's start on count; anyone else's never does.
 //!
 //! Nothing is read again on its own after that, and nothing is ever sent again: the user may
 //! ask for another read, or send it again once Slack shows it is not there.
@@ -19,7 +22,7 @@ use super::echo::{Check, Echo, EchoState};
 use crate::app::App;
 use slakio_core::backend::{Command, Generation, Rechecked};
 use slakio_core::i18n::{Label, Msg};
-use slakio_core::model::{ClientMsgId, Ts, UserId, WorkspaceId};
+use slakio_core::model::{ClientMsgId, Message, Ts, UserId, WorkspaceId};
 use std::time::Instant;
 
 /// How far before the newest message held when a message was sent its read starts: a minute,
@@ -32,19 +35,33 @@ fn oldest(e: &Echo) -> Option<Ts> {
     e.anchor.map(|a| Ts(a.0.saturating_sub(BEFORE)))
 }
 
-/// The `ts` of message `e` in read `r`: the user's (`me`) own message with its id; or, only when
-/// no message read has an id at all, the user's own with its text sent, from the read's start on.
-fn found(e: &Echo, me: &UserId, r: &Rechecked) -> Option<Ts> {
+/// What read `r` shows of message `e`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seen {
+    /// It, at this `ts`.
+    At(Ts),
+    /// Not it, but a message of the user's without an id that could be it.
+    Maybe,
+    /// Nothing that is or could be it.
+    No,
+}
+
+/// What read `r` shows of message `e`: the user's (`me`) own message with its id, or one of the
+/// user's own without an id (from the read's start on) with its text sent, is it; one of the
+/// user's own without an id and another text may be it (Slack may have changed the text).
+fn seen(e: &Echo, me: &UserId, r: &Rechecked) -> Seen {
     let sent = e.sent();
     if let Some(m) = r.messages.iter().find(|m| sent.settled_by(me, &r.target, m)) {
-        return Some(m.ts);
+        return Seen::At(m.ts);
     }
-    if r.messages.iter().any(|m| m.client_msg_id.is_some()) || r.target != e.target {
-        return None;
+    // Without a time the read starts from, an older message of the user's could be taken for it.
+    let Some(from) = oldest(e).filter(|_| r.target == e.target) else { return Seen::No };
+    let unmarked = |m: &&Message| &m.user == me && m.client_msg_id.is_none() && m.ts >= from;
+    let mut own = r.messages.iter().filter(unmarked).peekable();
+    if own.peek().is_none() {
+        return Seen::No;
     }
-    let from = oldest(e)?;
-    let own = |m: &&slakio_core::model::Message| &m.user == me && m.text.unsanitized() == e.text.wire();
-    r.messages.iter().filter(own).find(|m| m.ts >= from).map(|m| m.ts)
+    own.find(|m| m.text.unsanitized() == e.text.wire()).map_or(Seen::Maybe, |m| Seen::At(m.ts))
 }
 
 impl App {
@@ -71,15 +88,15 @@ impl App {
     /// known. `true` when it was one.
     pub(in crate::app) fn on_rechecked(&mut self, id: Generation, r: &Rechecked, now: Instant) -> bool {
         let Some(e) = self.sending.echoes.asked(id) else { return false };
-        let me = self.model.me(e.target.workspace()).cloned();
-        let at = me.and_then(|me| found(e, &me, r));
-        let state = match (at, &e.state) {
-            (Some(ts), _) => EchoState::Sent { ts, answered: self.work.requests.last() },
-            // Never without a time the read could reach.
-            (None, EchoState::Unknown { .. }) if r.covers && oldest(e).is_some() => EchoState::Absent,
-            (None, EchoState::Unknown { .. }) => EchoState::Unknown { check: Check::Idle },
+        let me = self.model.me(e.target.workspace());
+        let seen = me.map_or(Seen::No, |me| seen(e, me, r));
+        let state = match (seen, &e.state) {
+            (Seen::At(ts), _) => EchoState::Sent { ts, answered: self.work.requests.last() },
+            // Never without a time the read could reach, nor while a message may be it.
+            (Seen::No, EchoState::Unknown { .. }) if r.covers && oldest(e).is_some() => EchoState::Absent,
+            (_, EchoState::Unknown { .. }) => EchoState::Unknown { check: Check::Idle },
             // Slack said it took it: never "not there".
-            (None, _) => EchoState::SentUnplaced { check: Check::Idle },
+            (_, _) => EchoState::SentUnplaced { check: Check::Idle },
         };
         let absent = state == EchoState::Absent;
         let client = e.client;

@@ -1,10 +1,11 @@
 //! What becomes of a message sent whose end is not known (Slack's answer never came whole) or
 //! whose place is not (Slack took it without saying where): one read of its conversation (or
 //! thread), at least 5 seconds after the send ended, from a minute before the newest message
-//! held when it was sent, finds it by its id (by its text only from a read with no ids at all,
-//! and only the user's own), or covering that time without it says it is not there; a read that
-//! does not reach back so far, a failed one, or one with nothing to reach back from leaves it
-//! not known. Nothing is ever sent again by itself, and nobody else's message settles it.
+//! held when it was sent, finds it by its id (or by its text among the user's own messages
+//! without one), or covering that time without it says it is not there; a read that does not
+//! reach back so far, a failed one, one with nothing to reach back from, or one holding a
+//! message of the user's without an id that could be it leaves it not known. Nothing is ever
+//! sent again by itself, and nobody else's message settles it.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -136,7 +137,7 @@ fn a_recheck_with_no_anchor_never_says_absent() {
 }
 
 #[test]
-fn the_text_fallback_settles_only_own_messages_and_only_when_no_id_is_in_the_answer() {
+fn the_text_fallback_decides_by_the_users_own_messages_without_an_id() {
     // Typed `a < b`: Slack keeps it escaped, as it was sent.
     const TYPED: &str = "a < b";
     const STORED: &str = "a &lt; b";
@@ -149,27 +150,39 @@ fn the_text_fallback_settles_only_own_messages_and_only_when_no_id_is_in_the_ans
         state(&s, &target)
     };
     let after = |newest: Ts| Ts(newest.0 + 3_000_000);
-    // The user's own, the same text, no id anywhere in the read: it is that message.
+    let id = |b: u8| slakio_core::model::ClientMsgId::from_bytes([b; 16]);
+    let not_known = EchoState::Unknown { check: Check::Idle };
+    // The user's own, the same text, no id: it is that message.
     let own = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), STORED, None)]);
     assert!(matches!(own, EchoState::Sent { ts, .. } if ts.0 > 0), "{own:?}");
-    // Someone else's with the same text: not the user's.
-    let theirs = case(&|_, _, newest| vec![slack_message(after(newest), &someone_else(), STORED, None)]);
-    assert_eq!(theirs, EchoState::Absent);
-    // An id in the read (on another message): the text is no clue, ids are what tell.
+    // Someone else's message with an id changes nothing: the user's own without one is it.
     let with_id = case(&|s, t, newest| {
-        let id = slakio_core::model::ClientMsgId::from_bytes([5; 16]);
         vec![
-            slack_message(Ts(newest.0 + 1), &someone_else(), "hello", Some(id)),
+            slack_message(Ts(newest.0 + 1), &someone_else(), "hello", Some(id(5))),
             slack_message(after(newest), &me(s, t), STORED, None),
         ]
     });
-    assert_eq!(with_id, EchoState::Absent);
+    assert!(matches!(with_id, EchoState::Sent { .. }), "{with_id:?}");
+    // Someone else's with the same text: not the user's.
+    let theirs = case(&|_, _, newest| vec![slack_message(after(newest), &someone_else(), STORED, None)]);
+    assert_eq!(theirs, EchoState::Absent);
+    // The user's own sent from elsewhere (an id of its own): another message, no doubt.
+    let elsewhere = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), "elsewhere", Some(id(7)))]);
+    assert_eq!(elsewhere, EchoState::Absent);
+    // The user's own without an id and another text (as Slack may change a text, here the
+    // typed one): it may be that message, so not known, never not there.
+    let typed = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), TYPED, None)]);
+    assert_eq!(typed, not_known);
+    let changed = case(&|s, t, newest| {
+        vec![
+            slack_message(Ts(newest.0 + 1), &someone_else(), "hello", Some(id(5))),
+            slack_message(after(newest), &me(s, t), "a &lt; <https://b>", None),
+        ]
+    });
+    assert_eq!(changed, not_known);
     // The user's own with that text from before the read's start: an older one.
     let older = case(&|s, t, newest| vec![slack_message(Ts(newest.0 - 2 * MINUTE), &me(s, t), STORED, None)]);
     assert_eq!(older, EchoState::Absent);
-    // The typed text is never what is compared.
-    let typed = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), TYPED, None)]);
-    assert_eq!(typed, EchoState::Absent);
 }
 
 #[test]
