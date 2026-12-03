@@ -887,6 +887,7 @@
 "send.not_in" = "이 대화에 참여하지 않아 보내지 않았습니다"
 "send.archived" = "보관된 채널이라 보내지 않았습니다"
 "send.not_allowed" = "Slack이 여기에 쓰는 것을 허용하지 않습니다"
+"send.read_again" = "이 대화를 다시 읽어야 했습니다: 이제 다시 보낼 수 있습니다"
 "send.too_long" = "{over}자 초과입니다"
 "send.refused" = "Slack이 메시지를 거부했습니다 ({code})"
 "send.slow_down" = "Slack이 속도를 늦춰 달라고 합니다: {secs}초 뒤 다시 시도하세요"

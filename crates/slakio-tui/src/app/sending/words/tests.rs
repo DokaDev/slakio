@@ -27,6 +27,8 @@ fn each_refusal_is_said_by_its_family() {
         ),
         (FailKind::Network, "could not connect", false, label(Label::SendUnreached)),
         (FailKind::ReadOnly, "", false, label(Label::SendNotAllowed)),
+        (FailKind::ReadOnly, "a conversation not read this session", false, label(Label::SendReadAgain)),
+        (FailKind::ReadOnly, "a thread not read this session", false, label(Label::SendReadAgain)),
         (api("not_in_channel"), "", false, label(Label::SendNotIn)),
         (api("channel_not_found"), "", false, label(Label::SendNotIn)),
         (api("is_archived"), "", false, label(Label::SendArchived)),

@@ -1,7 +1,7 @@
 //! What the status line says of a message that was not sent, by why: never its text or anyone's
 //! name (a Slack code is sanitised and cut, as for reactions).
 
-use slakio_core::backend::FailKind;
+use slakio_core::backend::{FailKind, UNREAD_CONVERSATION, UNREAD_THREAD};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::sanitize::Remote;
 
@@ -54,6 +54,8 @@ pub(super) fn refused(kind: &FailKind, detail: &str, env: bool) -> Msg {
         }
         // Refused, so nothing left this machine: it could not reach Slack.
         FailKind::Network => Label::SendUnreached,
+        // Refused by the backend itself: it has not read the place since it signed in.
+        FailKind::ReadOnly if unread(detail) => Label::SendReadAgain,
         FailKind::ReadOnly => Label::SendNotAllowed,
         FailKind::Api { code } if NOT_IN.contains(&code.as_str()) => Label::SendNotIn,
         FailKind::Api { code } if code == "is_archived" => Label::SendArchived,
@@ -65,6 +67,12 @@ pub(super) fn refused(kind: &FailKind, detail: &str, env: bool) -> Msg {
         other => crate::app::failure_label(other),
     };
     Msg::Label(label)
+}
+
+/// A refusal's `detail` says the backend has not read the conversation, or the thread, since it
+/// signed in (a sign-in again starts afresh): once read, the message may be sent there.
+pub(super) fn unread(detail: &str) -> bool {
+    detail == UNREAD_CONVERSATION || detail == UNREAD_THREAD
 }
 
 #[cfg(test)]

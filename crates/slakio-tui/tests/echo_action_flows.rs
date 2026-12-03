@@ -267,6 +267,34 @@ fn send_again_checks_every_gate_again_when_its_question_is_answered() {
     assert!(s.d.status_line().contains("Sending messages is off"), "{}", s.d.status_line());
 }
 
+/// The requests to read one message of `target` again that the backend got.
+fn rereads(s: &Scripted, target: &Target) -> usize {
+    let all = s.b.log.iter().chain(&s.b.held);
+    all.filter(|r| matches!(&r.command, Command::Reread { target: t, .. } if t == target)).count()
+}
+
+#[test]
+fn a_post_refused_for_a_conversation_not_read_since_signing_in_reads_it_and_sends_again() {
+    // After a sign-in again the backend has read only some of the open conversations again: a
+    // post to another is refused before it leaves, for that reason.
+    let mut s = Scripted::posting();
+    let detail = slakio_core::backend::UNREAD_CONVERSATION.to_string();
+    let target = sent(&mut s, "after signing in", WriteOutcome::Refused { kind: FailKind::ReadOnly, detail });
+    let client = last_client(&s);
+    let screen = s.d.screen();
+    assert!(screen.contains("Not sent: slakio had to read this conversation again"), "{screen}");
+    assert!(!screen.contains("does not allow posting here"), "never blamed on Slack: {screen}");
+    assert!(s.d.status_line().contains("slakio had to read this conversation again"), "{}", s.d.status_line());
+    // Read again once, in the background: one message of it.
+    assert_eq!(rereads(&s, &target), 1);
+    s.answer_reads();
+    // Send again sends it there, under its id.
+    s.keys("j j m s");
+    assert_eq!(sent_texts(&s), ["after signing in", "after signing in"]);
+    assert_eq!(last_client(&s), client);
+    assert_eq!(rereads(&s, &target), 1, "read once");
+}
+
 #[test]
 fn edit_after_failed_restores_typed_text_and_reasks_for_channel() {
     let mut s = Scripted::posting();
