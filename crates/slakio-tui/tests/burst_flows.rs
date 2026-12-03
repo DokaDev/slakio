@@ -211,3 +211,36 @@ fn a_paste_with_keys_that_edit_or_move_before_its_enter_never_sends() {
     assert_eq!(focused.target(), &general, "the keys moved to the pane beside");
     assert_eq!((focused.composer_text(), own(&d)), ("draft two\n", before), "nothing sent");
 }
+
+/// An `Enter` with `modifiers`, as crossterm decodes kitty's `ESC [ 13 ; 9 u` (Super) or
+/// `ESC [ 13 ; 33 u` (Meta) whatever the keyboard mode: the key map reads it as `Enter`.
+fn enter_with(modifiers: KeyModifiers) -> Vec<Event> {
+    vec![Event::Key(KeyEvent::new(KeyCode::Enter, modifiers))]
+}
+
+#[test]
+fn a_paste_ending_in_an_enter_with_super_never_sends() {
+    // `Ctrl+U`, two letters and Super+Enter, read together: a new line, nothing sent.
+    let mut d = writing();
+    d.type_text("a long private draft");
+    let before = own(&d);
+    burst(&mut d, &[keys("ctrl+u"), text("ok"), enter_with(KeyModifiers::SUPER)]);
+    assert_eq!((composer(&d), own(&d)), ("ok\n".to_string(), before));
+    assert!(d.status_line().contains(PASTED), "{}", d.status_line());
+    // Typed, Super+Enter sends as Enter does.
+    let mut d = writing();
+    d.type_text("hi");
+    burst(&mut d, &[enter_with(KeyModifiers::SUPER)]);
+    assert_eq!((composer(&d), last_sent(&d)), (String::new(), "hi".to_string()));
+}
+
+#[test]
+fn esc_i_and_an_enter_with_meta_read_together_never_send_the_draft() {
+    // Esc, `i` and Meta+Enter: back in the composer, a new line, the draft not sent.
+    let mut d = writing();
+    d.type_text("draft one");
+    let before = own(&d);
+    burst(&mut d, &[keys("esc"), text("i"), enter_with(KeyModifiers::META)]);
+    assert_eq!(d.app.mode(), Mode::Insert);
+    assert_eq!((composer(&d), own(&d)), ("draft one\n".to_string(), before));
+}

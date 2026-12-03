@@ -80,6 +80,13 @@ impl KeyChord {
         KeyEvent::new(self.code, self.mods)
     }
 
+    /// `Enter` as the key map reads it, the composer's send: no `Ctrl`, `Alt` or `Shift` held.
+    /// No other modifier is part of a chord, so `Super+Enter`, `Hyper+Enter` and `Meta+Enter`
+    /// are `Enter` too; the burst rule judges every one of them as the key that sends.
+    pub fn is_enter(&self) -> bool {
+        *self == Self::new(KeyCode::Enter, KeyModifiers::NONE)
+    }
+
     /// A character typed without Ctrl/Alt (text in a text input, a one-letter command elsewhere).
     pub fn is_plain_char(&self) -> bool {
         matches!(self.code, KeyCode::Char(_)) && !self.mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)

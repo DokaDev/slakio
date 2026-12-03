@@ -27,7 +27,7 @@
 
 use super::App;
 use super::composer::Composer;
-use crate::keymap::Ctx;
+use crate::keymap::{Ctx, KeyChord};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::Target;
@@ -101,9 +101,10 @@ fn committed(ev: &Event) -> bool {
     printable(ev) && press(ev).is_some_and(|k| matches!(k.code, KeyCode::Char(c) if !c.is_ascii()))
 }
 
-/// A plain `Enter`: the key that sends.
+/// An `Enter` the key map reads as `Enter` ([`KeyChord::is_enter`]), the key that sends: a
+/// plain one, or one with a modifier that is no part of a chord (`Super`, `Hyper`, `Meta`).
 fn enter(ev: &Event) -> bool {
-    press(ev).is_some_and(|k| k.code == KeyCode::Enter && k.modifiers.is_empty())
+    press(ev).is_some_and(|k| KeyChord::from_event(k).is_enter())
 }
 
 /// What may come before the `Enter` that sends, in its burst: a key that types a character, or
@@ -120,11 +121,12 @@ fn quiet(ev: &Event) -> bool {
 }
 
 /// How `events`, one burst, read, judged on the whole burst before any of it runs. Its first
-/// plain `Enter` sends when at most [`AROUND`] printable keys come before it and after it, only
-/// printable keys or what changes nothing where the keys go come before it ([`quiet`]), only
-/// printable keys come after it (there other events, the mouse, the size and the focus, neither
-/// count nor stop it: they run after the send) and the burst holds no bracketed paste. A burst
-/// without an `Enter` reads as pasted when it holds more printable keys than that.
+/// `Enter` ([`enter`]) sends when at most [`AROUND`] printable keys come before it and after
+/// it, only printable keys or what changes nothing where the keys go come before it
+/// ([`quiet`]), only printable keys come after it (there other events, the mouse, the size and
+/// the focus, neither count nor stop it: they run after the send) and the burst holds no
+/// bracketed paste. A burst without an `Enter` reads as pasted when it holds more printable keys
+/// than that.
 pub(crate) fn read(events: &[Event]) -> Read {
     let printables = |evs: &[Event]| evs.iter().filter(|ev| printable(ev)).count();
     let Some(e) = events.iter().position(enter) else {

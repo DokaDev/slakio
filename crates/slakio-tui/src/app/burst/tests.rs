@@ -228,3 +228,51 @@ fn the_paste_tail_counts_from_when_the_pasted_burst_ran_out() {
     assert_eq!(composer(&app), "a long pasted line\nok\n");
     assert_eq!(posts(&mut app, tail), 0, "nothing sent");
 }
+
+/// An `Enter` as crossterm decodes kitty's `ESC [ 13 ; <1 + bits> u` (whatever the keyboard
+/// mode): Shift 1, Alt 2, Ctrl 4, Super 8, Hyper 16, Meta 32.
+fn csi_enter(bits: u8) -> Event {
+    let flags = [
+        KeyModifiers::SHIFT,
+        KeyModifiers::ALT,
+        KeyModifiers::CONTROL,
+        KeyModifiers::SUPER,
+        KeyModifiers::HYPER,
+        KeyModifiers::META,
+    ];
+    let mods =
+        flags.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).fold(KeyModifiers::NONE, |m, (_, f)| m | *f);
+    Event::Key(KeyEvent::new(KeyCode::Enter, mods))
+}
+
+#[test]
+fn every_enter_the_key_map_sends_with_is_an_enter_to_the_burst_rule() {
+    use crate::action::{Action, ComposerAction};
+    use crate::keymap::{KeyChord, KeyState, Keymap, Resolved};
+    let send = Resolved::Action(Action::Composer(ComposerAction::Send));
+    for kitty in [false, true] {
+        let km = Keymap::new(kitty);
+        for bits in 0..64 {
+            let ev = csi_enter(bits);
+            let Event::Key(k) = &ev else { unreachable!("a key") };
+            let resolved = km.feed(&mut KeyState::default(), Ctx::ComposerInsert, KeyChord::from_event(k));
+            assert_eq!(enter(&ev), resolved == send, "kitty {kitty}, {:?}", k.modifiers);
+        }
+    }
+    // Super, Hyper and Meta are no part of a key chord: such an Enter sends, and is judged so.
+    for (what, bits) in [("Super", 8), ("Hyper", 16), ("Meta", 32)] {
+        assert!(enter(&csi_enter(bits)), "{what}");
+    }
+    // The keys of a new line stay new lines.
+    for k in ["alt+enter", "ctrl+j", "shift+enter"] {
+        assert!(!enter(&keys(k)[0]), "{k}");
+    }
+    let cases: Vec<(&str, Vec<Event>, Read)> = vec![
+        ("Ctrl+U, two keys, Super+Enter", burst(&[keys("ctrl+u"), text("ok"), vec![csi_enter(8)]]), Read::Paste),
+        ("Esc, a key, Meta+Enter", burst(&[keys("esc"), text("i"), vec![csi_enter(32)]]), Read::Paste),
+        ("two keys, Hyper+Enter", burst(&[text("ok"), vec![csi_enter(16)]]), Read::SendAt(2)),
+    ];
+    for (what, events, want) in cases {
+        assert_eq!(read(&events), want, "{what}");
+    }
+}

@@ -451,6 +451,22 @@ fn a_short_non_bracketed_paste_through_the_pty_never_sends() {
 }
 
 #[test]
+fn an_enter_with_super_in_a_paste_through_the_pty_never_sends() {
+    let m = Machine::new("paste-super-enter");
+    let Some(mut run) = m.start() else { return };
+    m.write_in_deploys(&mut run);
+    type_text(&mut run, "zq draft");
+    // `Ctrl+U`, `ok` and kitty's Super+Enter (`ESC [ 13 ; 9 u`, which the binary decodes whatever
+    // the keyboard mode) in one write: one burst, read as pasted.
+    run.type_bytes(b"\x15ok\x1b[13;9u");
+    run.wait_for("kept, and said", |t| t.contains("Pasted text: press Enter to send") && t.contains("\u{203a} ok"));
+    holds_for_a_while("nothing sent, nothing asked", || {
+        m.calls("chat.postMessage") == 0 && !run.output().contains(FIRST_SEND)
+    });
+    quit_unsent(run);
+}
+
+#[test]
 fn a_confirmed_at_channel_is_the_only_broadcast_the_fake_sees() {
     let m = Machine::new("broadcast");
     let Some(mut run) = m.start() else { return };
