@@ -223,11 +223,14 @@ images, and settings. This README only lists what works; it will grow with each 
     A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
     where the terminal sends it (an empty composer names the one that works); `Ctrl+W` deletes
     a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
-    in the composer when the terminal sends it later). A paste never sends: its new lines stay
+    in the composer when the terminal sends it later; letters typed right after the `Enter`
+    start the next message). A paste never sends: its new lines stay
     new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). The first
-    `Enter` in each workspace asks once whether to send as you (`slakio logout` forgets the
-    answer; the demo never asks); a message with `@here`, `@channel` or `@everyone` asks first
-    whether to notify everyone (`Esc` goes back to the text); a message over 4,000 characters
+    `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
+    logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
+    `@everyone` asks first whether to notify everyone. These questions take only `Enter` (send)
+    and `Esc` (back to the text), and `Enter` only after a short pause: typing on, `y` or a paste
+    answers nothing. A message over 4,000 characters
     is not sent (the line over the composer counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
     a link. The message shows at once under the newest one, `Sending…`, then as your own;
@@ -237,7 +240,8 @@ images, and settings. This README only lists what works; it will grow with each 
     when the message is not there). `j` past the newest message selects such a row, and `m`
     lists what it offers: `m s` sends it again (at once when Slack refused it, after asking
     when Slack does not show it, never while it is not known), `m i` puts it back in the
-    composer, `m d` discards it and `m l` checks again. A sent message cannot be taken back
+    composer (sending that text asks first while Slack may have it), `m d` discards it and `m l`
+    checks again. A sent message cannot be taken back
     from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
     composer still takes text, and `Enter` keeps it and says why; a conversation you are not
     in, or one shown from the cache before Slack has answered, takes no text and says why.
