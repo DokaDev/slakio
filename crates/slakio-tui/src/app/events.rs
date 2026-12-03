@@ -62,9 +62,11 @@ impl App {
                 };
                 match mapped {
                     Some(keys) => {
-                        for k in keys {
+                        for (i, k) in keys.into_iter().enumerate() {
+                            self.burst.same_key = i > 0;
                             self.feed(KeyChord::char(k), now);
                         }
+                        self.burst.same_key = false;
                     }
                     None => self.feed(key, now),
                 }

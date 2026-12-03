@@ -79,9 +79,11 @@ impl App {
     }
 
     /// A key at `now` may act on row `e` of pane `p`: not one of the input that selected it, nor
-    /// within [`SEND_GUARD`] of the row's last change.
+    /// of pasted text, nor one a syllable stands for after the first (its `m` and the key after
+    /// it come from two key events), nor within [`SEND_GUARD`] of the row's last change.
     pub(in crate::app) fn echo_guard(&self, p: &Pane, e: &Echo, now: Instant) -> bool {
-        self.burst.id != p.echo_burst && now >= e.changed + SEND_GUARD
+        let b = &self.burst;
+        b.id != p.echo_burst && !b.paste && !b.same_key && now >= e.changed + SEND_GUARD
     }
 }
 

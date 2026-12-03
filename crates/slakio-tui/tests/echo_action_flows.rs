@@ -562,3 +562,27 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     assert!(said[0].starts_with("Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904} \u{BC14}\u{AFC8}"), "{said:?}");
     assert!(said[1].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
 }
+
+#[test]
+fn echo_actions_never_run_from_pasted_text_or_from_the_keys_of_one_syllable() {
+    let mut s = Scripted::posting();
+    sent(&mut s, "refused", not_in());
+    s.keys("j j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    s.d.now += HOLD;
+    // `m s` in a burst read as pasted, and in the bursts right after it: nothing sent.
+    s.burst(vec![ch('m'), ch('s'), ch('m'), ch('s')]);
+    assert_eq!(posts(&s).len(), 1, "pasted text");
+    s.d.now += Duration::from_millis(100);
+    s.burst(vec![ch('m')]);
+    s.burst(vec![ch('s')]);
+    assert_eq!(posts(&s).len(), 1, "the tail of pasted text");
+    // A syllable whose jamo stand for `d m s` (one key event): its `m` and `s` send nothing.
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{C740}')]);
+    assert_eq!(posts(&s).len(), 1, "the keys of one syllable");
+    // `m`, then `s`, each a key of its own: sent again.
+    s.d.now += HOLD;
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 2);
+}

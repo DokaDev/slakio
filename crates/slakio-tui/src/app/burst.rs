@@ -45,6 +45,9 @@ pub(crate) struct Burst {
     pub(crate) paste: bool,
     /// When the last pasted burst was read.
     pub(crate) paste_at: Option<Instant>,
+    /// The key being handled is not the first of the keys one Hangul jamo or syllable stands
+    /// for: the key before it came in the same key event.
+    pub(crate) same_key: bool,
 }
 
 /// A key press (the only key events this app asks the terminal for).
