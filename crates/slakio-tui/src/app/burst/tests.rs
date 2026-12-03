@@ -150,3 +150,65 @@ fn a_burst_runs_one_event_a_step_and_reads_as_one_until_its_last() {
     assert_eq!(app.next_event(), None);
     assert_eq!(composer(&app), "abcd\ne", "nothing sent");
 }
+
+fn click() -> Event {
+    let kind = MouseEventKind::Down(ratatui::crossterm::event::MouseButton::Left);
+    Event::Mouse(MouseEvent { kind, column: 3, row: 4, modifiers: KeyModifiers::NONE })
+}
+
+#[test]
+fn a_key_that_types_no_character_or_a_click_before_enter_makes_the_burst_a_paste() {
+    let enter = || keys("enter");
+    let cases: Vec<(&str, Vec<Event>, Read)> = vec![
+        ("Ctrl+U and two keys", burst(&[keys("ctrl+u"), text("ok"), enter()]), Read::Paste),
+        ("Esc, then a key", burst(&[keys("esc"), text("i"), enter()]), Read::Paste),
+        ("Esc, Right, a key", burst(&[keys("esc right"), text("i"), enter()]), Read::Paste),
+        ("an arrow", burst(&[keys("left"), enter()]), Read::Paste),
+        ("Tab", burst(&[keys("tab"), enter()]), Read::Paste),
+        ("Backspace", burst(&[text("a"), keys("backspace"), enter()]), Read::Paste),
+        ("Ctrl+W", burst(&[keys("ctrl+w"), enter()]), Read::Paste),
+        ("Ctrl+K", burst(&[keys("ctrl+k"), enter()]), Read::Paste),
+        ("Home", burst(&[keys("home"), enter()]), Read::Paste),
+        ("a function key", burst(&[keys("f6"), enter()]), Read::Paste),
+        ("Alt and a letter", burst(&[keys("alt+x"), enter()]), Read::Paste),
+        ("a click", burst(&[vec![click()], enter()]), Read::Paste),
+        // Still typed: text only, and what changes nothing where the keys go.
+        ("two keys", burst(&[text("ok"), enter()]), Read::SendAt(2)),
+        ("a pointer move", burst(&[vec![mouse_move()], text("a"), enter()]), Read::SendAt(2)),
+        ("the focus", burst(&[vec![Event::FocusGained], enter()]), Read::SendAt(1)),
+    ];
+    for (what, events, want) in cases {
+        assert_eq!(read(&events), want, "{what}");
+    }
+}
+
+/// The requests to post a message the app asked for since the last look.
+fn posts(app: &mut App, now: Instant) -> usize {
+    let asked = app.take_commands(now);
+    asked.iter().filter(|r| matches!(r.command, slakio_core::backend::Command::Post(_))).count()
+}
+
+#[test]
+fn a_sending_enter_sends_nothing_once_the_focus_moved_since_its_burst_was_read() {
+    let (mut app, mut backend, now) = writing();
+    let first = app.work.active().expect("a pane");
+    app.handle_events(text("b"), now);
+    // #general beside it, written in.
+    let c = app.model.conversations().iter().find(|c| c.name == "general").expect("the demo has #general");
+    let general =
+        slakio_core::model::Target::Conversation { workspace: c.workspace.clone(), conversation: c.id.clone() };
+    app.open_beside(general);
+    crate::exchange::exchange(&mut app, &mut backend, now);
+    app.work.set_insert(true);
+    app.take_commands(now);
+    // A key and Enter read together in #general; between them something moves the keyboard to
+    // the first pane, still written in.
+    app.take_events(burst(&[text("g"), keys("enter")]), now);
+    assert_eq!(app.next_event(), Some(true));
+    app.set_focus(crate::app::Focus::on(first));
+    app.work.set_insert(true);
+    assert_eq!(app.key_context(), Ctx::ComposerInsert);
+    while app.next_event().is_some() {}
+    assert_eq!(posts(&mut app, now), 0, "nothing sent from a composer the burst was not typed in");
+    assert_eq!(composer(&app), "b\n", "a new line where the keyboard is now");
+}

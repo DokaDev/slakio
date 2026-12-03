@@ -4,10 +4,13 @@
 //! pasted without bracketed paste.
 //!
 //! An Enter in the composer sends only when its burst reads as typed ([`read`]): at most
-//! [`AROUND`] printable keys before it and after it, nothing but printable keys after it, no new
-//! line key before it and no bracketed paste in the burst. Otherwise the whole burst is pasted
-//! text and every Enter in it is a new line; so is every burst read within [`PASTE_TAIL`] of a
-//! pasted one (a paste the terminal delivered in several reads). Pasted text is never sent.
+//! [`AROUND`] printable keys before it and after it, nothing but printable keys on either side
+//! (before it, no other key, so nothing that edits or leaves the text, moves the cursor or the
+//! keyboard, and no click), and no bracketed paste in the burst. Otherwise the whole burst is
+//! pasted text and every Enter in it is a new line; so is every burst read within
+//! [`PASTE_TAIL`] of a pasted one (a paste the terminal delivered in several reads). Pasted text
+//! is never sent: a paste without bracketed paste comes as keys, and only [`AROUND`] characters
+//! and an Enter, as an input method commits them, read as typed.
 //!
 //! When the Enter sends, the keys right after it that type a character outside ASCII (an input
 //! method's commit, which some terminals deliver after the Enter) join the text first, so they
@@ -18,13 +21,16 @@
 //! the binary's loop of its own, as keys read one by one: the backend has its turn and a frame
 //! is drawn between them, so a command typed after a key that asked the backend something sees
 //! its answer, and outside the composer and the send questions a burst does what its keys typed
-//! one by one do.
+//! one by one do. The Enter of a typed burst sends from the pane that had the keyboard when the
+//! burst was read: should anything move the keyboard to another pane between its turns, it is a
+//! new line there, and nothing is sent.
 
 use super::App;
 use super::composer::Composer;
 use crate::keymap::Ctx;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
 use slakio_core::i18n::{Label, Msg};
+use slakio_core::model::Target;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -64,13 +70,15 @@ pub(crate) struct Burst {
     left: Left,
 }
 
-/// The events of the burst taken that have not run yet, when it was read, and how many of them
-/// come before the `Enter` that sends (a typed burst).
+/// The events of the burst taken that have not run yet, when it was read, how many of them come
+/// before the `Enter` that sends (a typed burst), and where the pane that had the keyboard then
+/// sends (that `Enter` sends from it only).
 #[derive(Default)]
 struct Left {
     events: VecDeque<Event>,
     at: Option<Instant>,
     send_at: Option<usize>,
+    from: Option<Target>,
 }
 
 /// A key press (the only key events this app asks the terminal for).
@@ -98,18 +106,25 @@ fn enter(ev: &Event) -> bool {
     press(ev).is_some_and(|k| k.code == KeyCode::Enter && k.modifiers.is_empty())
 }
 
-/// A key that ends a line: `Enter` with any modifier, `Ctrl+J` (a line feed).
-fn line_end(ev: &Event) -> bool {
-    press(ev).is_some_and(|k| {
-        k.code == KeyCode::Enter || (k.code == KeyCode::Char('j') && k.modifiers.contains(KeyModifiers::CONTROL))
-    })
+/// What may come before the `Enter` that sends, in its burst: a key that types a character, or
+/// an event that is no key press and changes nothing where the keys go (a pointer move, the
+/// size, the terminal's focus). Any other key (a new line, `Esc`, an arrow, `Tab`, `Backspace`,
+/// a `Ctrl` or `Alt` chord, a function key) or a click may edit the text or move the keyboard.
+fn quiet(ev: &Event) -> bool {
+    match ev {
+        Event::Key(_) => printable(ev) || press(ev).is_none(),
+        Event::Mouse(m) => m.kind == MouseEventKind::Moved,
+        Event::Paste(_) => false,
+        Event::Resize(..) | Event::FocusGained | Event::FocusLost => true,
+    }
 }
 
 /// How `events`, one burst, read, judged on the whole burst before any of it runs. Its first
-/// plain `Enter` sends when at most [`AROUND`] printable keys come before it and after it, no
-/// line end comes before it, only printable keys come after it (other events, the mouse, the
-/// size and the focus, neither count nor stop it) and the burst holds no bracketed paste. A
-/// burst without an `Enter` reads as pasted when it holds more printable keys than that.
+/// plain `Enter` sends when at most [`AROUND`] printable keys come before it and after it, only
+/// printable keys or what changes nothing where the keys go come before it ([`quiet`]), only
+/// printable keys come after it (there other events, the mouse, the size and the focus, neither
+/// count nor stop it: they run after the send) and the burst holds no bracketed paste. A burst
+/// without an `Enter` reads as pasted when it holds more printable keys than that.
 pub(crate) fn read(events: &[Event]) -> Read {
     let printables = |evs: &[Event]| evs.iter().filter(|ev| printable(ev)).count();
     let Some(e) = events.iter().position(enter) else {
@@ -117,7 +132,7 @@ pub(crate) fn read(events: &[Event]) -> Read {
     };
     let (before, after) = (&events[..e], &events[e + 1..]);
     let typed = printables(before) <= AROUND
-        && !before.iter().any(line_end)
+        && before.iter().all(quiet)
         && printables(after) <= AROUND
         && after.iter().all(|ev| press(ev).is_none() || printable(ev))
         && !events.iter().any(|ev| matches!(ev, Event::Paste(_)));
@@ -140,8 +155,8 @@ impl App {
     /// Take the terminal events read together at `now` (one burst: every event already waiting
     /// when the first arrived), judged on the whole burst before any of it runs: an `Enter` in
     /// the composer sends only when the burst reads as typed ([`read`]; else it is a new line),
-    /// and the keys an input method commits right after an `Enter` that sends run before it.
-    /// [`App::next_event`] runs them, one a call.
+    /// and only from the pane that has the keyboard now; the keys an input method commits right
+    /// after an `Enter` that sends run before it. [`App::next_event`] runs them, one a call.
     pub fn take_events(&mut self, events: Vec<Event>, now: Instant) {
         debug_assert!(self.burst.left.events.is_empty(), "the burst before ran whole");
         let read = read(&events);
@@ -150,7 +165,8 @@ impl App {
             Read::SendAt(e) if !self.burst.paste => Some(e),
             _ => None,
         };
-        self.burst.left = Left { events: events.into(), at: Some(now), send_at };
+        let from = send_at.and_then(|_| self.work.focused()).map(|p| p.target.clone());
+        self.burst.left = Left { events: events.into(), at: Some(now), send_at, from };
     }
 
     /// Run the next event of the burst taken, as [`App::handle_event`] alone would but for the
@@ -170,10 +186,17 @@ impl App {
         left.send_at = left.send_at.and_then(|n| n.checked_sub(1));
         let changed = left.events.pop_front().map(|ev| self.handle_one(ev, now));
         if self.burst.left.events.is_empty() {
-            self.burst.left.at = None;
+            (self.burst.left.at, self.burst.left.from) = (None, None);
             self.burst.paste = false;
         }
         changed
+    }
+
+    /// An `Enter` in the composer now is a new line, not a send: its burst reads as pasted, or
+    /// the keyboard moved to another pane since the burst was read.
+    pub(super) fn enter_is_pasted(&self) -> bool {
+        let from = self.burst.left.from.as_ref();
+        self.burst.paste || from.is_some_and(|t| self.work.focused().map(|p| &p.target) != Some(t))
     }
 
     /// A new burst that reads `read`, at `now`.

@@ -61,8 +61,9 @@ impl App {
 
     pub(super) fn composer(&mut self, a: ComposerAction, now: Instant) {
         match a {
-            // Pasted text is never sent: its Enter is a new line.
-            ComposerAction::Send if self.burst.paste => self.pasted_newline(now),
+            // Pasted text is never sent: its Enter is a new line (as is that of keys typed in
+            // another pane than the one that has the keyboard now).
+            ComposerAction::Send if self.enter_is_pasted() => self.pasted_newline(now),
             ComposerAction::Send => self.send_composer(now),
             ComposerAction::Newline => self.work.with_draft(Composer::newline),
             ComposerAction::Leave => self.work.set_insert(false),

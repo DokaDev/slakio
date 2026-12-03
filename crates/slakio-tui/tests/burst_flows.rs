@@ -170,3 +170,44 @@ fn shift_enter_alt_enter_and_ctrl_j_add_a_newline_and_send_nothing() {
     burst(&mut d, &[keys("shift+enter alt+enter ctrl+j enter")]);
     assert_eq!(composer(&d), "a\nb\n\n\n\n\n\n");
 }
+
+/// How many messages of the user's own the panes show (the demo's copy of one sent comes at once).
+fn own(d: &Demo) -> usize {
+    d.app.open_panes().iter().map(|p| p.messages().iter().filter(|m| m.own).count()).sum()
+}
+
+#[test]
+fn a_paste_with_keys_that_edit_or_move_before_its_enter_never_sends() {
+    // Ctrl+U clears the draft, two letters and the Enter: a new line, nothing sent.
+    let mut d = writing();
+    d.type_text("a long private draft");
+    let before = own(&d);
+    burst(&mut d, &[keys("ctrl+u"), text("ok"), keys("enter")]);
+    assert_eq!((composer(&d), own(&d)), ("ok\n".to_string(), before));
+    assert!(d.status_line().contains(PASTED), "{}", d.status_line());
+    // Esc, `i` and the Enter: back in the composer, a new line, nothing sent.
+    let mut d = writing();
+    d.type_text("draft one");
+    let before = own(&d);
+    burst(&mut d, &[keys("esc"), text("i"), keys("enter")]);
+    assert_eq!(d.app.mode(), Mode::Insert);
+    assert_eq!((composer(&d), own(&d)), ("draft one\n".to_string(), before));
+    // Esc, a move to the pane beside and `i`: that pane's draft is not sent either.
+    let mut d = Demo::new(200, 50);
+    d.open("general");
+    let general = d.app.open_target().unwrap().clone();
+    d.keys("i");
+    d.type_text("draft two");
+    d.keys("esc");
+    d.open("backend");
+    let backend = d.app.open_target().unwrap().clone();
+    d.app.open_beside(general.clone());
+    d.pump();
+    d.keys("ctrl+h i");
+    assert_eq!(d.app.focused_pane().unwrap().target(), &backend);
+    let before = own(&d);
+    burst(&mut d, &[keys("esc ctrl+l"), text("i"), keys("enter")]);
+    let focused = d.app.focused_pane().unwrap();
+    assert_eq!(focused.target(), &general, "the keys moved to the pane beside");
+    assert_eq!((focused.composer_text(), own(&d)), ("draft two\n", before), "nothing sent");
+}
