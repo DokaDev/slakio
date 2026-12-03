@@ -6,7 +6,7 @@
 
 use super::App;
 use super::palette::react::{Gate, gate};
-use crate::action::Action;
+use crate::action::{Action, ComposerAction};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::Target;
 use std::time::Instant;
@@ -105,10 +105,14 @@ impl App {
     /// The action is offered here: a change of a saved item ([`Action::changes`]) only while
     /// something can be changed in the workspace shown ([`App::read_only`]), writing a message
     /// ([`Action::composes`]) only where the active pane's composer may be written in
-    /// ([`App::can_compose`]); any other action always.
+    /// ([`App::can_compose`]), and sending it only while a message may be sent
+    /// ([`App::messages_allowed`]: else `Enter` keeps the text and says why); any other action
+    /// always.
     pub(crate) fn offers(&self, a: Action) -> bool {
         if a.composes() {
-            return self.work.focused().is_some_and(|p| self.can_compose(&p.target).is_ok());
+            let sends = a == Action::Composer(ComposerAction::Send);
+            return self.work.focused().is_some_and(|p| self.can_compose(&p.target).is_ok())
+                && (!sends || self.messages_allowed());
         }
         !a.changes() || !self.read_only()
     }

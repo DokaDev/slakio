@@ -678,3 +678,25 @@ fn the_empty_composer_in_insert_names_the_newline_key_that_works() {
     s.d.app.prefs.config.messages = "off".to_string();
     assert!(composer(&s).contains("Sending is off: Enter keeps the text"), "{}", composer(&s));
 }
+
+#[test]
+fn the_insert_hints_offer_enter_send_only_while_a_message_may_be_sent() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("x");
+    let offered = |s: &Scripted| {
+        let hints = s.d.status_line();
+        assert!(hints.contains("Esc stop typing"), "{hints}");
+        hints.contains("Enter send")
+    };
+    assert!(offered(&s), "{}", s.d.status_line());
+    // Enter then keeps the text and says why: not offered.
+    s.d.app.prefs.config.messages = "off".to_string();
+    assert!(!offered(&s), "{}", s.d.status_line());
+    s.d.app.prefs.config.messages = "on".to_string();
+    assert!(offered(&s), "{}", s.d.status_line());
+    s.d.app.prefs.writes_env = Some("off".to_string());
+    assert!(!offered(&s), "{}", s.d.status_line());
+    s.d.app.prefs.writes_env = None;
+    assert!(offered(&s), "{}", s.d.status_line());
+}
