@@ -225,7 +225,10 @@ images, and settings. This README only lists what works; it will grow with each 
     a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
     in the composer when the terminal sends it later; letters typed right after the `Enter`
     start the next message, unless a question opens). A paste never sends: its new lines stay
-    new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). The first
+    new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). A terminal
+    without bracketed paste sends pasted text as keys: then only up to three characters and an
+    `Enter`, read together (as an input method commits a syllable), count as typing, never with
+    another key (`Esc`, an arrow, `Ctrl+U`) or a click before the `Enter`. The first
     `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
     logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions take only `Enter` (send)
