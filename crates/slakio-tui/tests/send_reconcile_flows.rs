@@ -73,6 +73,8 @@ fn unknown_reads_once_after_5s_and_settles_sent_or_absent_or_stays_unknown_on_a_
     let other = slack_message(Ts(newest.0 + 1), &someone_else(), "hi", None);
     answer_recheck(&mut s, vec![other], true);
     assert_eq!(state(&s, &target), EchoState::Absent);
+    // Wide enough for the whole notice beside the hint line's `Enter/Shift+Enter send`.
+    s.d.app.resize(140, 40);
     assert!(s.d.status_line().contains("Slack does not show the message: send again or edit"), "{}", s.d.status_line());
     // The read failed: still not known, nothing read again on its own, nothing sent again.
     let mut s = Scripted::posting();
