@@ -126,7 +126,10 @@ impl Kept {
 
     /// The replies kept under `m` (of `conversation`) counted on its thread.
     fn count_replies(&self, conversation: &ConversationId, m: &mut Message) {
-        let under = |t: &Target| matches!(t, Target::Thread { conversation: c, thread, .. } if c == conversation && *thread == m.ts);
+        let under = |t: &Target| match t {
+            Target::Thread { conversation: c, thread, .. } => c == conversation && *thread == m.ts,
+            Target::Conversation { .. } => false,
+        };
         let replies: Vec<Ts> = self.messages.iter().filter(|(t, _)| under(t)).map(|(_, r)| r.ts).collect();
         let Some(last) = replies.iter().max().copied() else { return };
         let summary = m.thread.get_or_insert(ThreadSummary { replies: 0, last_reply: last });
