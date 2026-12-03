@@ -5,12 +5,12 @@ An unofficial terminal client for Slack, written in Rust with [Ratatui](https://
 > **Unofficial.** slakio is an independent open-source project. It is not affiliated with,
 > endorsed by, or sponsored by Slack Technologies, LLC or Salesforce. "Slack" is a trademark of
 > its owner and is used here only to say which service the client is meant to work with.
-> Its write features (adding and removing your reactions) act as your own account, as the
-> Slack web client would.
+> Its write features (sending messages and thread replies, adding and removing your reactions)
+> act as your own account, as the Slack web client would.
 
 ## Status
 
-**Pre-alpha, early development. Read-only except reactions (`:set reactions=off` or `SLAKIO_WRITES=off` switches them off).**
+**Pre-alpha, early development. Sends messages, replies and reactions only when you press Enter (or click, for reactions); `:set messages=off`, `:set reactions=off` or `SLAKIO_WRITES=off` switch them off.**
 
 slakio signs in to your Slack workspaces with your own session ([Sign in](#sign-in))
 and shows its channels and DMs with their unread marks (muted ones faint: a muted channel
@@ -21,8 +21,9 @@ blocks, quotes, links, people and channels by name, emoji); a bot's sections and
 show as text, and a bot's or app's message is marked `app`. A channel shared with another
 organization starts with `⌗` (a share icon with icons on) in place of `#`, and people and bots
 from it are marked `ext`,
-and people in do not disturb `◐` (the status line shows it when it is you). It only
-reads: it sends no message, reacts to nothing and marks nothing as read. Messages posted,
+and people in do not disturb `◐` (the status line shows it when it is you). It marks
+nothing as read, and sends a message, a thread reply or a reaction only when you ask for one
+([What works](#what-works)). Messages posted,
 edited and deleted show as they happen in the conversations and threads open, and the unread
 counts follow (live updates, over one connection per workspace that only receives; the status
 line says when it drops and comes back, and the conversations and threads open and the unread
@@ -34,12 +35,12 @@ by their profile photos ([Pictures](#pictures)).
 What it fetched is kept in a local
 cache ([Local cache](#local-cache)), so the next start shows it at once and then refreshes. The rest of the interface runs on invented data
 (`slakio --demo`). Releases have binaries for macOS, Linux and Windows and a Homebrew formula
-([Install](#install)); 0.0.40: Groundwork for sending messages; nothing changes on screen yet. 0.0.39: Message actions: resting the mouse on a message, or selecting it, shows a small strip of actions at the end of its header row; m lists them with their keys, and m m or a right-click opens them as a menu. c copies a link to the message and w shows who reacted. 0.0.38: Press e on a message to pick an emoji to react with: search by English or Korean name, or pick from the reactions already there, your frequently used emoji or the workspace's custom emoji; Enter or a click reacts and Esc closes. 0.0.37: User group mentions show their name instead of @group, reaction tips and the K list name who reacted, and the replies row under the mouse is a small pill with View thread right after the text. 0.0.36: Pictures now show with NO_COLOR set, emoji no longer flash as names on a first load, and an emoji whose picture keeps failing shows its name. 0.0.35: You can now react: click a reaction to add or remove yours, or use :react and :unreact; u undoes it while the notice shows. Turn it off in Settings. 0.0.34: Reactions other people add or remove now show up live, without a reload. 0.0.33: Hovering a thread's replies row tints it and offers View thread, and a message with more custom emoji than fit on screen shows the extra ones as small boxes instead of long names. 0.0.32 folded very long messages behind Show more (x or a click), made the replies link and reaction chips react to the pointer, let a thread pane close with its ×, and showed new custom emoji without a restart. 0.0.31 added reaction and status tips: resting the mouse on a reaction or custom emoji shows who reacted; K (or :reactions) lists every reaction on the selected message; a person's status shows its text and when it ends. 0.0.30 made the sidebar follow the desktop app more closely: Starred hides closed DMs, app DMs sit in Apps, Slack Connect channels get a share mark, your own DM shows "you", status emoji follow names, read rows are muted and unread bold, group DMs show a count, and a DM's header shows the person's photo. 0.0.29 made the timeline feel like a desktop client: reactions are drawn as quiet pills, messages and sidebar rows under the mouse are highlighted apart from the selection, and a few system messages (joins, topic changes and the like) show as one compact line, with direct-message notices worded for direct messages and people named in topics. Your own reaction chip is set apart from the selection, a resized thread pane can grow until the main pane keeps 24 columns, and a known presence is kept when a merge brings an unknown one. 0.0.28 made animated GIFs keep their own speed: each frame is shown as long as the picture says (at least 20 ms), and frame data is kept to 1 MiB a second, skipping frames that do not fit instead of slowing playback. 0.0.27 made photos and custom emoji load fast: they have their own image-host budget and short retries instead of waiting behind Slack's request limits. Korean emoji names typed on a Mac work, emoji work inside link labels, photos fall back to another address when a guessed one is missing, and the picture cache is kept across upgrades; the binary budget became 11 MiB. 0.0.26 made the sidebar follow Slack's own sections and order (Starred, your custom sections, External connections, Apps, Channels, Direct messages), with group direct messages shown and closed ones hidden. Section names were localised, each section could be sorted alphabetically or by recent activity, folds were saved, and sections updated live. Photos then showed for people you never chatted with, initials stayed for people without a custom photo, bots got their icon with an app mark, profile-photo changes appeared live, and photos no longer waited behind the sidebar (one download per photo). 0.0.25 showed the photos in the direct-message list at launch, without opening each conversation; cached photos appeared instantly on later launches, and photos for conversations below the fold were fetched quietly in the background at a low rate. 0.0.24 drew custom emoji whose names are in any script (Korean and others) and played animated GIF and APNG emoji (the `animate` setting), kept photos and emoji in a disk cache so a second start was instant, showed your own photo, emoji and default avatars faster, scrolled only the view with the mouse wheel, and added opt-in picture diagnostics (`SLAKIO_DEBUG_PICTURES=1`); the binary budget became 10 MiB. 0.0.23 showed your own profile photo, Slack's default avatars (a redirect is followed only to an allowed avatar host) and the photos of people in the direct-message rows of the list. A workspace's own custom emoji were drawn as small pictures in text and reactions (fetched from Slack's emoji host only, at most 32 per screen), and pictures got a request share of their own. It also fixed some contrast and settings screen details. It is still read-only. 0.0.22 added a settings screen (`Space ,`) with readable labels and a live theme preview, and custom theme files (`themes/<name>.toml` with `extends`, `[colors]` and `[styles]`, strict validation that reports path:line, and a fallback to a built-in theme). `:theme copy`, `:theme new` and `:theme update` wrote and refreshed those files. `?` help listed more commands, Korean (Hangul) could be typed in the settings inputs, the binary budget became 9.5 MiB, and many review fixes went in. 0.0.21 showed picture previews under messages and people's profile photos, using the kitty graphics protocol (kitty and Ghostty; other terminals and terminals inside tmux, screen, Zellij or herdr keep text cards and initials). `:images auto|on|off` and `:avatars image|initials` switch them at once and are saved. Profile photos come from Slack's avatar host and Gravatar (no cookie or token is sent there), and the binary budget is now 9.0 MiB. 0.0.21 also fixes pictures lingering under popups, a picture decoder crash that could leave the terminal broken, a picture that trickles in forever, and saved settings that were not private. It is still read-only. 0.0.20 showed file cards under messages; `f` downloads a file (with several, you pick one) into the downloads folder (`~/Downloads/slakio` by default), with a standing progress line and `F` to stop. It never overwrites a file, and downloaded files are marked as coming from the internet (macOS quarantine, Windows Mark of the Web). Only viewer kinds (PDF, images, audio, video, text) can be opened, after a yes; office files, CSV, scripts and apps are only saved. 0.0.19 showed real Slack data in Activity: mentions, thread replies, reactions and direct messages of all signed-in workspaces in one list; Enter opened the message, or the reply's thread, and live mentions appeared at once. Nothing was ever marked as read. 0.0.18 searched messages (`/` or `Space s`, with Slack's own search words; Enter opened the message, or the reply thread), jumped to a day with `:jump <day>` (today, yesterday, 2026-11-01, -3d, weekdays; Korean words too), and fixed the time zone: all times and days were shown in UTC and are now shown in your local time zone, and `SLAKIO_TZ` overrides it. 0.0.17 opened Slack message, reply and channel links inside slakio (it jumped to the message, read around it if needed, and showed the thread beside it for replies; links for other workspaces offered the browser), and fixed a restored split so that it loaded every pane (0.0.16 loaded only the last one). 0.0.16 resized panes (`Space w >` / `<` / `+` / `-`, or a border
+([Install](#install)); 0.0.40: Groundwork for sending messages; nothing changes on screen yet. 0.0.39: Message actions: resting the mouse on a message, or selecting it, shows a small strip of actions at the end of its header row; m lists them with their keys, and m m or a right-click opens them as a menu. c copies a link to the message and w shows who reacted. 0.0.38: Press e on a message to pick an emoji to react with: search by English or Korean name, or pick from the reactions already there, your frequently used emoji or the workspace's custom emoji; Enter or a click reacts and Esc closes. 0.0.37: User group mentions show their name instead of @group, reaction tips and the K list name who reacted, and the replies row under the mouse is a small pill with View thread right after the text. 0.0.36: Pictures now show with NO_COLOR set, emoji no longer flash as names on a first load, and an emoji whose picture keeps failing shows its name. 0.0.35: You can now react: click a reaction to add or remove yours, or use :react and :unreact; u undoes it while the notice shows. Turn it off in Settings. 0.0.34: Reactions other people add or remove now show up live, without a reload. 0.0.33: Hovering a thread's replies row tints it and offers View thread, and a message with more custom emoji than fit on screen shows the extra ones as small boxes instead of long names. 0.0.32 folded very long messages behind Show more (x or a click), made the replies link and reaction chips react to the pointer, let a thread pane close with its ×, and showed new custom emoji without a restart. 0.0.31 added reaction and status tips: resting the mouse on a reaction or custom emoji shows who reacted; K (or :reactions) lists every reaction on the selected message; a person's status shows its text and when it ends. 0.0.30 made the sidebar follow the desktop app more closely: Starred hides closed DMs, app DMs sit in Apps, Slack Connect channels get a share mark, your own DM shows "you", status emoji follow names, read rows are muted and unread bold, group DMs show a count, and a DM's header shows the person's photo. 0.0.29 made the timeline feel like a desktop client: reactions are drawn as quiet pills, messages and sidebar rows under the mouse are highlighted apart from the selection, and a few system messages (joins, topic changes and the like) show as one compact line, with direct-message notices worded for direct messages and people named in topics. Your own reaction chip is set apart from the selection, a resized thread pane can grow until the main pane keeps 24 columns, and a known presence is kept when a merge brings an unknown one. 0.0.28 made animated GIFs keep their own speed: each frame is shown as long as the picture says (at least 20 ms), and frame data is kept to 1 MiB a second, skipping frames that do not fit instead of slowing playback. 0.0.27 made photos and custom emoji load fast: they have their own image-host budget and short retries instead of waiting behind Slack's request limits. Korean emoji names typed on a Mac work, emoji work inside link labels, photos fall back to another address when a guessed one is missing, and the picture cache is kept across upgrades; the binary budget became 11 MiB. 0.0.26 made the sidebar follow Slack's own sections and order (Starred, your custom sections, External connections, Apps, Channels, Direct messages), with group direct messages shown and closed ones hidden. Section names were localised, each section could be sorted alphabetically or by recent activity, folds were saved, and sections updated live. Photos then showed for people you never chatted with, initials stayed for people without a custom photo, bots got their icon with an app mark, profile-photo changes appeared live, and photos no longer waited behind the sidebar (one download per photo). 0.0.25 showed the photos in the direct-message list at launch, without opening each conversation; cached photos appeared instantly on later launches, and photos for conversations below the fold were fetched quietly in the background at a low rate. 0.0.24 drew custom emoji whose names are in any script (Korean and others) and played animated GIF and APNG emoji (the `animate` setting), kept photos and emoji in a disk cache so a second start was instant, showed your own photo, emoji and default avatars faster, scrolled only the view with the mouse wheel, and added opt-in picture diagnostics (`SLAKIO_DEBUG_PICTURES=1`); the binary budget became 10 MiB. 0.0.23 showed your own profile photo, Slack's default avatars (a redirect is followed only to an allowed avatar host) and the photos of people in the direct-message rows of the list. A workspace's own custom emoji were drawn as small pictures in text and reactions (fetched from Slack's emoji host only, at most 32 per screen), and pictures got a request share of their own. It also fixed some contrast and settings screen details. It was still read-only. 0.0.22 added a settings screen (`Space ,`) with readable labels and a live theme preview, and custom theme files (`themes/<name>.toml` with `extends`, `[colors]` and `[styles]`, strict validation that reports path:line, and a fallback to a built-in theme). `:theme copy`, `:theme new` and `:theme update` wrote and refreshed those files. `?` help listed more commands, Korean (Hangul) could be typed in the settings inputs, the binary budget became 9.5 MiB, and many review fixes went in. 0.0.21 showed picture previews under messages and people's profile photos, using the kitty graphics protocol (kitty and Ghostty; other terminals and terminals inside tmux, screen, Zellij or herdr keep text cards and initials). `:images auto|on|off` and `:avatars image|initials` switch them at once and are saved. Profile photos come from Slack's avatar host and Gravatar (no cookie or token is sent there), and the binary budget is now 9.0 MiB. 0.0.21 also fixes pictures lingering under popups, a picture decoder crash that could leave the terminal broken, a picture that trickles in forever, and saved settings that were not private. It was still read-only. 0.0.20 showed file cards under messages; `f` downloads a file (with several, you pick one) into the downloads folder (`~/Downloads/slakio` by default), with a standing progress line and `F` to stop. It never overwrites a file, and downloaded files are marked as coming from the internet (macOS quarantine, Windows Mark of the Web). Only viewer kinds (PDF, images, audio, video, text) can be opened, after a yes; office files, CSV, scripts and apps are only saved. 0.0.19 showed real Slack data in Activity: mentions, thread replies, reactions and direct messages of all signed-in workspaces in one list; Enter opened the message, or the reply's thread, and live mentions appeared at once. Nothing was ever marked as read. 0.0.18 searched messages (`/` or `Space s`, with Slack's own search words; Enter opened the message, or the reply thread), jumped to a day with `:jump <day>` (today, yesterday, 2026-11-01, -3d, weekdays; Korean words too), and fixed the time zone: all times and days were shown in UTC and are now shown in your local time zone, and `SLAKIO_TZ` overrides it. 0.0.17 opened Slack message, reply and channel links inside slakio (it jumped to the message, read around it if needed, and showed the thread beside it for replies; links for other workspaces offered the browser), and fixed a restored split so that it loaded every pane (0.0.16 loaded only the last one). 0.0.16 resized panes (`Space w >` / `<` / `+` / `-`, or a border
 dragged with the mouse); neighbouring panes share one border, and the layout (tabs, splits, what each pane shows, zoom,
 focus) comes back after a restart (`restore = "off"` stops that). 0.0.15 split the screen into panes: `v` splits beside, `s` splits under, Ctrl+H/J/K/L move between
 panes, `z` zooms one pane, `Space w =` gives them even room, and Ctrl+W closes one. A thread panel splits off into its own
-pane. The lowercase `v` now splits; the VISUAL selection is `V`. It is still
-read-only: it sends nothing and marks nothing as read. While live is on, your coworkers may see you as active in Slack.
+pane. The lowercase `v` now splits; the VISUAL selection is `V`. It was still
+read-only: it sent nothing and marked nothing as read. While live is on, your coworkers may see you as active in Slack.
 0.0.14 let you pick a message's link: `o` opened the message's only link, or drew letters on
 each web link of the message to pick one (like tmux or vimium; a list when the links were off screen), and a mouse
 click opened a link. `:open N` was removed (`:open <address>` stayed), and links still asked first when the text named
@@ -82,7 +83,7 @@ images, and settings. This README only lists what works; it will grow with each 
 - `slakio` opens full screen and restores the terminal on exit, on `SIGTERM`/`SIGHUP`, and on
   a crash. Not signed in, it says how to sign in; signed in, it shows the workspace's
   channels and DMs (unread and mention marks from Slack) and, for a conversation you open, its
-  newest 28 messages, read-only. `slakio login` signs in (from the Slack desktop app on macOS,
+  newest 28 messages and a composer to write in (below). `slakio login` signs in (from the Slack desktop app on macOS,
   or `slakio login --paste` to paste a browser request; several workspaces can be signed in at
   once), `slakio logout [<workspace> | --all]` signs out,
   `slakio --offline` sends nothing. A start shows the last session's channels and the
@@ -161,8 +162,9 @@ images, and settings. This README only lists what works; it will grow with each 
     thread pane) and `⋯` for the menu, fewer when the row is narrow; a click runs one and resting
     on one names it and its key. The actions that react are hidden while reactions are off.
     `reactions = "off"` (or `:set reactions=off`) stops sending
-    them at once, and `SLAKIO_WRITES=off` in the environment for the whole run; the status line
-    says `reactions on` while a click writes and `read only` otherwise. A reaction already on its
+    them at once, and `SLAKIO_WRITES=off` in the environment for the whole run (messages too);
+    the status line says `writes on` while `Enter` in a composer sends, `reactions on` while
+    only a click writes, `read only` otherwise and `demo` in the demo. A reaction already on its
     way to Slack cannot be called back; `:density`
     switches to compact columns and saves it; date separators, the edited marker, "N replies"
     rows; older messages load a page at a time as you go up, paced so reading back never
@@ -214,10 +216,32 @@ images, and settings. This README only lists what works; it will grow with each 
     writing is not there after a restart;
   - `V` selects a range of messages and `y` copies it (or the selected message) to the
     clipboard through the terminal (OSC 52);
-  - `i` writes in the pane's composer (multiline: `Ctrl+J` or `Alt+Enter` for a new line,
-    `Shift+Enter` with the kitty keyboard protocol; `Ctrl+W` deletes a word; Korean input
-    works); `Enter` shows the message in the demo only, it is not sent anywhere; `Esc` goes
-    back to Normal mode;
+  - `i` writes in the pane's composer; a thread pane's composer replies in its thread, and the
+    line over it says where the message goes (`Message #general`, `Reply in thread · #general`,
+    with the workspace when several are signed in, and `shared with another organisation` for
+    a shared channel). `Enter` sends the message to Slack as you (in the demo it goes nowhere).
+    A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
+    where the terminal sends it (an empty composer names the one that works); `Ctrl+W` deletes
+    a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
+    in the composer when the terminal sends it later). A paste never sends: its new lines stay
+    new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). The first
+    `Enter` in each workspace asks once whether to send as you (`slakio logout` forgets the
+    answer; the demo never asks); a message with `@here`, `@channel` or `@everyone` asks first
+    whether to notify everyone (`Esc` goes back to the text); a message over 4,000 characters
+    is not sent (the line over the composer counts them from 3,600). The text goes as typed:
+    `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
+    a link. The message shows at once under the newest one, `Sending…`, then as your own;
+    refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
+    (the connection dropped while it was on its way), `Not sure it was sent · checking`, and
+    five seconds later it reads the conversation back once (`Not sent, as far as Slack shows`
+    when the message is not there). `j` past the newest message selects such a row, and `m`
+    lists what it offers: `m s` sends it again (at once when Slack refused it, after asking
+    when Slack does not show it, never while it is not known), `m i` puts it back in the
+    composer, `m d` discards it and `m l` checks again. A sent message cannot be taken back
+    from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
+    composer still takes text, and `Enter` keeps it and says why; a conversation you are not
+    in, or one shown from the cache before Slack has answered, takes no text and says why.
+    `Esc` goes back to Normal mode;
   - `Esc` steps out one level at a time (VISUAL, the selection, the thread panel, the main
     pane) and never closes anything;
   - with a Korean input source, Normal-mode keys still work (`j` typed as its jamo moves);
@@ -552,7 +576,7 @@ the other workspaces' parts are left as they are.
 ## Versioning
 
 Releases follow [Semantic Versioning](https://semver.org), as `0.0.PATCH` while slakio is
-early and read-only except reactions. The configuration format, key bindings and behavior may change in any
+early. The configuration format, key bindings and behavior may change in any
 release before 1.0; the release notes say so.
 
 ## Build from source
@@ -585,6 +609,7 @@ nav_rows = "expanded"    # the view switcher a row per view, or "collapsed" (`Sp
 network = "on"           # "off": nothing is ever sent to Slack (also SLAKIO_NETWORK=off)
 live = "on"              # "off": no live updates connection (the rest of the network stays on)
 reactions = "on"         # "off": no reaction is sent (also SLAKIO_WRITES=off, for the run)
+messages = "on"          # "off": no message or reply is sent (also SLAKIO_WRITES=off, for the run)
 cache = "on"             # "off": nothing is kept on disk between runs (every start fetches)
 cache_messages = 200     # the most messages kept a conversation (10 to 10000)
 cache_max_mb = 500       # the most megabytes the cache may use (10 to 100000)
@@ -613,10 +638,12 @@ left rail (later the top bar, now the view switcher), is ignored (the status lin
 switch for the Slack connection: with any of them set, slakio sends nothing at all and opens no
 live updates connection. While it runs, `:net off` does the same until `:net on` (the status
 line shows `Offline` meanwhile); a run started with the network off stays off. Every request also goes through a request cap and an allowlist of
-read-only methods and the two reaction writes (`reactions.add`, `reactions.remove`), which have a
-small budget of their own; each opening of the live updates connection counts against the cap.
-`SLAKIO_WRITES=off` in the environment keeps every write off for the run, whatever the
-`reactions` setting says (a value other than `on` or `off` stops slakio before it starts).
+read-only methods, the two reaction writes (`reactions.add`, `reactions.remove`) and
+`chat.postMessage`; the writes have small budgets of their own (a message: at most 10 a
+minute, 150 an hour and 400 a run, at least 1.1 seconds apart in one conversation), and each opening of the
+live updates connection counts against the cap. `SLAKIO_WRITES=off` in the environment keeps
+every write off for the run, no message and no reaction, whatever the `messages` and
+`reactions` settings say (a value other than `on` or `off` stops slakio before it starts).
 
 While the live updates connection is open, Slack may show you as active to your coworkers, as
 it does for its own apps, even when slakio sits idle. `live = "off"` opens no such connection
