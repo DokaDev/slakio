@@ -544,7 +544,7 @@ fn a_draft_changed_after_edit_no_longer_asks_whether_slack_has_it_and_an_unchang
     s.keys("enter");
     assert_eq!(s.d.app.question(), None, "a new text: not asked");
     assert_eq!(sent_texts(&s), ["R6 original two", "R6 brand new text"]);
-    // Changed, then changed back: the mark is gone for good.
+    // Changed, then changed back: the text taken back again, so asked.
     let mut s = Scripted::posting();
     sent(&mut s, "same again?", unknown());
     s.keys("j j m i");
@@ -552,8 +552,8 @@ fn a_draft_changed_after_edit_no_longer_asks_whether_slack_has_it_and_an_unchang
     s.keys("backspace");
     assert_eq!(composer(&s), "same again?");
     s.keys("enter");
-    assert_eq!(s.d.app.question(), None, "changed since it was taken back: not asked");
-    assert_eq!(posts(&s).len(), 2);
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the text taken back again: asked");
+    assert_eq!(posts(&s).len(), 1);
     // A later Edit of a row Slack may have marks the draft anew, with what it holds then.
     let mut s = Scripted::posting();
     sent(&mut s, "one?", unknown());
@@ -566,6 +566,76 @@ fn a_draft_changed_after_edit_no_longer_asks_whether_slack_has_it_and_an_unchang
     s.keys("enter");
     assert_eq!(s.d.app.question(), Some(Question::SendAgain), "marked anew by the Edit");
     assert_eq!(posts(&s).len(), 2);
+}
+
+#[test]
+fn a_letter_typed_after_edit_and_deleted_still_asks_before_resending_the_taken_back_text() {
+    // A letter typed after the Edit and deleted again: the text taken back, so asked, none sent.
+    let mut s = Scripted::posting();
+    sent(&mut s, "dup me", unknown());
+    s.keys("j j m i");
+    s.type_text("x");
+    s.keys("backspace");
+    assert_eq!(composer(&s), "dup me");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "typed and deleted: asked");
+    assert_eq!(posts(&s).len(), 1, "nothing more sent");
+    // Changed for real at the Enter: a message of its own, sent at once.
+    s.d.now += HOLD;
+    s.keys("esc");
+    s.type_text("!");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None, "another text: not asked");
+    assert_eq!(sent_texts(&s), ["dup me", "dup me!"]);
+}
+
+#[test]
+fn typing_on_and_deleting_it_still_asks_before_resending_the_taken_back_text() {
+    let mut s = Scripted::posting();
+    sent(&mut s, "dup me", unknown());
+    s.keys("j j m i enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    // A key typed over the question closes it (nothing sent) and goes into the text; deleted
+    // again, the next Enter asks again.
+    s.d.now += HOLD;
+    s.burst(vec![ch('y')]);
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(composer(&s), "dup mey");
+    s.keys("backspace");
+    assert_eq!(composer(&s), "dup me");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "typed on and deleted: asked again");
+    assert_eq!(posts(&s).len(), 1, "nothing more sent");
+    // Its yes sends it once, a message of its own; the mark goes with the text sent.
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["dup me", "dup me"]);
+    assert_eq!(composer(&s), "");
+    s.type_text("dup me");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None, "written anew after the send: not asked");
+    assert_eq!(posts(&s).len(), 3);
+}
+
+#[test]
+fn an_edit_of_a_refused_row_into_a_changed_draft_keeps_what_it_took_back() {
+    let mut s = Scripted::posting();
+    sent(&mut s, "keep?", unknown());
+    s.keys("i");
+    sent(&mut s, "nope", not_in());
+    // Taken back and changed, then a refused row's text after it: nothing new to ask about.
+    s.keys("j j m i");
+    s.type_text(" x");
+    s.keys("esc j m i");
+    assert_eq!(composer(&s), "keep? x\n\nnope");
+    // Both deleted again: the text taken back first, so asked.
+    for _ in 0.." x\n\nnope".chars().count() {
+        s.keys("backspace");
+    }
+    assert_eq!(composer(&s), "keep?");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the text taken back: asked");
+    assert_eq!(posts(&s).len(), 2, "nothing more sent");
 }
 
 #[test]

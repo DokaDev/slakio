@@ -122,7 +122,8 @@ impl App {
         }
         // The text of a message that may be in Slack already (one Slack did not show, or one
         // taken while not known that is anything but refused since: still not known, not there,
-        // or sent; its row gone, it settled as sent), the draft unchanged since: asked again.
+        // or sent; its row gone, it settled as sent), the draft that text now (as it was taken,
+        // or changed back): asked again.
         let taken = self.work.drafts.taken(&target);
         let maybe =
             |c: &ClientMsgId| self.sending.echoes.get(*c).is_none_or(|e| !matches!(e.state, EchoState::Failed { .. }));

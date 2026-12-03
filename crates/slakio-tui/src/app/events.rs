@@ -26,8 +26,6 @@ impl App {
             self.input_seen(mouse, now);
         }
         self.forget_unseen_reactions();
-        // A draft changed: what it took back from messages Slack may have is forgotten.
-        self.work.drafts.forget_changed();
         self.watch_activity(now, true);
         self.forget_zoomed(now);
         self.landed(now);

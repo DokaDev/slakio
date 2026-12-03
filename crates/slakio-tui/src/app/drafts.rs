@@ -4,12 +4,13 @@
 //!
 //! A draft that took back the text of a message Slack may have already (one sent whose arrival
 //! is not known, or one Slack did not show) is marked: it remembers which, and its own whole
-//! text right after it took the last of them. Sending it asks first while it still sends as that
-//! text, trimmed as sent ([`DraftStore::taken`]); one whose message turned out sent since still
-//! asks (Slack has it then). Any change to what it would send (typing, deleting, a paste) drops
-//! the mark for good ([`DraftStore::forget_changed`]), even should the same text be written
-//! again; a later Edit of such a message marks it anew, with what it holds then. Its `Debug`
-//! print says how many drafts there are, never what they hold or where they go.
+//! text right after it took the last of them. Sending it asks first when it sends as that text,
+//! trimmed as sent, decided at the `Enter` ([`DraftStore::taken`]): changed, it is a message of
+//! its own; changed back (a letter typed and deleted), it asks again. One whose message turned
+//! out sent since still asks (Slack has it then). The mark goes only with the text sent
+//! ([`DraftStore::take`]) or with the draft; a later Edit of such a message marks it anew, with
+//! what it holds then. Its `Debug` print says how many drafts there are, never what they hold or
+//! where they go.
 
 use super::composer::Composer;
 use slakio_core::model::{ClientMsgId, Target};
@@ -20,7 +21,7 @@ use std::fmt;
 #[derive(Clone, Default)]
 pub struct DraftStore {
     drafts: HashMap<Target, Composer>,
-    /// The drafts that took back text Slack may have, while they hold just that.
+    /// The drafts that took back text Slack may have, and the text each held right after.
     marks: HashMap<Target, Mark>,
 }
 
@@ -71,31 +72,24 @@ impl DraftStore {
     }
 
     /// `target`'s draft took back text of messages sent before that Slack may have: `taken` (with
-    /// what it took before, while that still held) is remembered with the draft's whole text now.
-    /// Nothing taken: no mark.
+    /// what it took before, while that still held) is remembered with the draft's whole text now,
+    /// in place of the mark before. Nothing taken: the mark before (if any) stays.
     pub fn took(&mut self, target: &Target, taken: Taken) {
         if taken.is_empty() {
-            self.marks.remove(target);
             return;
         }
         let text = Typed::new(self.entry(target).text());
         self.marks.insert(target.clone(), Mark { taken, text });
     }
 
-    /// What `target`'s draft took back from messages Slack may have, while it still sends as the
-    /// text it held right after it took the last of them; nothing once that changed.
+    /// What `target`'s draft took back from messages Slack may have, when it sends now as the text
+    /// it held right after it took the last of them (again too, after a change undone); nothing
+    /// while it does not.
     pub fn taken(&self, target: &Target) -> Taken {
         match (self.marks.get(target), self.drafts.get(target)) {
             (Some(m), Some(c)) if m.text.sends_as(c.text()) => m.taken.clone(),
             _ => Taken::default(),
         }
-    }
-
-    /// Forget what each draft took back once it no longer sends as the text it held right after
-    /// (typed into, deleted from, pasted into): for good, should that text be written again.
-    pub fn forget_changed(&mut self) {
-        let drafts = &self.drafts;
-        self.marks.retain(|t, m| drafts.get(t).is_some_and(|c| m.text.sends_as(c.text())));
     }
 
     /// Keep only the drafts `keep` says yes to.
