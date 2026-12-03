@@ -2,6 +2,7 @@
 //! place), pastes, the mouse, the size and the focus; then what each event may have changed.
 //! Events come in bursts ([`super::burst`]), each handled here one by one.
 
+use super::dialog::typed;
 use super::{App, Guide, WHICH_KEY_DELAY};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
@@ -51,9 +52,17 @@ impl App {
                 }
                 self.tips.hush();
                 // A question whose yes sends reads the key itself: no binding, no jamo mapping.
+                // A key that types a character closes it, nothing sent, and types it in the
+                // composer the message was written in, as it would there.
                 if self.asks_to_send() {
-                    self.send_question_key(key, now);
-                    return true;
+                    let Some(c) = typed(key) else {
+                        self.send_question_key(key, now);
+                        return true;
+                    };
+                    if let Some(target) = self.typed_on(now) {
+                        self.work.drafts.entry(&target).append(c.encode_utf8(&mut [0; 4]));
+                        return true;
+                    }
                 }
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
@@ -74,9 +83,13 @@ impl App {
                 }
                 true
             }
-            // Pasted text answers no question whose yes sends: it holds it on, as a key would.
-            Event::Paste(_) if self.asks_to_send() => {
-                self.hold_send_question(now);
+            // Pasted text over a question whose yes sends closes it, nothing sent, and goes into
+            // the composer the message was written in, as typing does.
+            Event::Paste(text) if self.asks_to_send() => {
+                match self.typed_on(now) {
+                    Some(target) => self.work.drafts.entry(&target).append(&text),
+                    None => self.paste(text),
+                }
                 true
             }
             Event::Paste(text) if self.key_context() == Ctx::Search => {

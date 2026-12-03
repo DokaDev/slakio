@@ -66,6 +66,9 @@ pub(crate) struct Burst {
     pub(crate) begun_inside: bool,
     /// The action running was resolved from such a sequence (true only while it runs).
     pub(crate) run_inside: bool,
+    /// Keys typed in it closed a question whose yes sends ([`App::typed_on`]): an `Enter` in the
+    /// composer after them is a new line.
+    pub(crate) typed_on: bool,
     /// What is left of it to run.
     left: Left,
 }
@@ -194,7 +197,7 @@ impl App {
             if self.burst.paste {
                 self.burst.paste_at = Some(now);
             }
-            self.burst.paste = false;
+            (self.burst.paste, self.burst.typed_on) = (false, false);
         }
         changed
     }
@@ -214,6 +217,12 @@ impl App {
         if b.paste {
             b.paste_at = Some(now);
         }
+    }
+
+    /// An `Enter` in the composer after keys of its burst closed a question whose yes sends: a new
+    /// line, never a send of the text they changed.
+    pub(super) fn enter_after_typed_on(&self) -> bool {
+        self.burst.typed_on
     }
 
     /// An `Enter` in pasted text: a new line, and the word that pasted text is not sent.

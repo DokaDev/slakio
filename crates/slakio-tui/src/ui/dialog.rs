@@ -81,7 +81,8 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     let h = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect::new(area.x + (area.width - w) / 2, area.y + area.height.saturating_sub(h) / 2, w, h);
     let footer = match d.question.sends() {
-        // Only `Enter` sends, and `Esc` goes back: `y`, `n` and the focus keys answer nothing.
+        // Only `Enter` sends, and `Esc` goes back; the focus keys answer nothing, and typing
+        // (`y`, `n` too) goes back to the text.
         true => Msg::DialogSendKeys { no: no.clone(), yes: yes.clone() },
         false => Msg::DialogKeys { no: no.clone(), yes: yes.clone() },
     };

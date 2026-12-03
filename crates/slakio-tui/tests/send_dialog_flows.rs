@@ -1,7 +1,8 @@
 //! The questions a message sent from the composer may call for: the first send in a workspace
 //! asks once ("Enter now sends to Slack as you"), `Esc` sends nothing and asks again next time;
 //! only `Enter` sends, never from the keys that opened the question, from pasted text, nor
-//! within 300 ms of it or of any other key (a held `Enter`, `y`, a syllable typed on).
+//! within 300 ms of it or of any other key (a held `Enter`, `Tab`); typing on or a paste (`y`, a
+//! syllable, in the keys that opened it too) closes it, sends nothing and goes into the text.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -80,15 +81,15 @@ fn a_dialog_ignores_sending_keys_for_300ms_and_keys_of_the_opening_burst() {
     // method's commit, which joins the text).
     s.burst(vec![key(KeyCode::Enter), ch('\u{315B}')]);
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
-    // A held Enter every 50 ms, then `y`, then the jamo again: each held, each holding on.
+    // A held Enter every 50 ms, then Tab, then Left: each held, each holding on.
     for _ in 0..10 {
         s.d.now += Duration::from_millis(50);
         s.burst(vec![key(KeyCode::Enter)]);
     }
     s.d.now += Duration::from_millis(50);
-    s.burst(vec![ch('y')]);
+    s.burst(vec![key(KeyCode::Tab)]);
     s.d.now += Duration::from_millis(250);
-    s.burst(vec![ch('\u{315B}')]);
+    s.burst(vec![key(KeyCode::Left)]);
     assert_eq!(s.d.app.question(), Some(Question::FirstSend), "nothing answered");
     assert!(posts(&s).is_empty());
     // 300 ms after the last: Enter sends what the question asked about.
@@ -220,19 +221,19 @@ fn the_broadcast_dialog_has_no_plain_text_choice_and_esc_keeps_the_text() {
     assert!(screen.contains("[ Back to editing ]") && screen.contains("[ Send and notify ]"), "{screen}");
     assert_eq!(screen.matches("[ ").count(), 2, "{screen}");
     s.d.now += HOLD;
-    s.keys("t");
-    assert_eq!(s.d.app.question(), Some(Question::Broadcast), "t answers nothing");
+    s.keys("tab");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast), "Tab answers nothing");
     // Esc: back to editing, the text as typed, nothing sent.
     s.keys("esc");
     assert_eq!(s.d.app.question(), None);
     assert_eq!(s.d.app.mode(), Mode::Insert);
     assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "@channel deploy now");
     assert!(posts(&s).is_empty());
-    // The next Enter asks again; `n` answers nothing there, Esc goes back once more.
+    // The next Enter asks again; Left answers nothing there, Esc goes back once more.
     s.keys("enter");
     asked_broadcast(&s, 0);
     s.d.now += HOLD;
-    s.keys("n");
+    s.keys("left");
     asked_broadcast(&s, 0);
     s.keys("esc");
     assert_eq!(s.d.app.question(), None);
@@ -250,26 +251,17 @@ fn the_broadcast_dialog_has_no_plain_text_choice_and_esc_keeps_the_text() {
 }
 
 #[test]
-fn typing_on_or_pasting_never_answers_a_send_question_and_only_enter_says_yes() {
-    // The first send: the next line typed on, a key every 150 ms, then its Enter.
+fn keys_that_type_no_character_never_answer_a_send_question_and_only_enter_says_yes() {
+    // The first send: the keys that move the focus and others that type no character, each
+    // after a pause: none answers, and each holds the yes for 300 ms more.
     let mut s = Scripted::asking();
     s.writing("backend");
     s.type_text("note one");
     s.keys("enter");
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
     assert!(s.d.screen().contains("Enter Send \u{B7} Esc Back to editing"), "{}", s.d.screen());
-    for c in "call mom".chars() {
-        s.d.now += Duration::from_millis(150);
-        s.burst(vec![ch(c)]);
-    }
-    s.d.now += Duration::from_millis(150);
-    s.burst(vec![key(KeyCode::Enter)]);
-    assert_eq!(s.d.app.question(), Some(Question::FirstSend), "typing on answers nothing");
-    assert!(posts(&s).is_empty());
-    // `y`, its jamo and a syllable holding it, `n`, and the keys that moved the focus: each
-    // after a pause, none answers, and each holds the yes for 300 ms more.
-    let keys = [ch('y'), ch('\u{315B}'), ch('\u{C694}'), ch('n'), key(KeyCode::Tab), key(KeyCode::Left)];
-    for k in keys.into_iter().chain([key(KeyCode::Right), ch('h'), ch('l')]) {
+    let keys = [KeyCode::Tab, KeyCode::Left, KeyCode::Right, KeyCode::Up, KeyCode::Backspace, KeyCode::Delete];
+    for k in keys.map(key) {
         s.d.now += HOLD;
         s.burst(vec![k.clone()]);
         assert_eq!(s.d.app.question(), Some(Question::FirstSend), "{k:?} answers nothing");
@@ -283,18 +275,15 @@ fn typing_on_or_pasting_never_answers_a_send_question_and_only_enter_says_yes() 
     s.burst(vec![key(KeyCode::Enter)]);
     assert_eq!(s.d.app.question(), None);
     assert_eq!(sent_texts(&s), ["note one"]);
-    // A broadcast: a burst read as pasted, with an Enter in it, or a bracketed paste and an
-    // Enter, answers nothing; Esc goes back to editing.
+    // A broadcast: an Enter read with an arrow before it (pasted, as a burst with a key that
+    // types no character before its Enter) answers nothing; Esc goes back to editing.
     let mut s = Scripted::posting();
     s.writing("backend");
     s.type_text("@here hi");
     s.keys("enter");
     asked_broadcast(&s, 0);
     s.d.now += HOLD;
-    let pasted = "ok so".chars().map(ch).chain([key(KeyCode::Enter)]).chain("xyzw".chars().map(ch));
-    s.burst(pasted.collect());
-    s.d.now += HOLD;
-    s.burst(vec![Term::Paste("y\n".to_string()), key(KeyCode::Enter)]);
+    s.burst(vec![key(KeyCode::Left), key(KeyCode::Enter)]);
     asked_broadcast(&s, 0);
     s.d.now += HOLD;
     s.keys("esc");
@@ -304,26 +293,117 @@ fn typing_on_or_pasting_never_answers_a_send_question_and_only_enter_says_yes() 
     assert!(posts(&s).is_empty());
 }
 
+/// What the focused pane's composer holds.
+fn composer(s: &Scripted) -> String {
+    s.d.app.focused_pane().unwrap().composer_text().to_string()
+}
+
+/// `who` typed on while a send question is open: the question is gone, nothing sent, the
+/// keyboard back in the composer, the status line says so.
+fn typed_on(s: &Scripted, sent: usize, who: &str) {
+    assert_eq!(s.d.app.question(), None, "{who}: the question is gone");
+    assert_eq!(posts(s).len(), sent, "{who}: nothing sent");
+    assert_eq!(s.d.app.mode(), Mode::Insert, "{who}");
+    assert!(s.d.status_line().contains("You kept writing: nothing was sent"), "{who}: {}", s.d.status_line());
+}
+
 #[test]
-fn a_bracketed_paste_holds_a_send_question_on_as_a_key_does() {
+fn korean_typed_on_over_the_first_send_or_broadcast_question_goes_into_the_text_and_sends_nothing() {
+    // The first send: Korean typed on, a syllable a key event every 150 ms, as an input method
+    // commits them (U+D655 U+C778 U+D588 U+C2B5 U+B2C8).
+    let mut s = Scripted::asking();
+    s.writing("backend");
+    s.type_text("note one ");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    let syllables = "\u{D655}\u{C778}\u{D588}\u{C2B5}\u{B2C8}";
+    for c in syllables.chars() {
+        s.d.now += Duration::from_millis(150);
+        s.burst(vec![ch(c)]);
+        typed_on(&s, 0, "first send");
+    }
+    assert_eq!(composer(&s), format!("note one {syllables}"), "every syllable, in order");
+    // Asked again; the last syllable and an Enter in one input: the syllable goes into the
+    // text, and that Enter is a new line, never a send.
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{B2E4}'), key(KeyCode::Enter)]);
+    typed_on(&s, 0, "first send, with an Enter");
+    assert_eq!(composer(&s), format!("note one {syllables}\u{B2E4}\n"));
+    // Asked once more, its yes sends the whole text, once.
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), [format!("note one {syllables}\u{B2E4}")]);
+    // A broadcast: jamo typed on (U+314B twice), the same.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("@here lunch");
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+    for _ in 0..2 {
+        s.d.now += Duration::from_millis(150);
+        s.burst(vec![ch('\u{314B}')]);
+        typed_on(&s, 0, "broadcast");
+    }
+    assert_eq!(composer(&s), "@here lunch\u{314B}\u{314B}");
+    s.d.now += HOLD;
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["<!here> lunch\u{314B}\u{314B}"]);
+}
+
+#[test]
+fn keys_typed_in_the_burst_that_opened_a_send_question_stay_in_the_text_and_nothing_is_sent() {
+    // The first send, opened by the Enter of `ok`, `t` and `h` read with it.
+    let mut s = Scripted::asking();
+    s.writing("backend");
+    s.type_text("ok");
+    s.burst(vec![key(KeyCode::Enter), ch('t'), ch('h')]);
+    typed_on(&s, 0, "first send");
+    assert_eq!(composer(&s), "okth");
+    // A broadcast, the same.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("@channel up");
+    s.burst(vec![key(KeyCode::Enter), ch('!')]);
+    typed_on(&s, 0, "broadcast");
+    assert_eq!(composer(&s), "@channel up!");
+    // Asked again by the next Enter, as for any message.
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+}
+
+#[test]
+fn a_paste_over_a_send_question_goes_into_the_text_and_sends_nothing() {
+    // A bracketed paste 250 ms after the first send's question opened.
     let mut s = Scripted::asking();
     s.writing("backend");
     s.type_text("pasted on");
     s.keys("enter");
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
-    // A paste 250 ms after it opened answers nothing, and an Enter 100 ms after the paste (350
-    // ms after the question opened) is held from the paste.
     s.d.now += Duration::from_millis(250);
-    s.burst(vec![Term::Paste("ok".to_string())]);
-    s.d.now += Duration::from_millis(100);
-    s.burst(vec![key(KeyCode::Enter)]);
-    assert_eq!(s.d.app.question(), Some(Question::FirstSend), "held from the paste");
-    assert!(posts(&s).is_empty());
-    // A pause, then Enter: yes, with the text as typed (the paste went nowhere).
+    s.burst(vec![Term::Paste(" and on\nmore".to_string())]);
+    typed_on(&s, 0, "bracketed paste");
+    assert_eq!(composer(&s), "pasted on and on\nmore");
+    // A paste without brackets, an Enter in it, over the broadcast question: every key in the
+    // text, the Enter a new line.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("@here hi");
+    s.keys("enter");
+    asked_broadcast(&s, 0);
     s.d.now += HOLD;
-    s.burst(vec![key(KeyCode::Enter)]);
+    let pasted = " ok so".chars().map(ch).chain([key(KeyCode::Enter)]).chain("xyzw".chars().map(ch));
+    s.burst(pasted.collect());
     assert_eq!(s.d.app.question(), None);
-    assert_eq!(sent_texts(&s), ["pasted on"]);
+    assert!(posts(&s).is_empty());
+    assert_eq!(composer(&s), "@here hi ok so\nxyzw");
 }
 
 #[test]

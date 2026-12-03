@@ -62,17 +62,60 @@ fn a_message_asked_about_debug_prints_no_text_or_ids() {
     assert!(printed.contains("chars") && printed.contains("Broadcast"), "{printed}");
 }
 
-#[test]
-fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
-    let now = Instant::now();
+/// An app booted over a backend that posts, and a conversation it lists (a message may be sent
+/// there).
+fn booted(now: Instant) -> (App, Target) {
     let mut app = App::new(Lang::En, Theme::terminal());
     app.connect(Capabilities { demo: false, read_only: true, reactions: true, messages: true });
-    // Booted, so a message may be sent to a conversation it lists.
     let boot = app.take_commands(now).remove(0).id;
     let snapshot = slakio_world::World::demo().snapshot().clone();
     app.on_backend(Envelope { generation: boot, event: Event::Booted(Box::new(snapshot)) }, now);
     let c = &app.model.conversations()[0];
     let target = Target::Conversation { workspace: c.workspace.clone(), conversation: c.id.clone() };
+    (app, target)
+}
+
+/// The posts `app` asked of the backend since last asked.
+fn posted(app: &mut App, now: Instant) -> Vec<String> {
+    let commands = app.take_commands(now).into_iter().map(|r| r.command);
+    commands.filter_map(|c| if let Command::Post(p) = c { Some(p.text.wire().to_string()) } else { None }).collect()
+}
+
+#[test]
+fn a_send_question_sends_the_text_as_it_was_when_it_opened_or_nothing() {
+    let now = Instant::now();
+    for changed in [true, false] {
+        let (mut app, target) = booted(now);
+        app.work.drafts.entry(&target).insert("as asked");
+        let pending = Pending {
+            target: target.clone(),
+            typed: Typed::new("as asked"),
+            widest: None,
+            confirmed: Broadcast::Plain,
+            again: None,
+            from_unknown: false,
+        };
+        app.ask_next(Ask { pending, next: vec![Question::FirstSend] }, now);
+        assert_eq!(app.question(), Some(Question::FirstSend));
+        if changed {
+            app.work.drafts.entry(&target).insert(" and more");
+        }
+        app.dialog = None;
+        app.answer_send(Question::FirstSend, true, now);
+        let held = app.work.drafts.get(&target).map(|c| c.text().to_string());
+        match changed {
+            // The draft changed while asked: its yes sends nothing, and the text stays.
+            true => assert_eq!((posted(&mut app, now), held.as_deref()), (vec![], Some("as asked and more"))),
+            false => assert_eq!((posted(&mut app, now), held.as_deref()), (vec!["as asked".to_string()], Some(""))),
+        }
+    }
+}
+
+#[test]
+fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
+    let now = Instant::now();
+    // Booted, so a message may be sent to a conversation it lists.
+    let (mut app, target) = booted(now);
     let echo = |state: EchoState| echo_at(state, target.clone());
     let id = echo(EchoState::Sending).client;
     let again = |app: &mut App| {

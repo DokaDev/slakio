@@ -14,7 +14,7 @@ mod posting;
 mod scripted;
 
 use posting::{
-    answer_post, answer_recheck, ch, fail_recheck, here, last_client, me, newest_ts, posts, push_live, rechecks,
+    answer_post, answer_recheck, ch, fail_recheck, here, key, last_client, me, newest_ts, posts, push_live, rechecks,
     refused, sent_texts, slack_message, unknown, wait,
 };
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
@@ -473,6 +473,47 @@ fn text_taken_from_a_row_not_known_still_asks_once_that_row_turned_out_sent() {
 /// What the focused pane's composer holds.
 fn composer(s: &Scripted) -> String {
     s.d.app.focused_pane().unwrap().composer_text().to_string()
+}
+
+#[test]
+fn korean_typed_on_over_the_send_again_question_keeps_every_syllable_and_sends_nothing() {
+    // Text taken back from a row not known, its Enter asks whether Slack may have it already.
+    let mut s = Scripted::posting();
+    sent(&mut s, "R4 take back", unknown());
+    s.keys("j j m i");
+    assert_eq!(composer(&s), "R4 take back");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    // Typed on in Korean, a syllable a key event every 150 ms (U+D655 U+C778 U+D588 U+C2B5
+    // U+B2C8), as an input method commits them: each one in the text, in order, none sent.
+    let syllables = "\u{D655}\u{C778}\u{D588}\u{C2B5}\u{B2C8}";
+    for c in syllables.chars() {
+        s.d.now += Duration::from_millis(150);
+        s.burst(vec![ch(c)]);
+        assert_eq!(s.d.app.question(), None, "{c:?}: the question is gone");
+        assert_eq!(s.d.app.mode(), Mode::Insert);
+    }
+    assert_eq!(posts(&s).len(), 1, "nothing more sent");
+    assert_eq!(composer(&s), format!("R4 take back{syllables}"));
+    assert!(s.d.status_line().contains("You kept writing: nothing was sent"), "{}", s.d.status_line());
+    // 300 ms later, an Enter and the input method's last syllable (U+B2E4) read together: the
+    // whole text goes, once (it is no longer the text taken back: not asked).
+    s.d.now += Duration::from_millis(300);
+    s.burst(vec![key(KeyCode::Enter), ch('\u{B2E4}')]);
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(sent_texts(&s), ["R4 take back".to_string(), format!("R4 take back{syllables}\u{B2E4}")]);
+    assert_eq!(composer(&s), "");
+    // A syllable and an Enter read together while it asks: the syllable in the text, and the
+    // Enter a new line, never a send of the changed text.
+    let mut s = Scripted::posting();
+    sent(&mut s, "R5 take back", unknown());
+    s.keys("j j m i enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{B2E4}'), key(KeyCode::Enter)]);
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(posts(&s).len(), 1, "nothing more sent");
+    assert_eq!(composer(&s), "R5 take back\u{B2E4}\n");
 }
 
 #[test]

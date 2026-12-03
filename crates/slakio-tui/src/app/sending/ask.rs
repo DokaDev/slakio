@@ -1,7 +1,8 @@
 //! The questions a message calls for before it is sent ([`Question::sends`]), asked one at a
 //! time in a fixed order, each holding the keys meant for before it ([`Dialog::sending`]): yes to
-//! the last sends it; `Esc` on any sends nothing (the text stays in the composer, and the next
-//! `Enter` asks again).
+//! the last sends it, the text as it was when the first was asked; `Esc` on any sends nothing
+//! (the text stays in the composer, and the next `Enter` asks again), and neither does typing on
+//! or a paste, which goes into the text ([`App::typed_on`]).
 
 use super::Ask;
 use crate::app::App;
