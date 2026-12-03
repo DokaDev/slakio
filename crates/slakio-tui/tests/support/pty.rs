@@ -136,6 +136,11 @@ impl Run {
     /// `:qa`, and the binary gone.
     pub fn quit(mut self) {
         self.type_bytes(b":qa\r");
+        self.ended();
+    }
+
+    /// The binary gone (it was asked to quit).
+    pub fn ended(mut self) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while self.child.try_wait().ok().flatten().is_none() {
             assert!(Instant::now() < deadline, "the binary did not quit");
