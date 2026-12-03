@@ -39,7 +39,8 @@ Copy > Copy as cURL, then run `slakio login --paste` and paste it (or
 messages: Enter in a composer sends what you wrote to Slack as your own
 account, as the Slack web client would (Ctrl+J adds a new line; a paste never
 sends). The first Enter in each workspace asks once; @here, @channel or
-@everyone ask first; more than 4,000 characters are not sent.
+@everyone ask first; more than 4,000 characters as sent (&, < and > count as
+more than one) are not sent.
 `:set messages=off` (or messages = \"off\" in the config file) stops sending at
 once; a sent message cannot be taken back from slakio yet.
 

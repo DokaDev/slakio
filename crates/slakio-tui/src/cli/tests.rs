@@ -67,4 +67,6 @@ fn the_help_says_writes_off_sends_no_message_and_no_reaction() {
     let messages = HELP.split_once("\nmessages: ").map(|(_, rest)| rest).expect("what is said of messages");
     let paragraph = messages.split("\n\n").next().unwrap_or_default();
     assert!(paragraph.lines().all(|l| l.chars().count() <= 80), "{paragraph}");
+    let said = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(said.contains("more than 4,000 characters as sent (&, < and > count as more than one)"), "{said}");
 }
