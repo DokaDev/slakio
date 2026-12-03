@@ -586,7 +586,7 @@ the other workspaces' parts are left as they are.
 ## Versioning
 
 Releases follow [Semantic Versioning](https://semver.org), as `0.0.PATCH` while slakio is
-early. The configuration format, key bindings and behavior may change in any
+early. The configuration format, key bindings and behaviour may change in any
 release before 1.0; the release notes say so.
 
 ## Build from source
