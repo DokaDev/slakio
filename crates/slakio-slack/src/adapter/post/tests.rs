@@ -432,3 +432,43 @@ fn a_thread_recheck_reads_replies_directly_never_the_kept_thread() {
         assert!(matches!(back.target, Target::Thread { thread, .. } if thread == r.root));
     });
 }
+
+#[test]
+fn a_thread_recheck_covers_only_once_slack_says_nothing_more_is_left() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.read(r.thread()).await;
+        let ts = r.posted(r.thread()).await.ts.expect("placed");
+        let oldest = minute_before(ts);
+        let (root, at, mine) = (r.root.to_string(), oldest.to_string(), ts.to_string());
+        let message = |ts: &str, user: &str| {
+            serde_json::json!({"type": "message", "ts": ts, "thread_ts": root, "user": user, "text": "x"})
+        };
+        // Replies come oldest first: a reply at the time asked from, on a first page that says
+        // more are left, is where the read starts, not a sign it reached back past it.
+        let first = serde_json::json!({"ok": true, "has_more": true, "response_metadata": {"next_cursor": "bmV4dA=="},
+            "messages": [message(&root, "U0OTHER"), message(&at, "U0OTHER")]});
+        let mut reply = message(&mine, "U0OTHER");
+        reply["client_msg_id"] = serde_json::json!(ID);
+        let last = serde_json::json!({"ok": true, "has_more": false, "messages": [reply]});
+        r.fake.fail_next("conversations.replies", Fault::Answer(first));
+        r.fake.fail_next("conversations.replies", Fault::Answer(last));
+        let since = r.fake.log().len();
+        let thread = r.thread();
+        let back = rechecked(&mut r, thread, Some(oldest)).await;
+        assert_eq!(asked(&r, since).len(), 2, "read on to the page that says nothing more is left");
+        assert!(back.covers);
+        assert!(back.messages.iter().any(|m| m.ts == ts), "the reply on the second page");
+        // Slack never says nothing more is left: five pages, and not covered.
+        let more = serde_json::json!({"ok": true, "has_more": true, "response_metadata": {"next_cursor": "bmV4dA=="},
+            "messages": [message(&at, "U0OTHER")]});
+        for _ in 0..RECHECK_PAGES {
+            r.fake.fail_next("conversations.replies", Fault::Answer(more.clone()));
+        }
+        let since = r.fake.log().len();
+        let thread = r.thread();
+        let back = rechecked(&mut r, thread, Some(oldest)).await;
+        assert_eq!(asked(&r, since).len(), RECHECK_PAGES);
+        assert!(!back.covers, "not known");
+    });
+}
