@@ -17,6 +17,14 @@ pub struct Reacted {
     pub outcome: WriteOutcome,
 }
 
+/// The `detail` of a write refused before it left because the backend has not read its
+/// conversation this session (a sign-in again starts a new one): once read, it may go there.
+pub const UNREAD_CONVERSATION: &str = "a conversation not read this session";
+
+/// The `detail` of a reply refused before it left because the backend has not read its thread
+/// this session: once read, it may go there.
+pub const UNREAD_THREAD: &str = "a thread not read this session";
+
 /// How a write ended, as far as the backend can tell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteOutcome {

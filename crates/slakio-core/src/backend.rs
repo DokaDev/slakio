@@ -20,7 +20,7 @@ mod sections;
 mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
 pub use post::{Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked};
-pub use write::{Reacted, WriteOutcome, refused};
+pub use write::{Reacted, UNREAD_CONVERSATION, UNREAD_THREAD, WriteOutcome, refused};
 
 /// Which request an event answers. The UI bumps it for every new request of the same kind and
 /// drops events of an older one.
