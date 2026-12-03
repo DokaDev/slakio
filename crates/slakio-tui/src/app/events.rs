@@ -48,6 +48,11 @@ impl App {
                     return false;
                 }
                 self.tips.hush();
+                // A question whose yes sends reads the key itself: no binding, no jamo mapping.
+                if self.asks_to_send() {
+                    self.send_question_key(key, now);
+                    return true;
+                }
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
                 // several keys, each resolved where the previous one left off.

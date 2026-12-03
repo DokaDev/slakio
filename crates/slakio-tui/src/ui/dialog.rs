@@ -74,7 +74,12 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     );
     let h = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect::new(area.x + (area.width - w) / 2, area.y + area.height.saturating_sub(h) / 2, w, h);
-    let footer = app.i18n.msg(&Msg::DialogKeys { no: no.clone(), yes: yes.clone() }).to_string();
+    let footer = match d.question.sends() {
+        // Only `Enter` sends, and `Esc` goes back: `y`, `n` and the focus keys answer nothing.
+        true => Msg::DialogSendKeys { no: no.clone(), yes: yes.clone() },
+        false => Msg::DialogKeys { no: no.clone(), yes: yes.clone() },
+    };
+    let footer = app.i18n.msg(&footer).to_string();
     let inner = modal(f, app, rect, &app.i18n.label(title), &footer);
     let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
     f.render_widget(Paragraph::new(lines), inner);

@@ -47,7 +47,7 @@ fn a_send_question_drops_the_keys_that_opened_it_and_holds_sending_ones_for_300m
 }
 
 #[test]
-fn a_send_question_takes_a_no_at_once_and_a_yes_after_300ms() {
+fn a_send_question_takes_a_no_at_once_and_only_enter_as_its_yes_after_300ms() {
     let at = Instant::now();
     let ms = |n: u64| at + Duration::from_millis(n);
     // Each opened by an Enter; what follows comes in inputs of its own.
@@ -56,20 +56,30 @@ fn a_send_question_takes_a_no_at_once_and_a_yes_after_300ms() {
         app.handle_events(vec![key(KeyCode::Enter)], at);
         app
     };
-    // Esc right after: back to editing at once.
+    // Esc, or Ctrl+C, right after: back to editing at once.
     let mut app = opened(Question::FirstSend);
     app.handle_events(vec![key(KeyCode::Esc)], ms(10));
     assert_eq!(app.question(), None);
-    // The focus moved to no: Enter is no, and is taken at once.
-    let mut app = opened(Question::Broadcast);
-    app.handle_events(vec![key(KeyCode::Tab)], ms(10));
-    app.handle_events(vec![key(KeyCode::Enter)], ms(20));
+    let mut app = opened(Question::FirstSend);
+    app.handle_events(vec![Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))], ms(10));
     assert_eq!(app.question(), None);
-    // `y` once the hold is over.
-    let mut app = opened(Question::SendAgain);
-    app.handle_events(vec![ch('y')], ms(300));
-    assert_eq!(app.question(), None);
-    // Any other question is not held.
+    for q in [Question::FirstSend, Question::Broadcast, Question::SendAgain] {
+        // The focus keys never move it off yes, `y` and `n` answer nothing, and each holds on.
+        let mut app = opened(q);
+        let mut t = 0;
+        for k in [key(KeyCode::Tab), key(KeyCode::Left), key(KeyCode::Right), ch('h'), ch('l'), ch('y'), ch('n')] {
+            t += 400;
+            app.handle_events(vec![k], ms(t));
+            assert_eq!(app.question(), Some(q));
+            assert!(app.dialog.is_some_and(|d| d.yes), "{q:?}: the focus stays on yes");
+        }
+        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 299));
+        assert_eq!(app.question(), Some(q), "{q:?}: held from the last key");
+        // Enter once the hold is over: yes.
+        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 299 + 300));
+        assert_eq!(app.question(), None, "{q:?}");
+    }
+    // Any other question is not held, and its keys are the key map's.
     let mut app = App::new(Lang::En, Theme::terminal());
     app.dialog = Some(Dialog::new(Question::Clear));
     app.handle_events(vec![ch('n')], at);

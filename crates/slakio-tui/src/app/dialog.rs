@@ -5,13 +5,17 @@
 //! `n` answer directly.
 //!
 //! A question whose yes sends ([`Question::sends`]) has the focus on yes instead (`Enter` sends,
-//! as it did in the composer), and is held against keys meant for what came before it: every key
-//! of the input that opened it is dropped, and so is an answer that sends within [`SEND_GUARD`]
-//! of it appearing, or of the last one dropped. A held `Enter`, or a syllable typed on whose
-//! jamo stands for `y`, never answers it.
+//! as it did in the composer), takes only a plain `Enter` (yes) and `Esc` or `Ctrl+C` (no, back
+//! to editing), and is held against keys meant for what came before it: every key of the input
+//! that opened it is dropped, no answer is taken from pasted text, and `Enter` only once
+//! [`SEND_GUARD`] passed since it appeared or since the last key it did not take. Any other key
+//! (`y`, `n`, a key that moves the focus, a jamo or syllable, the next line typed on) answers
+//! nothing and starts the hold again, so typing on or a held `Enter` never answers it.
 
 use super::{App, Effect};
 use crate::action::DialogAction;
+use crate::keymap::KeyChord;
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use std::time::{Duration, Instant};
 
 /// How long a question whose yes sends holds its sending answers after it appears, and after
@@ -81,21 +85,33 @@ impl Dialog {
         Self { question, yes: true, guard: Some(Guard { burst, until: now + SEND_GUARD }) }
     }
 
-    /// Answer `a`, from input `burst` at `now`, is taken. Any answer of the input that opened
-    /// the question is dropped; one that sends (`y`, or `Enter` on yes) before the hold ends is
-    /// dropped too and holds on for [`SEND_GUARD`] from it, as a held key repeats.
-    fn takes(&mut self, a: DialogAction, burst: u64, now: Instant) -> bool {
-        let yes = self.yes;
+    /// Answer `a`, from input `burst` (`pasted`: read as pasted text) at `now`, is taken. A
+    /// question whose yes sends takes nothing from the input that opened it nor from pasted
+    /// text, a no at once, and a yes only from `Enter` (the focus stays on it) once the hold
+    /// ended; whatever it does not take holds it for [`SEND_GUARD`] more, as a held key repeats.
+    fn takes(&mut self, a: DialogAction, burst: u64, pasted: bool, now: Instant) -> bool {
         let Some(g) = self.guard.as_mut() else { return true };
         if burst == g.burst {
             return false;
         }
-        let sends = a == DialogAction::Yes || (a == DialogAction::Choose && yes);
-        if sends && now < g.until {
+        let takes = !pasted
+            && match a {
+                DialogAction::No => true,
+                DialogAction::Choose => now >= g.until,
+                DialogAction::Yes | DialogAction::Toggle => false,
+            };
+        if !takes {
             g.until = now + SEND_GUARD;
-            return false;
         }
-        true
+        takes
+    }
+
+    /// A key that answers nothing came at `now`: a question whose yes sends holds it for
+    /// [`SEND_GUARD`] more.
+    fn hold(&mut self, now: Instant) {
+        if let Some(g) = self.guard.as_mut() {
+            g.until = now + SEND_GUARD;
+        }
     }
 }
 
@@ -105,10 +121,34 @@ impl App {
         self.dialog.map(|d| d.question)
     }
 
+    /// A question whose yes sends is asked: it takes the keys, not the key map
+    /// ([`App::send_question_key`]).
+    pub(super) fn asks_to_send(&self) -> bool {
+        self.key_context() == crate::keymap::Ctx::Dialog && self.dialog.is_some_and(|d| d.guard.is_some())
+    }
+
+    /// `key` at `now` while a question whose yes sends is asked: a plain `Enter` chooses (the
+    /// focus stays on yes), `Esc` or `Ctrl+C` says no; any other key answers nothing and holds
+    /// the question on (never a key of the key map, nor one a Hangul jamo stands for).
+    pub(super) fn send_question_key(&mut self, key: KeyChord, now: Instant) {
+        let a = match (key.code, key.mods) {
+            (KeyCode::Enter, KeyModifiers::NONE) => DialogAction::Choose,
+            (KeyCode::Esc, KeyModifiers::NONE) => DialogAction::No,
+            (KeyCode::Char('c'), KeyModifiers::CONTROL) => DialogAction::No,
+            _ => {
+                if let Some(d) = self.dialog.as_mut() {
+                    d.hold(now);
+                }
+                return;
+            }
+        };
+        self.answer(a, now);
+    }
+
     /// An answer to the question asked (`Tab` moves the focus between the answers).
     pub(super) fn answer(&mut self, a: DialogAction, now: Instant) {
         let Some(mut d) = self.dialog else { return };
-        if !d.takes(a, self.burst.id, now) {
+        if !d.takes(a, self.burst.id, self.burst.paste, now) {
             self.dialog = Some(d);
             return;
         }
