@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// What an empty composer says while it is written in.
-const EMPTY: &str = "Enter sends \u{b7} Ctrl+J new line";
+const EMPTY: &str = "Enter sends \u{b7} Ctrl+J newline";
 const TEXT: &str = "zq from the demo";
 
 /// A scratch directory of its own, removed when dropped.

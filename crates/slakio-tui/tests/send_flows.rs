@@ -662,17 +662,17 @@ fn the_empty_composer_in_insert_names_the_newline_key_that_works() {
     s.writing("backend");
     let composer =
         |s: &Scripted| s.d.screen().lines().find(|l| l.contains("\u{203A} ")).unwrap_or_default().to_string();
-    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J new line"), "{}", composer(&s));
+    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J newline"), "{}", composer(&s));
     // With the kitty keyboard protocol too: Ctrl+J is a new line in every terminal.
     s.d.app.keymap = slakio_tui::keymap::Keymap::new(true);
-    assert!(composer(&s).contains("Ctrl+J new line"), "{}", composer(&s));
+    assert!(composer(&s).contains("Ctrl+J newline"), "{}", composer(&s));
     // Gone once something is written.
     s.type_text("x");
-    assert!(!composer(&s).contains("new line"), "{}", composer(&s));
+    assert!(!composer(&s).contains("newline"), "{}", composer(&s));
     s.keys("ctrl+u");
     // In Korean.
     s.d.app.i18n = I18n::new(Lang::Ko);
-    assert!(composer(&s).contains("Ctrl+J \u{C904} \u{BC14}\u{AFC8}"), "{}", composer(&s));
+    assert!(composer(&s).contains("Ctrl+J \u{C904}\u{BC14}\u{AFC8}"), "{}", composer(&s));
     // While sending is off, Enter sends nothing: it says so instead.
     s.d.app.i18n = I18n::new(Lang::En);
     s.d.app.prefs.config.messages = "off".to_string();
@@ -699,4 +699,24 @@ fn the_insert_hints_offer_enter_send_only_while_a_message_may_be_sent() {
     assert!(!offered(&s), "{}", s.d.status_line());
     s.d.app.prefs.writes_env = None;
     assert!(offered(&s), "{}", s.d.status_line());
+}
+
+#[test]
+fn the_newline_key_reads_the_same_in_the_composer_and_the_status_line() {
+    // The words after `Ctrl+J`, up to the next hint or the end of the line.
+    let after = |line: &str| {
+        let rest = line.split("Ctrl+J ").nth(1).unwrap_or_default();
+        let end = [" \u{B7}", "\u{2502}", "  "].iter().filter_map(|p| rest.find(p)).min().unwrap_or(rest.len());
+        rest[..end].trim().to_string()
+    };
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        s.writing("backend");
+        let screen = s.d.screen();
+        let composer = screen.lines().find(|l| l.contains("\u{203A} ")).unwrap_or_default();
+        let (composer, status) = (after(composer), after(&s.d.status_line()));
+        assert!(!composer.is_empty(), "{screen}");
+        assert_eq!(composer, status, "{lang:?}:\n{screen}");
+    }
 }

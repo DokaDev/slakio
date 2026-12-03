@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 /// The first send's question.
 const FIRST_SEND: &str = "Enter now sends to Slack as you";
 /// What an empty composer says while it is written in.
-const EMPTY: &str = "Enter sends \u{b7} Ctrl+J new line";
+const EMPTY: &str = "Enter sends \u{b7} Ctrl+J newline";
 /// What an empty composer says while it is written in and sending is off.
 const SENDING_OFF: &str = "Sending is off: Enter keeps the text";
 /// The config every run gets: no icons, no cache (a test that wants one writes its own).

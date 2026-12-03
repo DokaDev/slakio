@@ -980,7 +980,7 @@
 "settings.label_messages" = "Messages"
 "settings.about_messages" = "Enter in a composer sends the message to Slack, as your account. off: nothing is sent (SLAKIO_WRITES=off too, for the run)."
 "composer.sending_off" = "Sending is off: Enter keeps the text"
-"composer.insert_hint" = "Enter sends · {newline} new line"
+"composer.insert_hint" = "Enter sends · {newline} newline"
 "composer.message_in" = "Message {name} · {workspace}"
 "composer.reply_to" = "Reply in thread · {name}"
 "composer.shared" = "shared with another organisation"

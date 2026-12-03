@@ -916,7 +916,7 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     s.keys("f1");
     let said = words(&s);
     assert_eq!(said.len(), 2, "{said:?}");
-    assert!(said[0].starts_with("Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904} \u{BC14}\u{AFC8}"), "{said:?}");
+    assert!(said[0].starts_with("Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904}\u{BC14}\u{AFC8}"), "{said:?}");
     assert!(said[1].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
 }
 

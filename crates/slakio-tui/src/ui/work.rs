@@ -389,7 +389,7 @@ fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, O
     true
 }
 
-/// What an empty composer says while it is written in: `Enter sends · Ctrl+J new line`, naming
+/// What an empty composer says while it is written in: `Enter sends · Ctrl+J newline`, naming
 /// the newline key that works in this terminal (one that needs a keyboard protocol it may not
 /// speak is never named); while sending is off, that `Enter` keeps the text.
 fn insert_hint(app: &App) -> String {
