@@ -72,6 +72,11 @@ impl App {
                 }
                 true
             }
+            // Pasted text answers no question whose yes sends: it holds it on, as a key would.
+            Event::Paste(_) if self.asks_to_send() => {
+                self.hold_send_question(now);
+                true
+            }
             Event::Paste(text) if self.key_context() == Ctx::Search => {
                 self.search_insert(&text, now);
                 true

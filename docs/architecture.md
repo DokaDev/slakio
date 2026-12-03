@@ -514,8 +514,8 @@ logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
 `outgoing::widest`), and a send of a message Slack may already have (sent before, and not known
 or not found). A send dialog reads its keys itself, not through the key map: only `Enter` sends
 and only `Esc` or `Ctrl+C` goes back to the text; it takes no answer from the input that opened
-it or from pasted text, and `Enter` only 300 ms after it opened or after the last other key, so
-typing on (`y`, a Hangul syllable, the next line) never answers it.
+it or from pasted text, and `Enter` only 300 ms after it opened or after the last other key or
+paste, so typing on (`y`, a Hangul syllable, the next line) never answers it.
 
 The wire text is made once, at send (`OutgoingText::from_typed`): `&`, `<` and `>` escaped, so
 nothing typed forms one of Slack's `<…>` sequences, and a broadcast word written as Slack's

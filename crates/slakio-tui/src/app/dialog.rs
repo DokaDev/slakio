@@ -9,8 +9,9 @@
 //! to editing), and is held against keys meant for what came before it: every key of the input
 //! that opened it is dropped, no answer is taken from pasted text, and `Enter` only once
 //! [`SEND_GUARD`] passed since it appeared or since the last key it did not take. Any other key
-//! (`y`, `n`, a key that moves the focus, a jamo or syllable, the next line typed on) answers
-//! nothing and starts the hold again, so typing on or a held `Enter` never answers it.
+//! (`y`, `n`, a key that moves the focus, a jamo or syllable, the next line typed on), and a
+//! bracketed paste, answers nothing and starts the hold again, so typing on, pasting or a held
+//! `Enter` never answers it.
 
 use super::{App, Effect};
 use crate::action::DialogAction;
@@ -135,14 +136,17 @@ impl App {
             (KeyCode::Enter, KeyModifiers::NONE) => DialogAction::Choose,
             (KeyCode::Esc, KeyModifiers::NONE) => DialogAction::No,
             (KeyCode::Char('c'), KeyModifiers::CONTROL) => DialogAction::No,
-            _ => {
-                if let Some(d) = self.dialog.as_mut() {
-                    d.hold(now);
-                }
-                return;
-            }
+            _ => return self.hold_send_question(now),
         };
         self.answer(a, now);
+    }
+
+    /// Something that answers nothing came at `now` while a question whose yes sends is asked (a
+    /// key it does not take, or pasted text): its yes is held for [`SEND_GUARD`] more.
+    pub(super) fn hold_send_question(&mut self, now: Instant) {
+        if let Some(d) = self.dialog.as_mut() {
+            d.hold(now);
+        }
     }
 
     /// An answer to the question asked (`Tab` moves the focus between the answers).

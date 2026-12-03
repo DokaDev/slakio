@@ -260,6 +260,28 @@ fn typing_on_or_pasting_never_answers_a_send_question_and_only_enter_says_yes() 
 }
 
 #[test]
+fn a_bracketed_paste_holds_a_send_question_on_as_a_key_does() {
+    let mut s = Scripted::asking();
+    s.writing("backend");
+    s.type_text("pasted on");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    // A paste 250 ms after it opened answers nothing, and an Enter 100 ms after the paste (350
+    // ms after the question opened) is held from the paste.
+    s.d.now += Duration::from_millis(250);
+    s.burst(vec![Term::Paste("ok".to_string())]);
+    s.d.now += Duration::from_millis(100);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend), "held from the paste");
+    assert!(posts(&s).is_empty());
+    // A pause, then Enter: yes, with the text as typed (the paste went nowhere).
+    s.d.now += HOLD;
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(sent_texts(&s), ["pasted on"]);
+}
+
+#[test]
 fn the_first_send_question_names_the_workspace_and_a_reply_as_one() {
     // A thread reply, and the workspace named: the yes is kept for it.
     let mut s = Scripted::asking();
