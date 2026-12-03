@@ -6,7 +6,7 @@ use super::*;
 use crate::adapter::serve;
 use crate::governor::{FakeClock, Governor, Limits};
 use crate::request::Endpoints;
-use slakio_core::backend::{BackendHandle, FailKind, RECHECK_PAGES, Rechecked};
+use slakio_core::backend::{BackendHandle, FailKind, RECHECK_PAGES, Rechecked, UNREAD_CONVERSATION, UNREAD_THREAD};
 use slakio_core::model::{ClientMsgId, ConversationId, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_core::secret::Credentials;
@@ -169,6 +169,38 @@ fn a_post_for_another_workspace_an_unread_conversation_or_unread_thread_is_refus
         // Its own workspace and a conversation read: sent; a thread read, a reply under it too.
         assert_eq!(r.posted(r.at(&r.channel)).await.outcome, WriteOutcome::Applied);
         r.read(r.thread()).await;
+        assert_eq!(r.posted(r.thread()).await.outcome, WriteOutcome::Applied);
+        assert_eq!(r.posts(), 2);
+    });
+}
+
+/// The detail post `e` was refused with, nothing sent.
+fn unsent_detail(e: &Envelope) -> Option<String> {
+    match &e.event {
+        Event::Posted(p) => match &p.outcome {
+            WriteOutcome::Refused { kind: FailKind::ReadOnly, detail } if p.ts.is_none() => Some(detail.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn a_post_refused_for_a_place_not_read_says_which_and_a_read_of_one_message_there_lets_it_go() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        // Never read: refused, saying it was not read (what the app reads again for).
+        let e = r.ask(post(r.at(&r.channel))).await;
+        assert_eq!(unsent_detail(&e).as_deref(), Some(UNREAD_CONVERSATION), "{e:?}");
+        // One message of it read again (as the app does after such a refusal): the post goes.
+        let e = r.ask(Command::Reread { target: r.at(&r.channel), at: r.root }).await;
+        assert!(matches!(e.event, Event::History(_)), "{e:?}");
+        assert_eq!(r.posted(r.at(&r.channel)).await.outcome, WriteOutcome::Applied);
+        // A reply under a thread not read: refused, saying so; its own message read, it goes.
+        let e = r.ask(post(r.thread())).await;
+        assert_eq!(unsent_detail(&e).as_deref(), Some(UNREAD_THREAD), "{e:?}");
+        let e = r.ask(Command::Reread { target: r.thread(), at: r.root }).await;
+        assert!(matches!(e.event, Event::History(_)), "{e:?}");
         assert_eq!(r.posted(r.thread()).await.outcome, WriteOutcome::Applied);
         assert_eq!(r.posts(), 2);
     });

@@ -12,7 +12,9 @@
 use super::Session;
 use crate::client::{Client, PostOutcome};
 use crate::request::PostCall;
-use slakio_core::backend::{Command, Envelope, Event, Generation, Post, Posted, Request, WriteOutcome};
+use slakio_core::backend::{
+    Command, Envelope, Event, Generation, Post, Posted, Request, UNREAD_CONVERSATION, UNREAD_THREAD, WriteOutcome,
+};
 use slakio_core::model::{Target, Ts};
 use std::sync::{Arc, PoisonError};
 use tokio::sync::mpsc;
@@ -31,12 +33,12 @@ pub(super) fn unsendable(client: &Client, session: &Session, request: &Request) 
     }
     let conversation = post.target.conversation();
     if !session.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(conversation) {
-        return Some("a conversation not read this session");
+        return Some(UNREAD_CONVERSATION);
     }
     if let Target::Thread { thread, .. } = &post.target {
         let read = session.threads_opened.lock().unwrap_or_else(PoisonError::into_inner);
         if !read.contains(&(conversation.clone(), *thread)) {
-            return Some("a thread not read this session");
+            return Some(UNREAD_THREAD);
         }
     }
     None

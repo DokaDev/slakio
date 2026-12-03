@@ -15,7 +15,9 @@ use super::Session;
 use crate::client::{Client, WriteOutcome as Sent};
 use crate::error::SlackError;
 use crate::request::WriteCall;
-use slakio_core::backend::{Capabilities, Command, Envelope, Event, Generation, Reacted, Request, WriteOutcome};
+use slakio_core::backend::{
+    Capabilities, Command, Envelope, Event, Generation, Reacted, Request, UNREAD_CONVERSATION, WriteOutcome,
+};
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ConversationId, Ts};
 use std::sync::{Arc, PoisonError};
@@ -48,7 +50,7 @@ pub(super) fn unsendable(
         return Some("not this backend's workspace");
     }
     if !session.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(conversation) {
-        return Some("a conversation not read this session");
+        return Some(UNREAD_CONVERSATION);
     }
     None
 }
