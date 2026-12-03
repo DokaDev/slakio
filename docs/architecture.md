@@ -513,13 +513,21 @@ sent (`outgoing::MESSAGE_MAX`: escaped, a broadcast word as Slack's sequence); e
 why. Then it asks, one dialog each and in this order: the first send in each workspace (a flag
 per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
 logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
-`outgoing::widest`), and a send of a message Slack may already have (sent before, and not known
-or not found). A send dialog reads its keys itself, not through the key map: only `Enter` sends
-and only `Esc` or `Ctrl+C` goes back to the text; it takes no answer from the input that opened
-it or from pasted text, and `Enter` only 300 ms after it opened or after the last other key or
-paste, so typing on (`y`, a Hangul syllable, the next line) never answers it. Right after the
-last yes, before the message goes, every check is made again (`App::may_send`, which also asks
-that the workspace is still signed in): a question may stay open while any of it changes.
+`outgoing::widest`), and a send of a message Slack may already have: text an Edit took back
+from a message sent before, not known or not found, while the draft still sends as the text it
+held right after that Edit (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`); any change
+to what it would send (typing, deleting, a paste) drops that mark for good, a later Edit of such
+a message marks the draft anew, and the message settling as sent keeps it. A send dialog reads
+its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
+to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
+only 300 ms after it opened or after the last other key. A key that types a character or a paste
+(`y`, a Hangul syllable or jamo, the next line typed on; in the input that opened it too) never
+answers it: the dialog goes, nothing is sent, and the keyboard goes back to the composer, where
+the text goes as typed (`App::typed_on`; an `Enter` later in that input is a new line). What a yes
+sends is the draft as it was when the dialog opened, only while the composer still holds it.
+Right after the last yes, before the message goes, every check is made again (`App::may_send`,
+which also asks that the workspace is still signed in): a question may stay open while any of it
+changes.
 
 The wire text is made once, at send (`OutgoingText::from_typed`): `&`, `<` and `>` escaped, so
 nothing typed forms one of Slack's `<…>` sequences, and a broadcast word written as Slack's
