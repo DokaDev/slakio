@@ -514,10 +514,12 @@ why. Then it asks, one dialog each and in this order: the first send in each wor
 per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
 logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
 `outgoing::widest`), and a send of a message Slack may already have: text an Edit took back
-from a message sent before, not known or not found, while the draft still sends as the text it
-held right after that Edit (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`); any change
-to what it would send (typing, deleting, a paste) drops that mark for good, a later Edit of such
-a message marks the draft anew, and the message settling as sent keeps it. A send dialog reads
+from a message sent before, not known or not found, when the draft sends as the text it held
+right after that Edit (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`). That is decided
+at the `Enter`, never on a change: a draft changed is a message of its own, one changed back (a
+letter typed and deleted, typing on over a dialog undone) asks again. The mark goes only with
+the text sent (`DraftStore::take`) or with the draft; a later Edit of such a message marks the
+draft anew, and the message settling as sent keeps it. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 300 ms after it opened or after the last other key. A key that types a character or a paste
