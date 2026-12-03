@@ -146,12 +146,13 @@ impl App {
 
     /// The text of message `client` back in its composer, as it was typed: in place of nothing,
     /// else after what is written there and a blank line. One not in Slack leaves its row; one
-    /// not known stays (and sending its text asks first). Where the composer may not be written
-    /// in, the text goes to the clipboard and the reason is said.
+    /// not known stays. Sending text taken from one not known, or not there (that is only what a
+    /// read showed), asks first, for every such message the draft took. Where the composer may
+    /// not be written in, the text goes to the clipboard and the reason is said.
     fn edit_unsent(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed) = (e.target.clone(), e.typed.text().to_string());
-        let unknown = matches!(e.state, EchoState::Unknown { .. });
+        let (unknown, absent) = (matches!(e.state, EchoState::Unknown { .. }), e.state == EchoState::Absent);
         if let Err(why) = self.can_compose(&target) {
             self.effects.push(Effect::Copy(typed));
             return self.info(why, now);
@@ -167,6 +168,9 @@ impl App {
         if unknown {
             self.work.drafts.took_from(&target, client);
         } else {
+            if absent {
+                self.work.drafts.took_absent(&target);
+            }
             self.sending.echoes.remove(client);
         }
         self.work.set_insert(true);

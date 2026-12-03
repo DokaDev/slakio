@@ -13,8 +13,9 @@
 //!    message with a word that notifies everyone in the conversation (`@here`, `@channel`,
 //!    `@everyone`: [`widest`] names the one that notifies the most) asks in every conversation,
 //!    DMs too, and only its yes lets the words notify; text taken back from a message not known
-//!    to have arrived asks whether to send it again, as Slack may have it. `Esc` on any sends
-//!    nothing, and the next `Enter` asks again.
+//!    to have arrived (any of them, when several were), or from one Slack did not show, asks
+//!    whether to send it again, as Slack may have it. `Esc` on any sends nothing, and the next
+//!    `Enter` asks again.
 //!
 //! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
 //! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
@@ -120,10 +121,16 @@ impl App {
         if widest.is_some() {
             next.push(Question::Broadcast);
         }
-        // The text of a message that may be in Slack already (its row still not known, or not
-        // there): asked again.
-        let from = self.work.drafts.source(&target).and_then(|c| self.sending.echoes.get(c));
-        let from_unknown = from.is_some_and(|e| matches!(e.state, EchoState::Unknown { .. } | EchoState::Absent));
+        // The text of a message that may be in Slack already (one Slack did not show, or one
+        // whose row is still not known, or not there): asked again.
+        let taken = self.work.drafts.taken(&target);
+        let maybe = |c: &ClientMsgId| {
+            self.sending
+                .echoes
+                .get(*c)
+                .is_some_and(|e| matches!(e.state, EchoState::Unknown { .. } | EchoState::Absent))
+        };
+        let from_unknown = taken.absent || taken.unknown.iter().any(maybe);
         if from_unknown {
             next.push(Question::SendAgain);
         }

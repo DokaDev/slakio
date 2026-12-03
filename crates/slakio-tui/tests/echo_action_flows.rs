@@ -246,6 +246,50 @@ fn edit_on_unknown_keeps_the_echo_and_sending_that_text_asks_first() {
 }
 
 #[test]
+fn edit_on_absent_and_every_edit_into_one_draft_keep_asking_before_a_send() {
+    // Not there, as far as Slack shows: Edit takes the row away, and sending its text asks first.
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "gone?", unknown());
+    wait(&mut s, Duration::from_secs(5));
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state_of(&s, &target, last_client(&s)), Some(EchoState::Absent));
+    s.d.now += HOLD;
+    s.keys("j j m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "gone?");
+    assert!(s.d.app.echoes(&target).is_empty(), "the row goes: its text is in the composer");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    assert_eq!(posts(&s).len(), 1);
+    // Back to editing keeps the mark: asked again, and its yes sends it, a message of its own.
+    s.d.now += HOLD;
+    s.keys("esc enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    s.d.now += HOLD;
+    s.keys("enter");
+    let all = posts(&s);
+    assert_eq!(all.len(), 2);
+    assert_ne!(all[1].client, all[0].client);
+    // Two messages not known taken back into one draft: one turns out sent, the other still asks.
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "first?", unknown());
+    let first = last_client(&s);
+    s.keys("i");
+    sent(&mut s, "second?", unknown());
+    let second = last_client(&s);
+    s.keys("j j m i esc j m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "first?\n\nsecond?");
+    wait(&mut s, Duration::from_secs(5));
+    fail_recheck(&mut s, FailKind::Network);
+    let mine = slack_message(Ts(newest_ts(&s).0 + 1_000_000), &me(&s, &target), "second?", Some(second));
+    answer_recheck(&mut s, vec![mine], true);
+    assert!(matches!(state_of(&s, &target, first), Some(EchoState::Unknown { .. })));
+    assert!(matches!(state_of(&s, &target, second), Some(EchoState::Sent { .. })));
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the first may be in Slack still");
+    assert_eq!(posts(&s).len(), 2);
+}
+
+#[test]
 fn m_s_acts_only_on_the_selected_failed_echo_and_has_the_first_key_guard() {
     let mut s = Scripted::posting();
     sent(&mut s, "alpha-one", not_in());
