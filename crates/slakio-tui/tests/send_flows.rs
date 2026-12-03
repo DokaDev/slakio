@@ -477,6 +477,42 @@ fn after_every_post_failure_r_and_any_backoff_send_nothing_more() {
 }
 
 #[test]
+fn a_post_that_failed_goes_to_the_error_log_as_its_kind_and_code_never_its_text() {
+    use slakio_tui::app::Effect;
+    let outcomes = [
+        WriteOutcome::Refused {
+            kind: FailKind::Api { code: "not_in_channel".to_string() },
+            detail: "not_in_channel\u{1b}[31m\nx".to_string(),
+        },
+        WriteOutcome::Unknown { kind: FailKind::Network, detail: "timed out".to_string() },
+    ];
+    for outcome in outcomes {
+        let mut s = Scripted::posting();
+        s.writing("backend");
+        s.type_text("SECRET-TEXT & <b>");
+        s.keys("enter");
+        s.d.app.take_effects();
+        answer_post(&mut s, outcome.clone(), None);
+        let logged: Vec<(&str, String)> = (s.d.app.take_effects().into_iter())
+            .filter_map(|e| match e {
+                Effect::Record { context, fault } => Some((context, fault.detail)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(logged.len(), 1, "{outcome:?}: {logged:?}");
+        let (context, detail) = &logged[0];
+        assert_eq!(*context, "post");
+        let want = match &outcome {
+            WriteOutcome::Refused { .. } => "Api { code: \"not_in_channel\" }: not_in_channel",
+            _ => "Network: timed out",
+        };
+        assert!(detail.starts_with(want), "{detail}");
+        assert!(!detail.chars().any(char::is_control), "{detail:?}");
+        assert!(!detail.contains("SECRET") && !detail.contains("&amp;"), "never the text: {detail}");
+    }
+}
+
+#[test]
 fn messages_off_keeps_the_text_and_says_why_and_writes_env_off_wins() {
     let mut s = Scripted::posting();
     s.d.app.prefs.config.messages = "off".to_string();
