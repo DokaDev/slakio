@@ -55,6 +55,19 @@ async fn drain(first: Event, events: &mut EventStream) -> (Vec<Event>, Option<io
     }
 }
 
+/// The burst `first` begins, taken by `app` and its first event run (the rest run in the turns
+/// after it); `true` when the screen may have changed. The error that ended the burst comes
+/// once all of it ran.
+async fn take_burst(first: Event, events: &mut EventStream, app: &mut App) -> io::Result<bool> {
+    let (burst, err) = drain(first, events).await;
+    app.take_events(burst, Instant::now());
+    if let Some(e) = err {
+        while app.next_event().is_some() {}
+        return Err(e);
+    }
+    Ok(app.next_event().unwrap_or(false))
+}
+
 /// The event loop: draw when something changed, then sleep until the next input event, signal,
 /// backend event or deadline of the app. With nothing to do it never wakes up.
 pub(crate) async fn run(
@@ -97,6 +110,12 @@ pub(crate) async fn run(
         if let Some(s) = stats.as_mut() {
             s.woke();
         }
+        // What is left of a burst runs first, an event a turn, as keys read one by one: the
+        // backend has its turn and a frame is drawn between them.
+        if let Some(changed) = app.next_event() {
+            redraw = changed;
+            continue;
+        }
         let deadline = [app.deadline(), saved.layout.deadline()].into_iter().flatten().min();
         let timer = async {
             match deadline {
@@ -108,14 +127,7 @@ pub(crate) async fn run(
             ev = events.next() => match ev {
                 // Every event already waiting is read with it: an Enter inside pasted text is
                 // told from one typed alone.
-                Some(Ok(first)) => {
-                    let (burst, err) = drain(first, &mut events).await;
-                    let changed = app.handle_events(burst, Instant::now());
-                    if let Some(e) = err {
-                        return Err(e);
-                    }
-                    changed
-                }
+                Some(Ok(first)) => take_burst(first, &mut events, &mut app).await?,
                 Some(Err(e)) => return Err(e),
                 // The input stream ended: nothing can ever ask to quit, so quit now.
                 None => break,

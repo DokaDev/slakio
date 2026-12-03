@@ -122,3 +122,31 @@ fn a_burst_fed_as_one_batch_is_read_before_any_of_it_runs() {
     assert!(app.handle_events(events, now));
     assert_eq!(composer(&app), "abcd\n", "nothing sent");
 }
+
+#[test]
+fn a_burst_runs_one_event_a_step_and_reads_as_one_until_its_last() {
+    let (mut app, _backend, now) = writing();
+    app.handle_events(keys("esc"), now);
+    // `:qa` and its Enter read together: a step a key, the command run by its Enter.
+    app.take_events(burst(&[text(":qa"), keys("enter")]), now);
+    let id = app.burst.id;
+    assert_eq!(app.next_event(), Some(true));
+    assert_eq!(app.key_context(), Ctx::CommandLine, "the first step ran the first key alone");
+    assert_eq!((app.next_event(), app.next_event()), (Some(true), Some(true)));
+    assert!(!app.quit, "nothing quits before the Enter");
+    assert_eq!(app.next_event(), Some(true));
+    assert!(app.quit, "the Enter ran the command typed before it in its burst");
+    assert_eq!(app.next_event(), None, "the burst is over");
+    assert_eq!(app.burst.id, id, "one number for the whole burst");
+    // Pasted text in the composer: pasted until its last event ran, its Enter a new line.
+    let (mut app, _backend, now) = writing();
+    app.take_events(burst(&[text("abcd"), keys("enter"), text("e")]), now);
+    for step in 0..5 {
+        assert_eq!(app.next_event(), Some(true));
+        assert!(app.burst.paste, "step {step}: still pasted text");
+    }
+    assert_eq!(app.next_event(), Some(true));
+    assert!(!app.burst.paste, "only while the burst runs");
+    assert_eq!(app.next_event(), None);
+    assert_eq!(composer(&app), "abcd\ne", "nothing sent");
+}

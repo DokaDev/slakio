@@ -1,6 +1,7 @@
 //! The real binary's `--demo` (network off) in a pseudo terminal: input read in bursts. Keys
-//! written together are read as one burst, and a key written after it, with nothing else to wake
-//! the binary, is still read at once. Unix only.
+//! written together are read as one burst, each run in a turn of its own (a frame drawn between
+//! them), and a key written after it, with nothing else to wake the binary, is still read at
+//! once. Unix only.
 
 #![cfg(unix)]
 
@@ -8,7 +9,7 @@
 mod pty;
 
 use pty::Run;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// A scratch directory of its own, removed when dropped.
@@ -48,4 +49,47 @@ fn a_key_after_a_burst_is_read_at_once() {
         run.wait_for("the command line closed", |s| !s.contains("COMMAND"));
     }
     run.quit();
+}
+
+/// The frames drawn, as the binary last wrote them to its stats file (none before it did).
+fn draws(stats: &Path) -> u64 {
+    let text = std::fs::read_to_string(stats).unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(text.trim()).ok().and_then(|v| v["draws"].as_u64()).unwrap_or(0)
+}
+
+#[test]
+fn a_command_and_its_enter_in_one_burst_runs_a_key_a_frame() {
+    let dir = std::env::temp_dir().join(format!("slakio-burst-qa-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = Scratch(dir);
+    let config = scratch.0.join("config.toml");
+    std::fs::write(&config, "icons = \"off\"\ncache = \"off\"\n").unwrap();
+    let (out, stats) = (scratch.0.join("typescript"), scratch.0.join("stats.json"));
+    let env = [("SLAKIO_NETWORK", "off"), ("SLAKIO_BENCH_STATS", stats.to_str().unwrap())];
+    let Some(mut run) = Run::spawn_with(&scratch.0, &config, &out, &env, (120, 40), "--demo") else { return };
+    run.wait_for("the demo", |s| s.contains("backend"));
+    // The count is written at most once a second: a key alone, a second after the last count
+    // written, has its frame written at once, so the count read next is the count drawn.
+    let written = (0..5).any(|_| {
+        let before = draws(&stats);
+        std::thread::sleep(Duration::from_millis(1500));
+        run.type_bytes(b"\x1b");
+        let asked = Instant::now();
+        while asked.elapsed() < Duration::from_secs(1) {
+            if draws(&stats) > before {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    });
+    assert!(written, "no frame of a key alone was counted");
+    std::thread::sleep(Duration::from_millis(300));
+    let drawn = draws(&stats);
+    // Written at once, as `tmux send-keys ":qa" Enter` writes them: each key runs in a turn of its
+    // own, a frame drawn after each but the Enter, which quits.
+    run.type_bytes(b":qa\r");
+    run.ended();
+    assert!(draws(&stats) >= drawn + 3, "a frame for `:`, `q` and `a`: {drawn} then {}", draws(&stats));
 }

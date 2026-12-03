@@ -13,12 +13,19 @@
 //! method's commit, which some terminals deliver after the Enter) join the text first, so they
 //! go with it to the conversation it is sent to; whatever follows them, an ASCII key typed after
 //! the Enter included, runs after the Enter (in the composer: the next draft).
+//!
+//! Judged whole, a burst still runs an event at a time ([`App::next_event`]), each in a turn of
+//! the binary's loop of its own, as keys read one by one: the backend has its turn and a frame
+//! is drawn between them, so a command typed after a key that asked the backend something sees
+//! its answer, and outside the composer and the send questions a burst does what its keys typed
+//! one by one do.
 
 use super::App;
 use super::composer::Composer;
 use crate::keymap::Ctx;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use slakio_core::i18n::{Label, Msg};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// The most printable keys on either side of an Enter that sends: an input method's commit.
@@ -38,7 +45,7 @@ pub(crate) enum Read {
 }
 
 /// The burst being handled, and when the last pasted one was read.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Burst {
     /// The burst's number, counted from the first.
     pub(crate) id: u64,
@@ -53,6 +60,17 @@ pub(crate) struct Burst {
     pub(crate) begun_inside: bool,
     /// The action running was resolved from such a sequence (true only while it runs).
     pub(crate) run_inside: bool,
+    /// What is left of it to run.
+    left: Left,
+}
+
+/// The events of the burst taken that have not run yet, when it was read, and how many of them
+/// come before the `Enter` that sends (a typed burst).
+#[derive(Default)]
+struct Left {
+    events: VecDeque<Event>,
+    at: Option<Instant>,
+    send_at: Option<usize>,
 }
 
 /// A key press (the only key events this app asks the terminal for).
@@ -107,19 +125,54 @@ pub(crate) fn read(events: &[Event]) -> Read {
 }
 
 impl App {
-    /// Handle the terminal events read together at `now` (one burst: every event already
-    /// waiting when the first arrived), in order, each as [`App::handle_event`] alone would,
-    /// except that an `Enter` in the composer sends only when the burst reads as typed
-    /// ([`read`]; else it is a new line), and the keys an input method commits right after an
-    /// `Enter` that sends run before it. `true` when the screen may have changed.
+    /// Handle the terminal events read together at `now` (one burst), in order, each as
+    /// [`App::handle_event`] alone would but for the burst's reading ([`App::take_events`]).
+    /// `true` when the screen may have changed.
     pub fn handle_events(&mut self, events: Vec<Event>, now: Instant) -> bool {
+        self.take_events(events, now);
+        let mut changed = false;
+        while let Some(c) = self.next_event() {
+            changed |= c;
+        }
+        changed
+    }
+
+    /// Take the terminal events read together at `now` (one burst: every event already waiting
+    /// when the first arrived), judged on the whole burst before any of it runs: an `Enter` in
+    /// the composer sends only when the burst reads as typed ([`read`]; else it is a new line),
+    /// and the keys an input method commits right after an `Enter` that sends run before it.
+    /// [`App::next_event`] runs them, one a call.
+    pub fn take_events(&mut self, events: Vec<Event>, now: Instant) {
+        debug_assert!(self.burst.left.events.is_empty(), "the burst before ran whole");
         let read = read(&events);
         self.begin_burst(read, now);
-        let changed = match read {
-            Read::SendAt(e) if !self.burst.paste => self.run_typed(events, e, now),
-            _ => self.run_events(events, now),
+        let send_at = match read {
+            Read::SendAt(e) if !self.burst.paste => Some(e),
+            _ => None,
         };
-        self.burst.paste = false;
+        self.burst.left = Left { events: events.into(), at: Some(now), send_at };
+    }
+
+    /// Run the next event of the burst taken, as [`App::handle_event`] alone would but for the
+    /// burst's reading; `None` once none is left. `Some(true)` when the screen may have changed.
+    pub fn next_event(&mut self) -> Option<bool> {
+        let now = self.burst.left.at?;
+        // The `Enter` that sends from the composer is next: the keys an input method commits
+        // right after it run first.
+        if self.burst.left.send_at == Some(0) && self.key_context() == Ctx::ComposerInsert {
+            let events = &mut self.burst.left.events;
+            let ime = events.iter().skip(1).take_while(|ev| committed(ev)).count();
+            if let Some(enter) = events.pop_front() {
+                events.insert(ime, enter);
+            }
+        }
+        let left = &mut self.burst.left;
+        left.send_at = left.send_at.and_then(|n| n.checked_sub(1));
+        let changed = left.events.pop_front().map(|ev| self.handle_one(ev, now));
+        if self.burst.left.events.is_empty() {
+            self.burst.left.at = None;
+            self.burst.paste = false;
+        }
         changed
     }
 
@@ -131,26 +184,6 @@ impl App {
         if b.paste {
             b.paste_at = Some(now);
         }
-    }
-
-    fn run_events(&mut self, events: Vec<Event>, now: Instant) -> bool {
-        events.into_iter().fold(false, |changed, ev| self.handle_one(ev, now) | changed)
-    }
-
-    /// A typed burst whose `Enter` at `e` sends: what comes before it runs first; then, where it
-    /// sends from the composer, the keys right after it that an input method commits (outside
-    /// ASCII); then the `Enter`; then the rest.
-    fn run_typed(&mut self, mut events: Vec<Event>, e: usize, now: Instant) -> bool {
-        let mut after = events.split_off(e + 1);
-        let Some(enter) = events.pop() else { return false };
-        let mut changed = self.run_events(events, now);
-        if self.key_context() == Ctx::ComposerInsert {
-            let rest = after.split_off(after.iter().take_while(|ev| committed(ev)).count());
-            changed |= self.run_events(after, now);
-            after = rest;
-        }
-        changed |= self.handle_one(enter, now);
-        self.run_events(after, now) | changed
     }
 
     /// An `Enter` in pasted text: a new line, and the word that pasted text is not sent.
