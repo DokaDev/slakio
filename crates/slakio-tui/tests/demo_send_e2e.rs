@@ -15,8 +15,9 @@ use slakio_world::World;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// What an empty composer says while it is written in.
-const EMPTY: &str = "Enter sends \u{b7} Ctrl+J newline";
+/// What an empty composer says while it is written in: the test's terminal answers no query of
+/// the kitty keyboard protocol, so there `Shift+Enter` sends, as `Enter` does.
+const EMPTY: &str = "Shift+Enter sends here \u{b7} Ctrl+J newline";
 const TEXT: &str = "zq from the demo";
 
 /// A scratch directory of its own, removed when dropped.

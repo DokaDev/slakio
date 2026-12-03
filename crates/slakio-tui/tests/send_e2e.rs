@@ -27,8 +27,12 @@ use std::time::{Duration, Instant};
 
 /// The first send's question.
 const FIRST_SEND: &str = "Enter now sends to Slack as you";
-/// What an empty composer says while it is written in.
-const EMPTY: &str = "Enter sends \u{b7} Ctrl+J newline";
+/// What the first send's question and an empty composer written in say: the test's terminal
+/// answers no query of the kitty keyboard protocol, so there `Shift+Enter` sends, as `Enter` does.
+const SHIFT_ENTER: &str = "Shift+Enter sends here \u{b7} Ctrl+J newline";
+/// What an empty composer says while it is written in, as far as a narrow one shows it (the
+/// thread beside cuts the newline key).
+const EMPTY: &str = "Shift+Enter sends here";
 /// What an empty composer says while it is written in and sending is off.
 const SENDING_OFF: &str = "Sending is off: Enter keeps the text";
 /// The config every run gets: no icons, no cache (a test that wants one writes its own).
@@ -121,7 +125,7 @@ impl Machine {
         run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
         run.wait_for("its first page", |t| t.contains("Message #deploys") && !t.contains("Loading"));
         run.type_bytes(b"i");
-        run.wait_for("writing", |t| t.contains("INSERT") && (t.contains(EMPTY) || t.contains(SENDING_OFF)));
+        run.wait_for("writing", |t| t.contains("INSERT") && (t.contains(SHIFT_ENTER) || t.contains(SENDING_OFF)));
     }
 
     /// `slakio logout` as a user runs it.
@@ -205,6 +209,8 @@ fn answer(run: &mut Run, title: &str, key: &[u8]) {
 /// `Enter` in the composer, and the first send's question answered yes.
 fn send_first(run: &mut Run) {
     run.type_bytes(b"\r");
+    // The question says it too (the composer holds the text: not from there).
+    run.wait_for("Shift+Enter in the question", |t| t.contains(FIRST_SEND) && t.contains(SHIFT_ENTER));
     answer(run, FIRST_SEND, b"\r");
 }
 

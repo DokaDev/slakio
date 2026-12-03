@@ -71,6 +71,7 @@ const COMMANDS: Action = Action::CommandLine(CommandLineAction::Open);
 const HELP: Action = Action::Help(HelpAction::Open);
 const QUIT: Action = Action::App(AppAction::Quit);
 const WRITE: Action = Action::Pane(PaneAction::Insert);
+const SEND: Action = Action::Composer(ComposerAction::Send);
 const ESCAPE: Action = Action::Pane(PaneAction::Escape);
 const PREV_MSG: Action = Action::Pane(PaneAction::Prev);
 const NEXT_MSG: Action = Action::Pane(PaneAction::Next);
@@ -238,7 +239,7 @@ pub fn entries(place: Place) -> &'static [Hint] {
             One(ESCAPE, Label::HintCancel),
         ],
         Place::Insert => &[
-            One(Action::Composer(ComposerAction::Send), Label::HintSend),
+            One(SEND, Label::HintSend),
             One(Action::Composer(ComposerAction::Newline), Label::HintNewline),
             One(Action::Composer(ComposerAction::Leave), Label::HintStop),
         ],
@@ -257,6 +258,18 @@ pub fn key_label(km: &Keymap, action: Action, ctx: Ctx) -> Option<String> {
     plain.or(all.first()).map(|k| keys::label(k))
 }
 
+/// The keys shown for the composer's send (`shown`, from [`key_label`]): without the kitty
+/// keyboard protocol a terminal sends `Shift+Enter` as `Enter`, so where `Enter` sends,
+/// `Shift+Enter` is named with it (`Enter/Shift+Enter`) and no one takes it for a new line.
+fn with_shift_enter(km: &Keymap, action: Action, ctx: Ctx, shown: String) -> String {
+    let enter = parse_keys("enter").expect("`enter` parses");
+    if action != SEND || km.kitty() || !km.keys_for(action, ctx).contains(&enter) {
+        return shown;
+    }
+    let shift_enter = parse_keys("shift+enter").expect("`shift+enter` parses");
+    format!("{shown}/{}", keys::label(&shift_enter))
+}
+
 /// The entries of `place` with their keys, typed from `ctx`: (keys, label).
 pub fn resolve(km: &Keymap, place: Place, ctx: Ctx) -> Vec<(String, Label)> {
     resolve_offered(km, place, ctx, &|_| true)
@@ -270,7 +283,7 @@ pub fn resolve_offered(km: &Keymap, place: Place, ctx: Ctx, offers: &dyn Fn(Acti
         .iter()
         .filter(|h| !matches!(h, One(a, _) if !offers(*a)))
         .filter_map(|h| match *h {
-            One(a, l) => key_label(km, a, ctx).map(|k| (k, l)),
+            One(a, l) => key_label(km, a, ctx).map(|k| (with_shift_enter(km, a, ctx, k), l)),
             Pair(a, b, l) => Some((format!("{}/{}", key_label(km, a, ctx)?, key_label(km, b, ctx)?), l)),
             Leader(l) => {
                 let any = ctx.chain().iter().any(|c| km.bindings(*c).any(|(k, _)| k.len() > 1 && k[..1] == leader[..]));
@@ -317,8 +330,25 @@ mod tests {
         assert_eq!(pane, ["i", "k", "Esc", "Ctrl+R", "?", "Space"]);
         let insert: Vec<String> =
             resolve(&km, Place::Insert, Ctx::ComposerInsert).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(insert, ["Enter", "Ctrl+J", "Esc"], "never a key that needs the kitty protocol");
+        assert_eq!(insert, ["Enter/Shift+Enter", "Ctrl+J", "Esc"], "no newline key that needs the kitty protocol");
         assert_eq!(resolve(&km, Place::Welcome, Ctx::Root)[0].0, "Ctrl+Q");
+    }
+
+    #[test]
+    fn the_send_key_names_shift_enter_where_the_terminal_sends_it_as_enter() {
+        let insert = |km: &Keymap| -> Vec<String> {
+            resolve(km, Place::Insert, Ctx::ComposerInsert).into_iter().map(|(k, _)| k).collect()
+        };
+        // Without the kitty keyboard protocol `Shift+Enter` arrives as `Enter`: it sends too.
+        let plain = Keymap::new(false);
+        assert!(!plain.kitty());
+        assert_eq!(insert(&plain), ["Enter/Shift+Enter", "Ctrl+J", "Esc"]);
+        // With it `Shift+Enter` is a new line: the send key alone.
+        let kitty = Keymap::new(true);
+        assert!(kitty.kitty());
+        assert_eq!(insert(&kitty), ["Enter", "Ctrl+J", "Esc"]);
+        // Only the composer's send: elsewhere `Enter` is named alone.
+        assert_eq!(resolve(&plain, Place::CommandLine, Ctx::CommandLine)[0].0, "Enter");
     }
 
     #[test]

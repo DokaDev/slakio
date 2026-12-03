@@ -57,6 +57,12 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
         None => asked(app, d.question, text, inner_w),
     };
     let mut lines: Vec<Line> = wrap(&text, inner_w, 6).0.into_iter().map(|l| Line::styled(l, t.text())).collect();
+    // The first send, without the kitty keyboard protocol: `Shift+Enter` sends too.
+    if d.question == Question::FirstSend
+        && let Some(said) = super::work::shift_enter_sends(app)
+    {
+        lines.extend(wrap(&said, inner_w, 2).0.into_iter().map(|l| Line::styled(l, t.warning())));
+    }
     if d.question == Question::Icons {
         lines.push(Line::default());
         lines.push(Line::styled(PREVIEW, t.bold()).alignment(Alignment::Center));

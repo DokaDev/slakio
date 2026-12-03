@@ -475,6 +475,8 @@ pub enum Resolved {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keymap {
     bound: Vec<Bound>,
+    /// The kitty keyboard protocol is on: a key such as `Shift+Enter` reaches slakio as itself.
+    kitty: bool,
 }
 
 /// Without the kitty keyboard protocol (what a terminal is assumed to do until it says
@@ -497,11 +499,17 @@ impl Keymap {
                 action: b.action,
             })
             .collect();
-        Self { bound }
+        Self { bound, kitty: enhanced }
     }
 
     pub fn from_bound(bound: Vec<Bound>) -> Self {
-        Self { bound }
+        Self { bound, kitty: false }
+    }
+
+    /// Whether the kitty keyboard protocol is on. Without it a terminal sends `Shift+Enter` as
+    /// `Enter` (in a composer: send), and slakio cannot tell the two apart.
+    pub fn kitty(&self) -> bool {
+        self.kitty
     }
 
     pub fn all(&self) -> &[Bound] {

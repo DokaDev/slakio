@@ -153,7 +153,8 @@ impl Help {
 }
 
 /// What the composer's section says before its keys: while a message may be sent (`sending`),
-/// how (`Enter`; the newline key that works in this terminal, never one that needs a keyboard
+/// how (`Enter`, and `Shift+Enter` too without the kitty keyboard protocol, which sends it as
+/// `Enter`; the newline key that works in this terminal, never one that needs a keyboard
 /// protocol it may not speak; a paste never sends) and that a sent one cannot be taken back;
 /// else that `Enter` keeps the text. Nothing in other sections.
 fn notes(ctx: Ctx, km: &Keymap, i18n: &I18n, sending: bool) -> Vec<Row> {
@@ -162,7 +163,11 @@ fn notes(ctx: Ctx, km: &Keymap, i18n: &I18n, sending: bool) -> Vec<Row> {
     }
     let texts = if sending {
         let newline = key_label(km, Action::Composer(ComposerAction::Newline), ctx).unwrap_or_default();
-        vec![i18n.msg(&Msg::HelpSendKeys { newline }).to_string(), i18n.label(Label::HelpSendFinal).to_string()]
+        let keys = match km.kitty() {
+            true => Msg::HelpSendKeys { newline },
+            false => Msg::HelpSendKeysShiftEnter { newline },
+        };
+        vec![i18n.msg(&keys).to_string(), i18n.label(Label::HelpSendFinal).to_string()]
     } else {
         vec![i18n.label(Label::ComposerSendingOff).to_string()]
     };

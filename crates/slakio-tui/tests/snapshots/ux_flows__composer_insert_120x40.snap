@@ -41,4 +41,4 @@ expression: s
 │   # feed-draft-84          │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
 │   # feed-index-199      2  ││ › Hello there                                                                          │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
- INSERT  ▌A company › #backend                                   │ Enter send · Ctrl+J newline · Esc stop typing │ demo
+ INSERT  ▌A company › #backend                       │ Enter/Shift+Enter send · Ctrl+J newline · Esc stop typing │ demo

@@ -866,7 +866,8 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
             })
             .collect()
     };
-    let sends = "Enter sends; Ctrl+J adds a new line; a paste never sends.";
+    // This terminal (no kitty keyboard protocol) sends `Shift+Enter` as `Enter`.
+    let sends = "Enter and Shift+Enter send here; Ctrl+J adds a new line; a paste never sends.";
     let stays = "A sent message cannot be taken back from slakio yet.";
     for off in [false, true] {
         let mut s = Scripted::posting();
@@ -916,8 +917,47 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     s.keys("f1");
     let said = words(&s);
     assert_eq!(said.len(), 2, "{said:?}");
-    assert!(said[0].starts_with("Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904}\u{BC14}\u{AFC8}"), "{said:?}");
+    assert!(said[0].contains("Shift+Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904}\u{BC14}\u{AFC8}"), "{said:?}");
     assert!(said[1].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
+}
+
+/// The help's words on sending say what this terminal does with `Shift+Enter`: without the kitty
+/// keyboard protocol it sends, as `Enter` does; with the protocol they are the words of every
+/// terminal that tells it apart (no warning).
+#[test]
+fn help_says_shift_enter_sends_only_without_the_kitty_protocol() {
+    use slakio_core::i18n::{I18n, Lang};
+    use slakio_tui::keymap::{Ctx, Keymap};
+    let first = |s: &Scripted| -> String {
+        let rows = s.d.app.help_rows();
+        rows.into_iter()
+            .find_map(|r| match r {
+                Row::Note { ctx: Ctx::ComposerInsert, text } => Some(text),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    let cases = [
+        (false, "Enter and Shift+Enter send here; Ctrl+J adds a new line; a paste never sends."),
+        (true, "Enter sends; Ctrl+J adds a new line; a paste never sends."),
+    ];
+    for (kitty, want) in cases {
+        let mut s = Scripted::posting();
+        s.d.app.keymap = Keymap::new(kitty);
+        s.writing("backend");
+        s.keys("f1");
+        assert_eq!(first(&s), want, "kitty {kitty}");
+        let screen = s.d.screen();
+        assert!(screen.contains(want), "kitty {kitty}: drawn\n{screen}");
+        assert_eq!(screen.contains("Shift+Enter send"), !kitty, "kitty {kitty}\n{screen}");
+    }
+    // In Korean, without the protocol.
+    let mut s = Scripted::posting();
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    s.writing("backend");
+    s.keys("f1");
+    let ko = "\u{C5EC}\u{AE30}\u{C11C}\u{B294} Enter\u{C640} Shift+Enter \u{BAA8}\u{B450} \u{BCF4}\u{B0B4}\u{AE30}, Ctrl+J\u{B294} \u{C904}\u{BC14}\u{AFC8}";
+    assert!(first(&s).starts_with(ko), "{}", first(&s));
 }
 
 #[test]

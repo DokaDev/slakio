@@ -392,3 +392,45 @@ fn every_gate_is_checked_again_when_the_last_question_is_answered() {
         assert!(s.d.status_line().contains(says), "{what}: {}", s.d.status_line());
     }
 }
+
+/// Without the kitty keyboard protocol the first send's question says, under what it asks, that
+/// `Shift+Enter` sends here and which key makes a new line; with the protocol it says nothing of
+/// the kind. Its keys and its hold stay those of every send question.
+#[test]
+fn the_first_send_question_says_shift_enter_sends_only_without_the_kitty_protocol() {
+    use slakio_core::i18n::{I18n, Lang};
+    use slakio_tui::keymap::Keymap;
+    let warning = "\u{2502} Shift+Enter sends here \u{B7} Ctrl+J newline";
+    for kitty in [false, true] {
+        let mut s = Scripted::asking();
+        s.d.app.keymap = Keymap::new(kitty);
+        s.writing("backend");
+        s.type_text("first");
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+        let screen = s.d.screen();
+        assert!(screen.contains("Send this message to #backend in A company?"), "{screen}");
+        // In the question's box, right under what it asks.
+        let lines: Vec<&str> = screen.lines().collect();
+        let asked = lines.iter().position(|l| l.contains("Send this message to #backend")).expect("asked");
+        assert_eq!(lines[asked + 1].contains(warning), !kitty, "kitty {kitty}:\n{screen}");
+        assert_eq!(screen.contains("Shift+Enter"), !kitty, "kitty {kitty}:\n{screen}");
+        // Its keys: nothing within the hold, `Enter` after it sends.
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), Some(Question::FirstSend), "kitty {kitty}: held");
+        assert!(posts(&s).is_empty());
+        s.d.now += HOLD;
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), None);
+        assert_eq!(sent_texts(&s), ["first"], "kitty {kitty}");
+    }
+    // In Korean.
+    let mut s = Scripted::asking();
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    s.writing("backend");
+    s.type_text("first");
+    s.keys("enter");
+    let screen = s.d.screen();
+    let ko = "\u{2502} \u{C5EC}\u{AE30}\u{C11C}\u{B294} Shift+Enter\u{B3C4} \u{BCF4}\u{B0C5}\u{B2C8}\u{B2E4} \u{B7} Ctrl+J \u{C904}\u{BC14}\u{AFC8}";
+    assert!(screen.contains(ko), "{screen}");
+}

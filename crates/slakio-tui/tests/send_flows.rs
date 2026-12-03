@@ -662,10 +662,11 @@ fn the_empty_composer_in_insert_names_the_newline_key_that_works() {
     s.writing("backend");
     let composer =
         |s: &Scripted| s.d.screen().lines().find(|l| l.contains("\u{203A} ")).unwrap_or_default().to_string();
-    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J newline"), "{}", composer(&s));
+    // Without the kitty keyboard protocol `Shift+Enter` sends too, and it says so.
+    assert!(composer(&s).contains("\u{203A} Shift+Enter sends here \u{B7} Ctrl+J newline"), "{}", composer(&s));
     // With the kitty keyboard protocol too: Ctrl+J is a new line in every terminal.
     s.d.app.keymap = slakio_tui::keymap::Keymap::new(true);
-    assert!(composer(&s).contains("Ctrl+J newline"), "{}", composer(&s));
+    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J newline"), "{}", composer(&s));
     // Gone once something is written.
     s.type_text("x");
     assert!(!composer(&s).contains("newline"), "{}", composer(&s));
@@ -719,4 +720,46 @@ fn the_newline_key_reads_the_same_in_the_composer_and_the_status_line() {
         assert!(!composer.is_empty(), "{screen}");
         assert_eq!(composer, status, "{lang:?}:\n{screen}");
     }
+}
+
+/// Without the kitty keyboard protocol a terminal sends `Shift+Enter` as `Enter`, which sends: in
+/// Insert the composer says so, empty (on its own line) and while it holds text (on the hint
+/// line), with the newline key that works there. With the protocol `Shift+Enter` is a new line:
+/// no warning. While sending is off nothing is sent, so nothing warns either.
+#[test]
+fn the_composer_says_shift_enter_sends_only_without_the_kitty_protocol() {
+    use slakio_tui::keymap::Keymap;
+    let composer =
+        |s: &Scripted| s.d.screen().lines().find(|l| l.contains("\u{203A} ")).unwrap_or_default().to_string();
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    // Not active: what a terminal is taken to do until it answers the protocol's query.
+    assert!(!s.d.app.keymap.kitty());
+    assert!(composer(&s).contains("\u{203A} Shift+Enter sends here \u{B7} Ctrl+J newline"), "{}", composer(&s));
+    s.type_text("half a th");
+    let hints = s.d.status_line();
+    assert!(hints.contains("Enter/Shift+Enter send \u{B7} Ctrl+J newline \u{B7} Esc stop typing"), "{hints}");
+    // In Korean, with text and empty.
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    let hints = s.d.status_line();
+    assert!(hints.contains("Enter/Shift+Enter \u{BCF4}\u{B0B4}\u{AE30} \u{B7} Ctrl+J"), "{hints}");
+    s.keys("ctrl+u");
+    let ko = "\u{C5EC}\u{AE30}\u{C11C}\u{B294} Shift+Enter\u{B3C4} \u{BCF4}\u{B0C5}\u{B2C8}\u{B2E4} \u{B7} Ctrl+J \u{C904}\u{BC14}\u{AFC8}";
+    assert!(composer(&s).contains(ko), "{}", composer(&s));
+    s.d.app.i18n = I18n::new(Lang::En);
+    // Active: `Shift+Enter` is a new line; no warning, empty or not.
+    s.d.app.keymap = Keymap::new(true);
+    assert!(composer(&s).contains("\u{203A} Enter sends \u{B7} Ctrl+J newline"), "{}", composer(&s));
+    assert!(!s.d.screen().contains("Shift+Enter"), "{}", s.d.screen());
+    s.type_text("half a th");
+    let hints = s.d.status_line();
+    assert!(hints.contains("Enter send \u{B7} Ctrl+J newline \u{B7} Esc stop typing"), "{hints}");
+    assert!(!s.d.screen().contains("Shift+Enter"), "{}", s.d.screen());
+    // Sending off, protocol not active: `Enter` keeps the text, so does `Shift+Enter`.
+    s.d.app.keymap = Keymap::new(false);
+    s.d.app.prefs.config.messages = "off".to_string();
+    assert!(!s.d.screen().contains("Shift+Enter"), "{}", s.d.screen());
+    s.keys("ctrl+u");
+    assert!(composer(&s).contains("Sending is off: Enter keeps the text"), "{}", composer(&s));
+    assert!(!s.d.screen().contains("Shift+Enter"), "{}", s.d.screen());
 }

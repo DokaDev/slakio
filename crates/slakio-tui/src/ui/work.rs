@@ -391,14 +391,29 @@ fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, O
 
 /// What an empty composer says while it is written in: `Enter sends · Ctrl+J newline`, naming
 /// the newline key that works in this terminal (one that needs a keyboard protocol it may not
-/// speak is never named); while sending is off, that `Enter` keeps the text.
+/// speak is never named), or without the kitty keyboard protocol that `Shift+Enter` sends
+/// ([`shift_enter_sends`]); while sending is off, that `Enter` keeps the text.
 fn insert_hint(app: &App) -> String {
     if !app.messages_allowed() {
         return app.i18n.label(Label::ComposerSendingOff).to_string();
     }
+    shift_enter_sends(app)
+        .unwrap_or_else(|| app.i18n.msg(&Msg::ComposerInsertHint { newline: newline_key(app) }).to_string())
+}
+
+/// The newline key that works in this terminal (`Ctrl+J`).
+fn newline_key(app: &App) -> String {
     let newline = Action::Composer(ComposerAction::Newline);
-    let newline = super::empty::key_of(app, newline, Ctx::ComposerInsert).unwrap_or_default();
-    app.i18n.msg(&Msg::ComposerInsertHint { newline }).to_string()
+    super::empty::key_of(app, newline, Ctx::ComposerInsert).unwrap_or_default()
+}
+
+/// Without the kitty keyboard protocol a terminal sends `Shift+Enter` as `Enter`, which sends,
+/// and slakio cannot tell the two apart: what the composer and the first send's question say of
+/// it (`Shift+Enter sends here · Ctrl+J newline`, with the newline key that works). `None` with
+/// the protocol on, where `Shift+Enter` is a new line.
+pub(super) fn shift_enter_sends(app: &App) -> Option<String> {
+    let said = || app.i18n.msg(&Msg::ComposerShiftEnterSends { newline: newline_key(app) }).to_string();
+    (!app.keymap.kitty()).then(said)
 }
 
 /// From this many characters (90 % of the most one message sends) the composer counts them.
