@@ -445,8 +445,8 @@ impl App {
                     self.info(Msg::Label(l), now);
                 }
             }
-            PaneAction::Next => self.work.step(1),
-            PaneAction::Prev => self.work.step(-1),
+            PaneAction::Next => self.step_messages(1),
+            PaneAction::Prev => self.step_messages(-1),
             PaneAction::HalfDown => self.work.step((page / 2).max(1)),
             PaneAction::HalfUp => self.work.step(-(page / 2).max(1)),
             PaneAction::PageDown => self.work.step(page),
@@ -476,6 +476,11 @@ impl App {
                 }
             }),
             PaneAction::Escape => self.escape(main_target),
+            // On the row of a message sent from here: that row's.
+            PaneAction::Copy | PaneAction::MessageMenu if self.echo_action(a, now) => {}
+            PaneAction::SendAgain | PaneAction::EditUnsent | PaneAction::DiscardUnsent | PaneAction::CheckAgain => {
+                self.echo_action(a, now);
+            }
             PaneAction::Copy => self.copy(now),
             PaneAction::OpenLink => self.open_link(now),
             PaneAction::Files => self.open_files(now),

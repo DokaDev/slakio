@@ -430,7 +430,7 @@ fn tag_style(app: &App) -> Style {
 }
 
 /// The text's column in the current density, for the rows under it.
-pub(super) fn indent(app: &App, w: usize) -> usize {
+pub(in crate::ui) fn indent(app: &App, w: usize) -> usize {
     if app.settings.compact {
         let chip_w = if app.settings.avatars { avatar::WIDTH + 1 } else { 0 };
         if w < STACKED_BELOW {

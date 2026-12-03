@@ -18,7 +18,7 @@
 use super::timelines::Timeline;
 use crate::mrkdwn::Block;
 use slakio_core::layout::PaneId;
-use slakio_core::model::{Message, Target, ThreadSummary, Ts, UserId};
+use slakio_core::model::{ClientMsgId, Message, Target, ThreadSummary, Ts, UserId};
 use slakio_core::sanitize::Safe;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -265,6 +265,13 @@ pub struct Pane {
     pub by_date: bool,
     /// The message a link opened, marked for a moment; until when, once the app's clock said.
     pub flash: Option<(Ts, Option<std::time::Instant>)>,
+    /// The row of a message sent from here (under the messages) selected instead of a message,
+    /// by the id it was sent with; it counts only while no message is selected.
+    pub echo: Option<ClientMsgId>,
+    /// The input that selected that row: its keys act on nothing there.
+    pub echo_burst: u64,
+    /// The rows of messages sent from here as drawn last, by drawing: the row, and whose.
+    pub echo_hits: RefCell<Vec<(u16, ClientMsgId)>>,
 }
 
 impl Pane {
@@ -301,6 +308,9 @@ impl Pane {
             jump: None,
             by_date: false,
             flash: None,
+            echo: None,
+            echo_burst: 0,
+            echo_hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -453,6 +463,7 @@ impl Pane {
     /// view.
     pub fn echoed(&mut self) {
         self.selected = None;
+        self.echo = None;
         self.visual = None;
         self.bottom.set(None);
         self.follow();

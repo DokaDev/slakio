@@ -60,6 +60,12 @@ impl Composer {
         self.cursor += clean.len();
     }
 
+    /// Add `s` after the whole text (as [`Composer::insert`] takes it), the cursor after it.
+    pub fn append(&mut self, s: &str) {
+        self.cursor = self.text.len();
+        self.insert(s);
+    }
+
     pub fn newline(&mut self) {
         self.insert("\n");
     }

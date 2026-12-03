@@ -62,7 +62,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(Pan
                     titles.push(((x, y), cells));
                 }
             }
-            _ => pane.hits.borrow_mut().clear(),
+            _ => {
+                pane.hits.borrow_mut().clear();
+                pane.echo_hits.borrow_mut().clear();
+            }
         }
     }
     for ((x, y), cells) in titles {
@@ -220,7 +223,10 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         super::glyph_cell(f.buffer_mut(), x, area.y, list::ICON_SHARED, t.title(focused));
     }
     let insert = focused && pane.insert;
-    draw_messages(f, app, pane, (layout.parts.messages, focused), now);
+    // The messages sent from here not settled yet under the messages, after the newest.
+    let messages = layout.parts.messages;
+    let sent = super::echoes::draw(f, app, pane, messages, focused);
+    draw_messages(f, app, pane, (Rect { height: messages.height - sent, ..messages }, focused), now);
     if !draw_divider(f, app, pane, (area, layout.parts.divider), (name, focused)) {
         return title_w;
     }

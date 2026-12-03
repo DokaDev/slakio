@@ -61,9 +61,9 @@ impl Help {
     }
 
     /// The rows now. With a filter, only the keys whose label or keys contain it (any case),
-    /// under their open sections. The actions that send a reaction only when `writes` (one may
-    /// be sent now).
-    pub fn rows(&self, km: &Keymap, i18n: &I18n, writes: bool) -> Vec<Row> {
+    /// under their open sections. An action that sends something only when `open` says its kind
+    /// of write may be sent now ([`App::write_open`]).
+    pub fn rows(&self, km: &Keymap, i18n: &I18n, open: &dyn Fn(Action) -> bool) -> Vec<Row> {
         let needle = self.filter.to_lowercase();
         let mut out = Vec::new();
         for ctx in self.order() {
@@ -94,9 +94,7 @@ impl Help {
             if ctx == Ctx::Root {
                 entries.extend(commands_only(km));
             }
-            if !writes {
-                entries.retain(|e| !matches!(e, Row::Entry { action, .. } if super::palette::react::writes(*action)));
-            }
+            entries.retain(|e| !matches!(e, Row::Entry { action, .. } if !open(*action)));
             if !needle.is_empty() {
                 entries.retain(|e| match e {
                     Row::Entry { label, keys, .. } => {
@@ -171,7 +169,7 @@ impl App {
             return;
         }
         let Some(mut h) = self.help.take() else { return };
-        let rows = h.rows(&self.keymap, &self.i18n, self.reactions_allowed());
+        let rows = h.rows(&self.keymap, &self.i18n, &|a| self.write_open(a));
         let page = h.height.get().max(1) as isize;
         match a {
             HelpAction::Open | HelpAction::Close => return,
@@ -221,7 +219,7 @@ mod tests {
         let km = Keymap::default();
         let i18n = I18n::new(Lang::En);
         let h = Help::new(Ctx::List);
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true);
         assert_eq!(rows[0], Row::Section { ctx: Ctx::List, open: true, count: rows_of(&rows, Ctx::List) });
         let next = rows
             .iter()
@@ -245,7 +243,7 @@ mod tests {
         let i18n = I18n::new(Lang::En);
         let mut h = Help::new(Ctx::List);
         h.filter = "HELP".into();
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true);
         assert!(rows.iter().all(|r| match r {
             Row::Entry { label, keys, .. } =>
                 i18n.label(*label).to_lowercase().contains("help") || keys.contains("help"),
@@ -253,7 +251,7 @@ mod tests {
         }));
         assert!(rows.iter().any(|r| matches!(r, Row::Entry { action: Action::Help(HelpAction::Open), .. })));
         h.filter = "no such key".into();
-        assert!(h.rows(&km, &i18n, true).is_empty());
+        assert!(h.rows(&km, &i18n, &|_| true).is_empty());
     }
 
     #[test]
@@ -261,13 +259,13 @@ mod tests {
         let km = Keymap::default();
         let i18n = I18n::new(Lang::En);
         let mut h = Help::new(Ctx::List);
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true);
         h.cursor = 2;
         h.set_open(&rows, false);
         assert_eq!(h.cursor, 0, "the cursor goes to the header");
-        let folded = h.rows(&km, &i18n, true);
+        let folded = h.rows(&km, &i18n, &|_| true);
         assert!(matches!(folded[0], Row::Section { open: false, .. }));
         h.set_open(&folded, true);
-        assert_eq!(h.rows(&km, &i18n, true), rows);
+        assert_eq!(h.rows(&km, &i18n, &|_| true), rows);
     }
 }

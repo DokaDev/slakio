@@ -79,14 +79,14 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
-        let writes = self.reactions_allowed();
+        let open = self.write_gates();
         if let Some(h) = self.help.as_mut() {
             let by = match m.kind {
                 MouseEventKind::ScrollDown => 1,
                 MouseEventKind::ScrollUp => -1,
                 _ => return false,
             };
-            let n = h.rows(&self.keymap, &self.i18n, writes).len();
+            let n = h.rows(&self.keymap, &self.i18n, &open).len();
             h.step(by, n);
             return true;
         }
@@ -211,6 +211,9 @@ impl App {
         let target = pane.target.clone();
         let parts = layout.parts;
         let hit = pane.hit(at.y).filter(|_| parts.messages.contains(at));
+        // The row of a message sent from here.
+        let echo = pane.echo_hits.borrow().iter().find(|(y, _)| *y == at.y).map(|(_, c)| *c);
+        let echo = echo.filter(|_| parts.messages.contains(at));
         let link = pane.links.borrow().iter().find(|l| l.y == at.y && (l.x0..l.x1).contains(&at.x)).cloned();
         // Just after the links moved, what is under the pointer may not be what was aimed at.
         let settled = pane.links_moved.get().is_none_or(|t| now.duration_since(t) >= LINK_SETTLE);
@@ -222,6 +225,9 @@ impl App {
                 self.info(why, now);
             }
             None => self.work.set_insert(false),
+        }
+        if let Some(client) = echo {
+            return self.select_echo(layout.id, client);
         }
         let Some(hit) = hit else { return };
         self.work.with_pane(|p, tl| {

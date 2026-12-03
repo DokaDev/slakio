@@ -201,6 +201,17 @@ pub enum PaneAction {
     CopyLink,
     /// Every action on the selected message, as a menu.
     MessageMenu,
+    /// The selected message sent from here that Slack refused, or does not show: send it again
+    /// (the same message; asked first when Slack may have it after all).
+    SendAgain,
+    /// The selected message sent from here and not in Slack (or not known to be): its text back
+    /// in the composer.
+    EditUnsent,
+    /// The selected message sent from here and not in Slack: drop it.
+    DiscardUnsent,
+    /// The selected message sent from here whose end or place is not known: read again whether
+    /// Slack has it.
+    CheckAgain,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).

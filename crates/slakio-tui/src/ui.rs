@@ -18,6 +18,7 @@
 
 pub mod activity;
 mod dialog;
+mod echoes;
 mod emoji_pick;
 mod empty;
 mod files;

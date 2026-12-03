@@ -154,7 +154,8 @@ impl App {
         if p.visual.take().is_some() {
             return;
         }
-        if p.selected.take().is_some() {
+        // A message selected, or the row of one sent from here: the selection goes.
+        if p.selected.take().is_some() | p.echo.take().is_some() {
             p.bottom.set(None);
             p.follow();
             return;

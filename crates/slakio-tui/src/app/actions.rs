@@ -9,7 +9,12 @@
 //! most in the message's workspace; they react as a chip click does ([`App::react_to`]). Copy
 //! link (`c`) builds the message's link from its workspace's address
 //! ([`crate::permalink::build`]), with no request, and copies it as `y` copies text.
+//!
+//! The row of a message sent from here and not settled yet offers its own table instead
+//! ([`super::sending::actions::ECHO_ACTIONS`]), by the same rules (its sending one only while
+//! messages may be sent).
 
+use super::sending::actions::{ECHO_ACTIONS, EchoKind};
 use super::{App, Effect};
 use crate::action::{Action, PaneAction};
 use crate::keymap::KeyChord;
@@ -49,6 +54,9 @@ pub struct ActionCtx {
     /// It is one of Slack's notices (someone joined, the topic was set): nobody wrote it, so it
     /// takes no reaction.
     pub notice: bool,
+    /// It is the row of a message sent from here, not settled yet: what is known of it (its
+    /// `writes`: a message may be sent now).
+    pub echo: Option<EchoKind>,
 }
 
 /// One action on a message.
@@ -71,12 +79,12 @@ pub struct MessageAction {
 }
 
 impl MessageAction {
-    const fn read(action: PaneAction, key: &'static str, direct: Option<&'static str>) -> Self {
+    pub(crate) const fn read(action: PaneAction, key: &'static str, direct: Option<&'static str>) -> Self {
         let enabled: fn(&ActionCtx) -> bool = always;
         Self { action: Action::Pane(action), key, direct, glyph: "", ascii: "", write: false, strip: false, enabled }
     }
 
-    const fn writes(mut self) -> Self {
+    pub(crate) const fn writes(mut self) -> Self {
         self.write = true;
         self
     }
@@ -86,7 +94,7 @@ impl MessageAction {
         self
     }
 
-    const fn when(mut self, enabled: fn(&ActionCtx) -> bool) -> Self {
+    pub(crate) const fn when(mut self, enabled: fn(&ActionCtx) -> bool) -> Self {
         self.enabled = enabled;
         self
     }
@@ -143,14 +151,17 @@ pub const MESSAGE_ACTIONS: &[MessageAction] = &[
     MessageAction::read(PaneAction::MessageMenu, "m", None).strip("\u{22EF}", "..."),
 ];
 
-/// The table's entry of `action`, if it is an action on a message.
+/// The tables' entry of `action`, if it is an action on a message (or on the row of one sent
+/// from here).
 pub fn message_action(action: Action) -> Option<&'static MessageAction> {
-    MESSAGE_ACTIONS.iter().find(|m| m.action == action)
+    MESSAGE_ACTIONS.iter().chain(ECHO_ACTIONS).find(|m| m.action == action)
 }
 
-/// The actions a message with `ctx` offers, in the table's order.
+/// The actions a message with `ctx` offers (the row of one sent from here: its own), in the
+/// table's order.
 pub fn offered(ctx: ActionCtx) -> impl Iterator<Item = &'static MessageAction> {
-    MESSAGE_ACTIONS.iter().filter(move |a| (a.enabled)(&ctx) && (!a.write || ctx.writes))
+    let table = if ctx.echo.is_some() { ECHO_ACTIONS } else { MESSAGE_ACTIONS };
+    table.iter().filter(move |a| (a.enabled)(&ctx) && (!a.write || ctx.writes))
 }
 
 impl App {
@@ -180,11 +191,16 @@ impl App {
             host: self.host_of(p.target.workspace()).is_some(),
             undo: self.undo_offered(),
             notice: m.system.is_some(),
+            echo: None,
         })
     }
 
-    /// [`App::action_ctx_of`] for the selected message of the active pane.
+    /// [`App::action_ctx_of`] for the selected message of the active pane (or the row of one
+    /// sent from here, when that is selected).
     pub(crate) fn action_ctx(&self) -> Option<ActionCtx> {
+        if let Some((_, e)) = self.echo_selected() {
+            return Some(self.echo_ctx(e));
+        }
         let (pane, i) = self.selected_message()?;
         let p = self.work.pane(pane)?;
         self.action_ctx_of(pane, self.work.timeline(p).items.get(i)?.ts)
@@ -195,11 +211,11 @@ impl App {
         self.jumps.hosts.iter().find(|(w, h)| w == ws && !h.is_empty()).map(|(_, h)| h.as_str())
     }
 
-    /// The palette and the help offer `action`: one that writes only while writes are allowed,
-    /// the undo only while there is one, copy link only where the address of the active pane's
-    /// workspace is known.
+    /// The palette and the help offer `action`: one that writes only while writes of its kind
+    /// are allowed ([`App::write_open`]), the undo only while there is one, copy link only where
+    /// the address of the active pane's workspace is known.
     pub(crate) fn action_offered(&self, action: Action) -> bool {
-        if super::palette::react::writes(action) && !self.reactions_allowed() {
+        if !self.write_open(action) {
             return false;
         }
         match action {

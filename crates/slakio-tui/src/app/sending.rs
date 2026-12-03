@@ -12,8 +12,9 @@
 //!    first message sent in a workspace asks once ([`crate::first_send`]; never in the demo); a
 //!    message with a word that notifies everyone in the conversation (`@here`, `@channel`,
 //!    `@everyone`: [`widest`] names the one that notifies the most) asks in every conversation,
-//!    DMs too, and only its yes lets the words notify. `Esc` on any sends nothing, and the next
-//!    `Enter` asks again.
+//!    DMs too, and only its yes lets the words notify; text taken back from a message not known
+//!    to have arrived asks whether to send it again, as Slack may have it. `Esc` on any sends
+//!    nothing, and the next `Enter` asks again.
 //!
 //! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
 //! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
@@ -21,10 +22,12 @@
 //! without a gesture of the user's, and a send's answer never reaches `r` or any backoff. Text
 //! that may not be in Slack counts as not sent: quitting asks first.
 
+pub mod actions;
 mod answered;
 mod ask;
 pub mod echo;
 mod recheck;
+mod select;
 mod words;
 
 use super::App;
@@ -117,32 +120,46 @@ impl App {
         if widest.is_some() {
             next.push(Question::Broadcast);
         }
-        let pending = Pending { target, typed, widest, confirmed: Broadcast::Plain, again: None, from_unknown: false };
+        // The text of a message that may be in Slack already (its row still not known, or not
+        // there): asked again.
+        let from = self.work.drafts.source(&target).and_then(|c| self.sending.echoes.get(c));
+        let from_unknown = from.is_some_and(|e| matches!(e.state, EchoState::Unknown { .. } | EchoState::Absent));
+        if from_unknown {
+            next.push(Question::SendAgain);
+        }
+        let pending = Pending { target, typed, widest, confirmed: Broadcast::Plain, again: None, from_unknown };
         self.ask_next(Ask { pending, next }, now);
     }
 
-    /// Send `pending` now: its text taken from the composer (a send again sends its echo's own),
-    /// made into what goes on the wire, and asked of the backend once with its id; its echo shows
-    /// it on its way. Nothing is sent when the composer no longer holds what was asked about, or
-    /// when its id may be in Slack already (a second send of one on its way, sent or not known).
+    /// Send `pending` now: its text taken from the composer (a send again sends its echo's own,
+    /// as it was sent), made into what goes on the wire, and asked of the backend once with its
+    /// id; its echo shows it on its way. Nothing is sent when the composer no longer holds what
+    /// was asked about, or when its id may be in Slack already (a second send of one on its way,
+    /// sent or not known).
     fn post(&mut self, pending: Pending, now: Instant) {
         let Pending { target, typed, confirmed, again, .. } = pending;
         let held = self.work.drafts.get(&target).map_or("", Composer::text);
         if again.is_none() && held != typed.text() {
             return;
         }
-        let Ok(text) = OutgoingText::from_typed(&typed, confirmed) else { return };
+        let text = match again {
+            // Its echo gone (settled or dropped since): nothing to send again.
+            Some(c) => self.sending.echoes.get(c).map(|e| e.text.clone()),
+            None => OutgoingText::from_typed(&typed, confirmed).ok(),
+        };
+        let Some(text) = text else { return };
         let client = again.unwrap_or_else(ClientMsgId::random);
         if !self.sending.echoes.may_post(client) {
             return;
         }
         if again.is_none() {
-            self.work.drafts.entry(&target).take();
+            self.work.drafts.take(&target);
         }
         let anchor = self.anchor(&target);
         let post = Post { target: target.clone(), text: text.clone(), client };
         let request = self.work.requests.ask(Some(target.workspace().clone()), Command::Post(Box::new(post)));
-        if let Some(p) = self.work.focused_mut().filter(|p| p.target == target) {
+        // From the composer: the view back to the newest (a row sent again stays selected).
+        if let Some(p) = self.work.focused_mut().filter(|p| p.target == target && again.is_none()) {
             p.echoed();
         }
         let state = EchoState::Sending;

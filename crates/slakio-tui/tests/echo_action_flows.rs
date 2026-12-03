@@ -1,0 +1,494 @@
+//! Messages sent from here and not settled yet, drawn under their conversation's messages (on
+//! their way, sent, not known, not there, refused), and what can be done with one: its row
+//! selected (`j` past the newest message, or a click), `m` offers send again (refused or not
+//! there; asked first when Slack may have it), edit (its text back in the composer), discard,
+//! check again (a read) and copy, in the which-key popup and the menu (`m m`) only. Never on a
+//! row not selected, never from the keys that selected it or right after it changed, and send
+//! again never while messages may not be sent.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/posting.rs"]
+mod posting;
+#[path = "support/scripted.rs"]
+mod scripted;
+
+use posting::{
+    answer_post, answer_recheck, ch, fail_recheck, here, last_client, me, newest_ts, posts, push_live, rechecks,
+    refused, sent_texts, slack_message, unknown, wait,
+};
+use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use scripted::Scripted;
+use slakio_core::backend::{Envelope, Event, FailKind, Generation, Page, WriteOutcome};
+use slakio_core::model::{ClientMsgId, Target, Ts};
+use slakio_tui::action::{Action, PaneAction, REGISTRY};
+use slakio_tui::app::dialog::Question;
+use slakio_tui::app::help::Row;
+use slakio_tui::app::palette::Item;
+use slakio_tui::app::sending::echo::{Check, EchoState};
+use slakio_tui::app::{Mode, WHICH_KEY_DELAY};
+use std::time::Duration;
+
+/// Past the hold of a question whose yes sends, and of a row that just changed.
+const HOLD: Duration = Duration::from_millis(400);
+
+/// "not_in_channel": refused, nothing sent.
+fn not_in() -> WriteOutcome {
+    refused(FailKind::Api { code: "not_in_channel".to_string() })
+}
+
+/// `text` sent to backend (opened first unless its composer is written in) and answered
+/// `outcome`, then out of the composer and past the hold.
+fn sent(s: &mut Scripted, text: &str, outcome: WriteOutcome) -> Target {
+    sent_at(s, text, outcome, None)
+}
+
+/// [`sent`], placed at `ts` when Slack's answer gives one.
+fn sent_at(s: &mut Scripted, text: &str, outcome: WriteOutcome, ts: Option<Ts>) -> Target {
+    if s.d.app.mode() != Mode::Insert {
+        s.writing("backend");
+    }
+    let target = here(s);
+    s.type_text(text);
+    s.keys("enter");
+    answer_post(s, outcome, ts);
+    s.keys("esc");
+    s.d.now += HOLD;
+    target
+}
+
+/// The state of the message sent with `client`.
+fn state_of(s: &Scripted, target: &Target, client: ClientMsgId) -> Option<EchoState> {
+    s.d.app.echoes(target).into_iter().find(|e| e.client == client).map(|e| e.state.clone())
+}
+
+/// The which-key popup after `m` and its wait.
+fn guide(s: &mut Scripted) -> String {
+    s.keys("m");
+    s.d.now += WHICH_KEY_DELAY;
+    let screen = s.d.screen();
+    s.keys("esc");
+    screen
+}
+
+/// The labels of the menu `m m` opens on the selected row (closed again).
+fn menu(s: &mut Scripted) -> Vec<(String, String)> {
+    s.keys("m m");
+    let rows = s.d.app.menu_rows();
+    s.keys("esc");
+    rows
+}
+
+/// How often `text` shows in the messages of the screen.
+fn shown(s: &Scripted, text: &str) -> usize {
+    s.d.screen().lines().filter(|l| l.contains(text) && !l.contains('\u{203A}')).count()
+}
+
+#[test]
+fn refused_keeps_the_text_as_failed_with_send_again_and_edit() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "keep me", not_in());
+    let screen = s.d.screen();
+    // Under the newest message: the text, and why it was not sent.
+    assert!(screen.contains("keep me"), "{screen}");
+    assert!(screen.contains("Not sent: You are not in this conversation: nothing was sent"), "{screen}");
+    assert_eq!(s.d.app.selected_echo(), None, "not selected by itself");
+    // `j` reaches it past the newest message, `k` goes back.
+    s.keys("j");
+    assert_eq!(s.d.app.selected_echo(), None, "the newest message first");
+    s.keys("j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    s.keys("k");
+    assert_eq!(s.d.app.selected_echo(), None);
+    let newest = s.d.app.focused_pane().unwrap().messages().len() - 1;
+    assert_eq!(s.d.app.focused_pane().unwrap().selected(), Some(newest));
+    s.keys("j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    assert_eq!(s.d.app.focused_pane().unwrap().selected(), None, "one selection at a time");
+    let guide = guide(&mut s);
+    for offered in ["Send again", "Edit", "Discard", "Copy the selected messages"] {
+        assert!(guide.contains(offered), "{offered} in:\n{guide}");
+    }
+    assert!(!guide.contains("Check again") && !guide.contains("React to message"), "{guide}");
+    let menu: Vec<String> = menu(&mut s).into_iter().map(|(_, label)| label).collect();
+    assert_eq!(menu, ["Send again", "Edit", "Discard", "Copy the selected messages"]);
+    // Send again: the same message, once more.
+    s.keys("m s");
+    assert_eq!(sent_texts(&s), ["keep me", "keep me"]);
+    assert_eq!(state_of(&s, &target, last_client(&s)), Some(EchoState::Sending));
+    answer_post(&mut s, not_in(), None);
+    s.d.now += HOLD;
+    // Edit: its text back in the composer, the row gone.
+    s.keys("m i");
+    assert_eq!(s.d.app.mode(), Mode::Insert);
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "keep me");
+    assert!(s.d.app.echoes(&target).is_empty());
+    s.keys("esc");
+    assert_eq!(s.d.app.selected_echo(), None);
+    assert!(!s.d.screen().contains("Not sent"), "{}", s.d.screen());
+}
+
+#[test]
+fn unknown_never_offers_send_again_until_absent_and_absent_asks_first() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "maybe", unknown());
+    let client = last_client(&s);
+    assert!(s.d.screen().contains("Not sure it was sent \u{B7} checking"), "{}", s.d.screen());
+    s.keys("j j");
+    assert_eq!(s.d.app.selected_echo(), Some(client));
+    let popup = guide(&mut s);
+    assert!(!popup.contains("Send again") && popup.contains("Edit"), "{popup}");
+    assert!(menu(&mut s).iter().all(|(_, l)| l != "Send again"));
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 1, "never sent again while it may be in Slack");
+    // The read covers its time without it: not there, as far as Slack shows.
+    wait(&mut s, Duration::from_secs(5));
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state_of(&s, &target, client), Some(EchoState::Absent));
+    assert!(s.d.screen().contains("Not sent, as far as Slack shows"), "{}", s.d.screen());
+    s.d.now += HOLD;
+    assert!(guide(&mut s).contains("Send again"));
+    // Send again asks first, and sends nothing until its yes.
+    s.keys("m s");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    assert!(s.d.screen().contains("Slack may already have this message. Send it again?"), "{}", s.d.screen());
+    assert_eq!(posts(&s).len(), 1);
+    s.d.now += HOLD;
+    s.keys("esc");
+    assert_eq!((s.d.app.question(), posts(&s).len()), (None, 1), "kept");
+    assert_eq!(state_of(&s, &target, client), Some(EchoState::Absent));
+    s.keys("m s");
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(posts(&s).len(), 2);
+    assert_eq!(posts(&s)[1].client, client, "the same message");
+}
+
+#[test]
+fn send_again_reuses_the_client_msg_id() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "again please", not_in());
+    let first = posts(&s);
+    s.keys("j j");
+    s.keys("m s");
+    let all = posts(&s);
+    assert_eq!(all.len(), 2, "sent again at once: it was refused, so it is not in Slack");
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!((all[1].client, all[1].text.wire()), (first[0].client, first[0].text.wire()));
+    assert_eq!(s.d.app.echoes(&target).len(), 1, "one message, sent twice");
+    // A second `m s` while it is on its way sends nothing.
+    s.d.now += HOLD;
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 2);
+    let at = Ts(newest_ts(&s).0 + 1_000_000);
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    assert!(matches!(s.d.app.echoes(&target)[0].state, EchoState::Sent { .. }));
+}
+
+#[test]
+fn edit_after_failed_restores_typed_text_and_reasks_for_channel() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    s.type_text("@channel standup <now>");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast));
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["<!channel> standup &lt;now&gt;"]);
+    answer_post(&mut s, not_in(), None);
+    // Something written meanwhile: the text comes after it, a blank line between.
+    s.type_text("draft");
+    s.keys("esc");
+    s.d.now += HOLD;
+    s.keys("j j m i");
+    assert_eq!(s.d.app.mode(), Mode::Insert);
+    let composer = s.d.app.focused_pane().unwrap().composer_text().to_string();
+    assert_eq!(composer, "draft\n\n@channel standup <now>", "as typed, never as sent");
+    assert!(s.d.app.echoes(&target).is_empty(), "the row goes: its text is in the composer");
+    // Sent again from the composer: the broadcast is asked again.
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast));
+    s.d.now += HOLD;
+    s.keys("esc");
+    assert_eq!(posts(&s).len(), 1);
+}
+
+#[test]
+fn edit_on_unknown_keeps_the_echo_and_sending_that_text_asks_first() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "lost?", unknown());
+    let client = last_client(&s);
+    s.keys("j j m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "lost?");
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Unknown { .. })), "kept, and still checked");
+    // Sending it asks first: Slack may have it already.
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    assert_eq!(posts(&s).len(), 1);
+    s.d.now += HOLD;
+    s.keys("esc");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "lost?");
+    s.keys("enter");
+    s.d.now += HOLD;
+    s.keys("enter");
+    let all = posts(&s);
+    assert_eq!(all.len(), 2);
+    assert_ne!(all[1].client, client, "a message of its own");
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Unknown { .. })));
+    // Its read later finds the first: it is sent, as any other.
+    wait(&mut s, Duration::from_secs(5));
+    let mine = slack_message(Ts(newest_ts(&s).0 + 1_000_000), &me(&s, &target), "lost?", Some(client));
+    answer_recheck(&mut s, vec![mine], true);
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Sent { .. })));
+}
+
+#[test]
+fn m_s_acts_only_on_the_selected_failed_echo_and_has_the_first_key_guard() {
+    let mut s = Scripted::posting();
+    sent(&mut s, "alpha-one", not_in());
+    let one = last_client(&s);
+    s.keys("i");
+    sent(&mut s, "bravo-two", not_in());
+    let two = last_client(&s);
+    // Nothing selected, or a message: nothing sent.
+    s.keys("m s");
+    s.keys("j m s");
+    assert_eq!(posts(&s).len(), 2);
+    // The key that selected the row and `m s` in one input: dropped.
+    s.burst(vec![ch('j'), ch('m'), ch('s')]);
+    assert_eq!(s.d.app.selected_echo(), Some(one));
+    assert_eq!(posts(&s).len(), 2, "keys of the input that selected it");
+    // Its own keys: only the selected row is sent again (and goes after the other).
+    s.keys("m s");
+    let all = posts(&s);
+    assert_eq!((all.len(), all[2].client), (3, one));
+    // Right after a row changed: dropped (one is refused again just now).
+    answer_post(&mut s, not_in(), None);
+    s.keys("k");
+    assert_eq!(s.d.app.selected_echo(), Some(two));
+    s.keys("m s");
+    let all = posts(&s);
+    assert_eq!((all.len(), all[3].client), (4, two), "two was refused long ago");
+    s.keys("k");
+    assert_eq!(s.d.app.selected_echo(), Some(one));
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 4, "one changed a moment ago");
+    s.d.now += HOLD;
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 5);
+    // A click on a row selects it; Esc lets go of it.
+    answer_post(&mut s, not_in(), None);
+    answer_post(&mut s, not_in(), None);
+    s.d.now += HOLD;
+    s.keys("esc");
+    assert_eq!(s.d.app.selected_echo(), None, "Esc lets go of it");
+    let screen = s.d.screen();
+    let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains("bravo-two")).expect("the row of two");
+    let x = line.split("bravo-two").next().unwrap_or_default().chars().count() as u16 + 2;
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y as u16);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x, y as u16);
+    s.pump();
+    assert_eq!(s.d.app.selected_echo(), Some(two));
+    assert_eq!(s.d.app.mode(), Mode::Normal);
+}
+
+#[test]
+fn m_l_checks_again_and_k_still_moves_up_in_the_menu() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "where?", unknown());
+    let client = last_client(&s);
+    wait(&mut s, Duration::from_secs(5));
+    fail_recheck(&mut s, FailKind::Network);
+    assert_eq!(state_of(&s, &target, client), Some(EchoState::Unknown { check: Check::Idle }));
+    assert!(s.d.screen().contains("Not sure it was sent"), "{}", s.d.screen());
+    assert!(!s.d.screen().contains("sent \u{B7} checking"), "{}", s.d.screen());
+    s.d.now += HOLD;
+    s.keys("j j");
+    let guide = guide(&mut s);
+    assert!(guide.contains("Check again"), "{guide}");
+    s.keys("m l");
+    assert_eq!(rechecks(&s).len(), 2, "read again at once (its end is long past)");
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Unknown { check: Check::Asked(_) })));
+    assert!(s.d.screen().contains("Not sure it was sent \u{B7} checking"), "{}", s.d.screen());
+    fail_recheck(&mut s, FailKind::Network);
+    s.d.now += HOLD;
+    // In the menu: `l` is its key; `k` is still up, `j` down.
+    let rows = menu(&mut s);
+    let labels: Vec<&str> = rows.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(labels, ["Edit", "Check again", "Copy the selected messages"]);
+    assert_eq!(rows[1].0, "l");
+    s.keys("m m");
+    let at = s.d.app.message_menu().map(|m| m.cursor).expect("the menu");
+    s.keys("j");
+    assert_eq!(s.d.app.message_menu().map(|m| m.cursor), Some(at + 1));
+    s.keys("k");
+    assert_eq!(s.d.app.message_menu().map(|m| m.cursor), Some(at), "k moves up");
+    assert_eq!(rechecks(&s).len(), 2, "nothing run");
+    s.keys("l");
+    assert!(s.d.app.message_menu().is_none());
+    assert_eq!(rechecks(&s).len(), 3);
+}
+
+#[test]
+fn echo_actions_are_offered_nowhere_while_messages_are_off() {
+    let is_send_again = |a: Action| a == Action::Pane(PaneAction::SendAgain);
+    for off in [false, true] {
+        let mut s = Scripted::posting();
+        sent(&mut s, "refused", not_in());
+        s.keys("j j");
+        if off {
+            s.d.app.prefs.config.messages = "off".to_string();
+        }
+        let on = !off;
+        // No strip on its row.
+        assert!(!s.d.screen().contains("[+]"), "{}", s.d.screen());
+        let guide = guide(&mut s);
+        assert_eq!(guide.contains("Send again"), on, "{guide}");
+        assert!(guide.contains("Edit") && guide.contains("Discard"), "{guide}");
+        assert_eq!(menu(&mut s).iter().any(|(_, l)| l == "Send again"), on);
+        // The palette.
+        s.keys(":");
+        s.type_text("again");
+        let items = s.d.app.palette_items();
+        s.keys("esc");
+        let listed =
+            items.iter().any(|i| matches!(i, Item::Action(i) | Item::Command(i) if is_send_again(REGISTRY[*i].action)));
+        assert_eq!(listed, on, "{items:?}");
+        // The help.
+        s.keys("?");
+        s.keys("/");
+        for c in "send again".chars() {
+            s.d.app.handle_event(Term::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)), s.d.now);
+        }
+        let rows = s.d.app.help_rows();
+        let listed = rows.iter().any(|r| matches!(r, Row::Entry { action, .. } if is_send_again(*action)));
+        assert_eq!(listed, on, "{rows:?}");
+        s.keys("esc esc");
+        // And its key sends nothing.
+        s.keys("m s");
+        assert_eq!(posts(&s).len(), 1 + usize::from(on));
+    }
+}
+
+#[test]
+fn echo_before_answer_and_answer_before_echo_show_one_message() {
+    // Slack's copy comes live before its answer: one message, the late answer changes nothing.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    let at = Ts(newest_ts(&s).0 + 1_000_000);
+    s.type_text("first copy");
+    s.keys("enter");
+    assert_eq!(shown(&s, "first copy"), 1, "on its way:\n{}", s.d.screen());
+    assert!(s.d.screen().contains("Sending\u{2026}"), "{}", s.d.screen());
+    let mine = slack_message(at, &me(&s, &target), "first copy", Some(last_client(&s)));
+    push_live(&mut s, &target, mine);
+    assert_eq!(shown(&s, "first copy"), 1, "{}", s.d.screen());
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    assert_eq!(shown(&s, "first copy"), 1, "{}", s.d.screen());
+    assert!(s.d.app.echoes(&target).is_empty());
+    // The answer first: drawn sent until its copy comes, then in its place, once.
+    let at = Ts(at.0 + 1_000_000);
+    s.type_text("second copy");
+    s.keys("enter");
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    assert_eq!(shown(&s, "second copy"), 1, "{}", s.d.screen());
+    assert!(!s.d.screen().contains("Sending"), "{}", s.d.screen());
+    let mine = slack_message(at, &me(&s, &target), "second copy", Some(last_client(&s)));
+    push_live(&mut s, &target, mine);
+    assert_eq!(shown(&s, "second copy"), 1, "{}", s.d.screen());
+    assert!(s.d.app.echoes(&target).is_empty());
+}
+
+#[test]
+fn a_page_issued_before_the_post_does_not_hide_the_sent_echo() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    let at = Ts(newest_ts(&s).0 + 1_000_000);
+    s.type_text("still here");
+    s.keys("enter");
+    let client = last_client(&s);
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    // A page asked before the post, answered now, holding the message: it may not be in the
+    // timeline that page fed, so it does not settle what was sent after it was asked.
+    let mine = slack_message(at, &me(&s, &target), "still here", Some(client));
+    let (complete, users, cut, cached_before) = (false, Vec::new(), false, None);
+    let page = Page { target: target.clone(), messages: vec![mine], complete, users, cut, cached_before };
+    s.b.push(Envelope { generation: Generation(1), event: Event::History(Box::new(page)) });
+    s.pump();
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Sent { .. })));
+    assert_eq!(shown(&s, "still here"), 1, "{}", s.d.screen());
+}
+
+#[test]
+fn a_kept_thread_page_never_settles_a_reply_echo() {
+    let mut s = Scripted::posting();
+    s.writing("long-threads");
+    s.keys("esc g g enter");
+    s.answer_reads();
+    s.keys("i");
+    let thread = here(&s);
+    assert!(matches!(thread, Target::Thread { .. }), "{thread:?}");
+    s.type_text("a reply");
+    s.keys("enter");
+    let client = last_client(&s);
+    let at = Ts(newest_ts(&s).0 + 1_000_000);
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    // A page of the thread asked after the answer, but served from the copy kept of the thread.
+    let mine = slack_message(at, &me(&s, &thread), "a reply", Some(client));
+    let kept = Page {
+        target: thread.clone(),
+        messages: vec![mine.clone()],
+        complete: false,
+        users: Vec::new(),
+        cut: false,
+        cached_before: Page::ALL_KEPT,
+    };
+    s.b.push(Envelope { generation: Generation(u64::MAX / 2), event: Event::History(Box::new(kept)) });
+    s.pump();
+    assert!(matches!(state_of(&s, &thread, client), Some(EchoState::Sent { .. })), "a kept copy settles nothing");
+    assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
+    // Read for it: settled.
+    let read = Page {
+        target: thread.clone(),
+        messages: vec![mine],
+        complete: false,
+        users: Vec::new(),
+        cut: false,
+        cached_before: None,
+    };
+    s.b.push(Envelope { generation: Generation(u64::MAX / 2 + 1), event: Event::History(Box::new(read)) });
+    s.pump();
+    assert_eq!(state_of(&s, &thread, client), None);
+}
+
+#[test]
+fn echo_rows_in_both_densities() {
+    for compact in [false, true] {
+        let mut s = Scripted::posting();
+        s.d.app.resize(120, 48);
+        s.d.app.settings.compact = compact;
+        sent(&mut s, "Refused, and a longer text that wraps onto a second row of the pane", not_in());
+        s.keys("i");
+        sent(&mut s, "Not known", unknown());
+        s.keys("i");
+        sent(&mut s, "Not placed", WriteOutcome::Applied);
+        s.keys("i");
+        let at = Ts(newest_ts(&s).0 + 60_000_000);
+        sent_at(&mut s, "Sent, waiting for its copy", WriteOutcome::Applied, Some(at));
+        s.keys("i");
+        s.type_text("On its way");
+        s.keys("enter esc");
+        // The refused one selected.
+        s.keys("j j");
+        let name = if compact { "echo_rows_compact_120x48" } else { "echo_rows_comfortable_120x48" };
+        insta::assert_snapshot!(name, s.d.snap());
+        // Too many for half the rows: the ones left out are counted where they are.
+        s.d.app.resize(120, 30);
+        let screen = s.d.screen();
+        assert!(screen.contains("more not shown"), "{screen}");
+        assert!(screen.contains("Not sent: You are not in this conversation"), "the selected one stays: {screen}");
+    }
+}

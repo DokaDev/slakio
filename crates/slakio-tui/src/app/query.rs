@@ -157,6 +157,11 @@ impl App {
         self.sending.echoes.of(target).collect()
     }
 
+    /// The row of a message sent from here selected in the active pane, by its id.
+    pub fn selected_echo(&self) -> Option<slakio_core::model::ClientMsgId> {
+        self.echo_selected().map(|(_, e)| e.client)
+    }
+
     /// The pane `handle` names, while it is open.
     pub fn pane_for(&self, handle: PaneHandle) -> Option<PaneRef<'_>> {
         self.pane_ref(handle.0)
@@ -253,7 +258,7 @@ impl App {
 
     /// The rows of the keyboard help, while it is open (else none).
     pub fn help_rows(&self) -> Vec<help::Row> {
-        self.help.as_ref().map(|h| h.rows(&self.keymap, &self.i18n, self.reactions_allowed())).unwrap_or_default()
+        self.help.as_ref().map(|h| h.rows(&self.keymap, &self.i18n, &|a| self.write_open(a))).unwrap_or_default()
     }
 
     /// Where the keyboard was when the help opened, while it is open.

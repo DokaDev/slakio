@@ -214,6 +214,8 @@ fn the_composer_takes_korean_ime_text_and_enter_sends_it() {
     assert_eq!((last.typed.text(), last.text.wire()), (format!("{HELLO} ").as_str(), HELLO));
     assert!(matches!(last.state, EchoState::Sent { .. }), "{:?}", last.state);
     assert!(main.composer_text().is_empty());
+    let s = d.screen();
+    assert!(s.contains("Me  ") && s.contains(HELLO), "the message sent is in view, under the user's name: {s}");
     d.keys("esc");
     assert_eq!(d.app.mode(), Mode::Normal);
 }
@@ -251,6 +253,17 @@ fn a_reply_in_the_thread_panel_is_sent_to_its_thread() {
         |p: PaneRef<'_>| d.app.echoes(p.target()).iter().map(|e| e.typed.text().to_string()).collect::<Vec<_>>();
     assert_eq!(texts(thread), ["ack"]);
     assert!(texts(conversation(&d)).is_empty(), "not to the conversation");
+    // Drawn in the thread's pane, under its replies; not in the conversation's.
+    let drawn = |kind: PaneKind| {
+        let area = d.pane_area(kind).expect("on screen");
+        let buf = d.buffer();
+        (area.y..area.bottom()).any(|y| {
+            let row: String = (area.x..area.right()).map(|x| buf[(x, y)].symbol().to_string()).collect();
+            row.trim_matches(|c| c == '\u{2502}' || c == ' ') == "ack"
+        })
+    };
+    assert!(drawn(PaneKind::Thread));
+    assert!(!drawn(PaneKind::Conversation));
 }
 
 #[test]

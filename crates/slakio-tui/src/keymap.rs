@@ -307,6 +307,11 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "m f", PaneAction::Files),
     pane(Ctx::PaneNormal, "m u", PaneAction::UndoReaction),
     pane(Ctx::PaneNormal, "m m", PaneAction::MessageMenu),
+    // On a message sent from here not settled yet, under `m` only: a stray key sends nothing.
+    pane(Ctx::PaneNormal, "m s", PaneAction::SendAgain),
+    pane(Ctx::PaneNormal, "m i", PaneAction::EditUnsent),
+    pane(Ctx::PaneNormal, "m d", PaneAction::DiscardUnsent),
+    pane(Ctx::PaneNormal, "m l", PaneAction::CheckAgain),
     pane(Ctx::PaneNormal, "V", PaneAction::Visual),
     tab(Ctx::PaneNormal, "t", TabAction::Open),
     pane(Ctx::PaneNormal, "v", PaneAction::SplitRight),

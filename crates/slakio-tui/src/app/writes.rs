@@ -5,6 +5,7 @@
 //! ([`App::can_compose`]; with sending switched off a draft may still be written).
 
 use super::App;
+use super::palette::react::{Gate, gate};
 use crate::action::Action;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::Target;
@@ -34,6 +35,22 @@ impl App {
     /// setting leaves the other kind of write as it is.
     pub fn messages_allowed(&self) -> bool {
         self.backend.is_some_and(|c| c.messages) && self.prefs.config.messages == "on" && self.writes_base()
+    }
+
+    /// `action` is offered as far as its writes go: one that sends a reaction while reactions
+    /// may be sent, one that sends a message while messages may be ([`Gate`]); any other always.
+    pub fn write_open(&self, action: Action) -> bool {
+        self.write_gates()(action)
+    }
+
+    /// [`App::write_open`] as it stands now, held apart from the app (for while it is borrowed).
+    pub(crate) fn write_gates(&self) -> impl Fn(Action) -> bool + use<> {
+        let (reactions, messages) = (self.reactions_allowed(), self.messages_allowed());
+        move |action| match gate(action) {
+            Some(Gate::Reactions) => reactions,
+            Some(Gate::Messages) => messages,
+            None => true,
+        }
     }
 
     /// Why no message may be sent now, in words: the first thing that stops it (meant for when

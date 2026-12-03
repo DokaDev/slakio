@@ -202,6 +202,10 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `m f` | Download a file shared in a message | `pane.files` |
 | `m u` | Undo last reaction | `pane.undo_reaction` |
 | `m m` | All actions on the message | `pane.message_menu` |
+| `m s` | Send again | `pane.send_again` |
+| `m i` | Edit | `pane.edit_unsent` |
+| `m d` | Discard | `pane.discard_unsent` |
+| `m l` | Check again | `pane.check_again` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |
 | `v` | Split right (thread, else same) | `pane.split_right` |

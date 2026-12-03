@@ -8,7 +8,8 @@
 //! sends something follows the chips' guards ([`crate::app::mouse::chips`]): not just after the
 //! terminal got the focus back, not the first press after a long idle. The terminal losing the
 //! focus closes it. It takes the keys before any context, as the list of files does
-//! ([`crate::app::files`]), so a Korean input source's jamo work too.
+//! ([`crate::app::files`]), so a Korean input source's jamo work too. On the row of a message
+//! sent from here it lists that row's actions instead ([`MenuOn::Echo`]).
 use super::{App, MENU, MessageAction, QUICK, offered};
 use crate::action::{Action, LinksAction, PaneAction};
 use crate::app::Focus;
@@ -18,15 +19,24 @@ use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::layout::PaneId;
-use slakio_core::model::Ts;
+use slakio_core::model::{ClientMsgId, Ts};
 use std::time::Instant;
+
+/// What a menu is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuOn {
+    /// The message at this time of its pane.
+    Message(Ts),
+    /// The row of the message sent from here with this id.
+    Echo(ClientMsgId),
+}
 
 /// The menu while it is open.
 #[derive(Clone, Debug)]
 pub struct Menu {
     /// The message it is for.
     pub pane: PaneId,
-    pub ts: Ts,
+    pub on: MenuOn,
     /// The actions listed, in the table's order.
     pub items: Vec<&'static MessageAction>,
     /// The quick reactions as they were when it opened (what `1` to `3` send).
@@ -51,17 +61,37 @@ impl App {
         });
         let Some(ctx) = self.action_ctx_of(pane, ts) else { return false };
         let Some(ws) = self.work.pane(pane).map(|p| p.target.workspace().clone()) else { return false };
+        self.emoji_use.want(&ws);
+        let Some(quick) = self.work.pane(pane).map(|p| self.quick_for(p, ts)) else { return false };
+        self.show_menu(pane, MenuOn::Message(ts), ctx, quick);
+        true
+    }
+
+    /// Open the menu for the row of message `client` sent from here, in pane `pane` (`m m` on
+    /// it, a right-click): its actions, nothing run. `false` when the row is not there.
+    pub(crate) fn open_echo_menu(&mut self, pane: PaneId, client: ClientMsgId) -> bool {
+        let Some(e) = self.work.pane(pane).and_then(|p| self.echo_rows(p).find(|e| e.client == client)) else {
+            return false;
+        };
+        let ctx = self.echo_ctx(e);
+        self.set_focus(Focus::on(pane));
+        self.work.set_insert(false);
+        self.select_echo(pane, client);
+        self.show_menu(pane, MenuOn::Echo(client), ctx, Vec::new());
+        true
+    }
+
+    /// The menu of what `ctx` offers, for `on` of pane `pane`, over the rest (whatever else was
+    /// open closes), its cursor on the first row that sends nothing.
+    fn show_menu(&mut self, pane: PaneId, on: MenuOn, ctx: super::ActionCtx, quick: Vec<String>) {
         (self.help, self.switcher, self.picker, self.file_picker) = (None, None, None, None);
         self.tips.detail = None;
         self.cmdline.close();
         self.tips.hush();
-        self.emoji_use.want(&ws);
         let items: Vec<&'static MessageAction> = offered(ctx).filter(|a| a.action != MENU).collect();
-        let Some(quick) = self.work.pane(pane).map(|p| self.quick_for(p, ts)) else { return false };
         let cursor = items.iter().position(|a| !a.write).unwrap_or(0);
         self.menu_tail = false;
-        self.menu = Some(Menu { pane, ts, items, quick, cursor, pressed: None });
-        true
+        self.menu = Some(Menu { pane, on, items, quick, cursor, pressed: None });
     }
 
     /// `m m`: the menu for the selected message of the active pane.
@@ -89,6 +119,16 @@ impl App {
         let messages = frame.pane(pane).map(|l| l.parts.messages).unwrap_or(self.size);
         let p = self.work.pane(pane);
         let y = p.and_then(|p| p.hits.borrow().iter().find(|h| h.message == i).map(|h| h.y));
+        Position { x: messages.x + 2, y: y.unwrap_or(messages.y) }
+    }
+
+    /// Where the menu hangs from for the row of message `client` sent from here, in pane `pane`:
+    /// its first row as drawn (the top of the pane's messages when it is not drawn).
+    fn echo_anchor(&self, pane: PaneId, client: ClientMsgId) -> Position {
+        let frame = self.frame();
+        let messages = frame.pane(pane).map(|l| l.parts.messages).unwrap_or(self.size);
+        let p = self.work.pane(pane);
+        let y = p.and_then(|p| p.echo_hits.borrow().iter().find(|(_, c)| *c == client).map(|(y, _)| *y));
         Position { x: messages.x + 2, y: y.unwrap_or(messages.y) }
     }
 
@@ -125,12 +165,17 @@ impl App {
             .collect()
     }
 
-    /// Where the menu is, and its rows, while it shows: hanging from its message where it is
-    /// drawn now, kept on the screen above the status line.
+    /// Where the menu is, and its rows, while it shows: hanging from its message (or row) where
+    /// it is drawn now, kept on the screen above the status line.
     pub(crate) fn menu_rects(&self) -> Option<(Rect, Rect)> {
         let m = self.menu.as_ref()?;
-        let at = self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(m.ts))?;
-        let anchor = self.message_anchor(m.pane, at);
+        let anchor = match m.on {
+            MenuOn::Message(ts) => {
+                let at = self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(ts))?;
+                self.message_anchor(m.pane, at)
+            }
+            MenuOn::Echo(client) => self.echo_anchor(m.pane, client),
+        };
         let body = Rect { height: self.size.height.saturating_sub(1), ..self.size };
         let rows = self.menu_rows();
         let key_w = rows.iter().map(|(k, _)| width(k)).max().unwrap_or(1);
@@ -188,18 +233,33 @@ impl App {
     }
 
     /// The menu goes once its message has left its pane's timeline (deleted, or the pane shows
-    /// another conversation), so it never takes a key for a message no longer there.
+    /// another conversation), or its row left (settled, dropped), so it never takes a key for
+    /// what is no longer there.
     pub(in crate::app) fn forget_unseen_menu(&mut self) {
-        let m = self.menu.as_ref();
-        if m.is_some_and(|m| self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(m.ts)).is_none()) {
+        let there = |m: &Menu| {
+            let Some(p) = self.work.pane(m.pane) else { return false };
+            match m.on {
+                MenuOn::Message(ts) => self.work.timeline(p).position(ts).is_some(),
+                MenuOn::Echo(client) => self.echo_rows(p).any(|e| e.client == client),
+            }
+        };
+        if self.menu.as_ref().is_some_and(|m| !there(m)) {
             self.menu = None;
         }
     }
 
-    /// Run row `i` of menu `m` (closed already) on its message.
+    /// Run row `i` of menu `m` (closed already) on its message (or row).
     fn run_menu(&mut self, m: &Menu, i: usize, now: Instant) {
         let Some(a) = m.items.get(i) else { return };
-        let Some(at) = self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(m.ts)) else { return };
+        let ts = match m.on {
+            MenuOn::Message(ts) => ts,
+            MenuOn::Echo(client) => {
+                self.set_focus(Focus::on(m.pane));
+                self.select_echo(m.pane, client);
+                return self.dispatch(a.action, now);
+            }
+        };
+        let Some(at) = self.work.pane(m.pane).and_then(|p| self.work.timeline(p).position(ts)) else { return };
         self.set_focus(Focus::on(m.pane));
         self.work.with_pane(|p, tl| {
             p.select_index(at, tl);
@@ -209,7 +269,7 @@ impl App {
             // What the menu showed, even if the order changed since.
             Action::Pane(PaneAction::QuickReact(n)) => {
                 if let Some(name) = m.quick.get(usize::from(n).wrapping_sub(1)).filter(|_| usize::from(n) <= QUICK) {
-                    self.react_named(m.pane, m.ts, &name.clone(), now);
+                    self.react_named(m.pane, ts, &name.clone(), now);
                 }
             }
             action => self.dispatch(action, now),
@@ -255,11 +315,15 @@ impl App {
         Some(true)
     }
 
-    /// A right-click in the work area at `at`: the message under it is selected and its menu
-    /// opens. Nothing is ever sent. `false` off every message.
+    /// A right-click in the work area at `at`: the message (or row of one sent from here) under
+    /// it is selected and its menu opens. Nothing is ever sent. `false` off every message.
     pub(in crate::app) fn right_click_work(&mut self, at: Position) -> bool {
         let Some(&layout) = self.frame().pane_at(at) else { return false };
         let Some(p) = self.work.pane(layout.id) else { return false };
+        let echo = p.echo_hits.borrow().iter().find(|(y, _)| *y == at.y).map(|(_, c)| *c);
+        if let Some(client) = echo.filter(|_| layout.parts.messages.contains(at)) {
+            return self.open_echo_menu(layout.id, client);
+        }
         let Some(hit) = p.hit(at.y).filter(|_| layout.parts.messages.contains(at)) else { return false };
         let Some(ts) = self.work.timeline(p).items.get(hit.message).map(|m| m.ts) else { return false };
         self.open_message_menu(layout.id, ts)
