@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/split_flows.rs
-assertion_line: 308
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ────────────┬ ▌#incidents ───────────╮
@@ -12,7 +11,7 @@ expression: d.snap()
 ├─▾──────────────────────────┤│                       │▎a rollback             │
 │ ▾ Starred                  ││ Sam Rivera  07:14     │                        │
 │   # backend                ││ Meeting moved to 3pm  │ Grafana app  13:51     │
-│   # incidents           3  │├─ Message #backend ────┼─ Message #incidents ───┤
+│   # incidents           3  │├─ Message #backend ·…──┼─ Message #incidents…───┤
 │                            ││ › Press i to write    │ › Press i to write     │
 │ ▾ Ops                      │├ ▌#deploys ────────────┼ ▌⤷ Thread · #incid…─ × ┤
 │▎  # deploys                ││ ⤷ 7 replies · last 0… │ ───── 2026-01-05 ───── │
@@ -23,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││ Deploy Bot app  07:50 │ a rollback             │
 │                            ││ Again is after broken │                        │
 │ ▾ Channels                 ││ index                 │ No replies yet         │
-│   # announcements          │├─ Message #deploys ────┼─ Reply ────────────────┤
+│   # announcements          │├─ Message #deploys ·…──┼─ Reply in thread · #…──┤
 │   # design-review          ││ › Press i to write    │ › Press i to reply     │
 ╰────────────────────────────╯╰───────────────────────┴────────────────────────╯
  NORMAL  ▌A compa… › #deploys │ i write · Esc list · ? help · Space more │ demo

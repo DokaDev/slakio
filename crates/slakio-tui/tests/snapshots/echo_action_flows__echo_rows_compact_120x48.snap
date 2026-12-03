@@ -46,7 +46,7 @@ expression: s.d.snap()
 │   # feed-invoice-168       ││                                                                                        │
 │   # feed-latency-144       ││ M  Me            On its way                                                            │
 │   # feed-meeting-82        ││                  Sending…                                                              │
-│   # feed-merge-192         │├─ Message #backend ─────────────────────────────────────────────────────────────────────┤
+│   # feed-merge-192         │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
 │   # feed-merge-54          ││ › Press i to write                                                                     │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #backend │ Not sure the message was sent: checking    │ i write · ? help · Space more │ writes on

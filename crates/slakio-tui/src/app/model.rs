@@ -578,6 +578,7 @@ impl Model {
 }
 
 pub mod activity;
+pub mod destination;
 mod forget;
 mod mentions;
 mod photos;

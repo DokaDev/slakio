@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/pane_flows.rs
-assertion_line: 69
 expression: mask_hangul(&s)
 ---
 ╭ ▌A company ▾ · B @9 ─────────────╮╭ ▌#long-threads ──────────────────────────────────────────────────────────────────────────────────────┬ ▌⤷ Thread · #long-threads ───────────────────────────── × ╮
@@ -49,7 +48,7 @@ expression: mask_hangul(&s)
 │   # feed-meeting-82              ││       Fine the we timeout index sprint someone deploy someone looks review branch the pager still    │                                                           │
 │   # feed-merge-192               ││       index                                                                                          │  EB   Eve Bae  03:23                                      │
 │   # feed-merge-54                ││                                                                                                      │       ＊＊＊＊＊                                          │
-│   # feed-metrics-125             │├─ Message #long-threads ──────────────────────────────────────────────────────────────────────────────┼─ Reply ───────────────────────────────────────────────────┤
+│   # feed-metrics-125             │├─ Message #long-threads · A company ──────────────────────────────────────────────────────────────────┼─ Reply in thread · #long-threads · A company ─────────────┤
 │   # feed-metrics-13              ││ › Press i to write                                                                                   │ › Press i to reply                                        │
 ╰──────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #long-threads › ⤷ Thread                                                                                         │ i reply · k messages · Esc main · Ctrl+W close · ? help │ demo

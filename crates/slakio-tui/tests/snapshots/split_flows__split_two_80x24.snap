@@ -22,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││                       │ schema can on deploy   │
 │                            ││ Sam Rivera  07:14     │ check now release      │
 │ ▾ Channels                 ││ Meeting moved to 3pm  │ tracing on invoice     │
-│   # announcements          │├─ Message #backend ────┼─ Message #incidents ───┤
+│   # announcements          │├─ Message #backend ·…──┼─ Message #incidents…───┤
 │   # design-review          ││ › Press i to write    │ › Press i to write     │
 ╰────────────────────────────╯╰───────────────────────┴────────────────────────╯
  NORMAL  ▌A company › #incidents         │ i write · ? help · Space more │ demo

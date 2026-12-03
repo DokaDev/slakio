@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/pane_flows.rs
-assertion_line: 188
 expression: mask_hangul(&s)
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#hostile-strings ─────────────────────────────────────────────────────────────────────╮
@@ -39,7 +38,7 @@ expression: mask_hangul(&s)
 │   # feed-design-83         ││       after apc                                                                        │
 │   # feed-draft-142         ││                                                                                        │
 │   # feed-draft-58          ││  RO   Ryan Oh  17:07                                                                   │
-│   # feed-draft-84          │├─ Message #hostile-strings ─────────────────────────────────────────────────────────────┤
+│   # feed-draft-84          │├─ Message #hostile-strings · A company ─────────────────────────────────────────────────┤
 │   # feed-index-199      2  ││ › Press i to write                                                                     │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #hostile-strings   │ Enter thread · t new tab · V select · i write · Esc deselect · ? help │ demo

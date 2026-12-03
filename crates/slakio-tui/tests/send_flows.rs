@@ -491,3 +491,67 @@ fn messages_off_keeps_the_text_and_says_why_and_writes_env_off_wins() {
     s.keys("enter");
     assert_eq!(sent_texts(&s), ["draft"]);
 }
+
+/// The words of the divider over the focused pane's composer.
+fn divider(s: &Scripted) -> String {
+    let focused = s.d.app.focused_pane().expect("a pane").handle();
+    let (_, area) = s.d.app.panes_on_screen().into_iter().find(|(p, _)| p.handle() == focused).expect("on screen");
+    let buf = s.d.buffer();
+    let row = |y: u16| (area.x..area.right()).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>();
+    let line = (area.y..area.bottom()).rev().map(row).find(|l| l.contains("\u{2500} ")).expect("a divider");
+    let words = line.split_once("\u{2500} ").map_or("", |(_, w)| w);
+    words.split(" \u{2500}").next().unwrap_or_default().to_string()
+}
+
+#[test]
+fn the_divider_names_the_workspace_when_several_are_open_and_the_handle_when_names_collide() {
+    // One workspace: where the message goes, nothing more.
+    let mut one = World::demo().snapshot().clone();
+    let first = one.workspaces[0].id.clone();
+    one.workspaces.truncate(1);
+    one.conversations.retain(|c| c.workspace == first);
+    one.users.retain(|u| u.workspace == first);
+    let mut s = Scripted::booted(false, Some(one));
+    s.d.app.resize(250, 40);
+    s.writing("backend");
+    assert_eq!(divider(&s), "Message #backend");
+    // Two: the workspace too, for a channel, a DM (by its person's name), one shared with
+    // another organisation, and a thread.
+    let mut snapshot = World::demo().snapshot().clone();
+    let mut s = Scripted::booted(false, Some(snapshot.clone()));
+    s.d.app.resize(250, 40);
+    s.writing("backend");
+    assert_eq!(divider(&s), "Message #backend \u{B7} A company");
+    s.keys("esc");
+    s.writing("Minsu Kim");
+    assert_eq!(divider(&s), "Message Minsu Kim \u{B7} A company");
+    s.keys("esc");
+    s.writing("partner-shared");
+    let shared = "\u{B7} shared with another organisation";
+    assert_eq!(divider(&s), format!("Message #partner-shared \u{B7} A company {shared}"));
+    s.keys("esc g g enter");
+    s.answer_reads();
+    assert!(here(&s).workspace() == &snapshot.workspaces[0].id && matches!(here(&s), Target::Thread { .. }));
+    // (The thread's panel is narrower: its words are cut at its width.)
+    let thread = divider(&s);
+    assert!(thread.starts_with("Reply in thread \u{B7} #partner-shared \u{B7} A company \u{B7} shared"), "{thread}");
+    // In Korean: the sentence's own order.
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    assert!(divider(&s).contains("#partner-shared \u{B7} A company"), "{}", divider(&s));
+    // Another person of the workspace named Minsu Kim: the DM says whose handle.
+    let ws = snapshot.workspaces[0].id.clone();
+    let minsu = snapshot.users.iter().find(|u| u.workspace == ws && u.display_name == "Minsu Kim").expect("Minsu");
+    let mut twin = minsu.clone();
+    twin.id = UserId::new("UTWINMINSU");
+    twin.name = Remote::new("minsu.k2");
+    snapshot.users.push(twin);
+    let mut s = Scripted::booted(false, Some(snapshot));
+    s.d.app.resize(250, 40);
+    s.writing("Minsu Kim");
+    assert_eq!(divider(&s), "Message Minsu Kim (@minsu.kim) \u{B7} A company");
+    // The first send's question names it the same way.
+    s.type_text("hi");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    assert!(s.d.screen().contains("Send this message to Minsu Kim (@minsu.kim)?"), "{}", s.d.screen());
+}

@@ -38,7 +38,7 @@ expression: s.d.snap()
 │   # feed-ticket-215        ││                                                                                        │
 │   # feed-ticket-35         ││  MK   Minsu Kim  03:36                                                                 │
 │   # feed-timeout-21        ││       deploy is green                                                                  │
-│   ▪ frontend               │├─ Message #general ─────────────────────────────────────────────────────────────────────┤
+│   ▪ frontend               │├─ Message #general · A company ─────────────────────────────────────────────────────────┤
 │▎  # general                ││ › Read only: nothing can be sent                                                       │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #general │ Live updates on            │ k messages · Esc list · Ctrl+R views · ? help │ read only

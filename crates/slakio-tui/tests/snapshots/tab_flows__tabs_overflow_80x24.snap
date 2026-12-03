@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/tab_flows.rs
-assertion_line: 246
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮‹ 4 #rand… ×  5 #depl… ×  6 #long… ×  7 #big-… ×
@@ -23,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││                                                │
 │                            ││ RO  Ryan Oh  13:48                             │
 │ ▾ Channels                 ││     ＊＊ ＊＊＊＊＊＊                          │
-│   # announcements          │├─ Message #big-history ─────────────────────────┤
+│   # announcements          │├─ Message #big-history · A company ─────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #big-history       │ i write · ? help · Space more │ demo

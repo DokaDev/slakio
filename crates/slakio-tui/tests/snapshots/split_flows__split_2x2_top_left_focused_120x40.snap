@@ -19,7 +19,7 @@ expression: d.snap()
 │   ⌗ partner-shared         ││                                           │                                            │
 │   # hostile-strings        ││ SR  Sam Rivera  07:14                     │ DB  Deploy Bot app  07:50                  │
 │   # big-history            ││     Meeting moved to 3pm                  │     Again is after broken index            │
-│▎  # long-threads           │├─ Message #backend ────────────────────────┼─ Message #deploys ─────────────────────────┤
+│▎  # long-threads           │├─ Message #backend · A company ────────────┼─ Message #deploys · A company ─────────────┤
 │                            ││ › Press i to write                        │ › Press i to write                         │
 │ ▾ Channels                 │├ ▌#long-threads ───────────────────────────┼ ▌#incidents ───────────────────────────────┤
 │   # announcements          ││     Looks retry we tracing roadmap branch │ MJ  Mia Jang  02:18                        │
@@ -38,7 +38,7 @@ expression: d.snap()
 │   # feed-design-83         ││ IM  Ivy Moon  12:15                       │     Budget invoice on is schema can on     │
 │   # feed-draft-142         ││     We customer migration now now budget  │     deploy check now release tracing on    │
 │   # feed-draft-58          ││     still staging                         │     invoice                                │
-│   # feed-draft-84          │├─ Message #long-threads ───────────────────┼─ Message #incidents ───────────────────────┤
+│   # feed-draft-84          │├─ Message #long-threads · A company ───────┼─ Message #incidents · A company ───────────┤
 │   # feed-index-199      2  ││ › Press i to write                        │ › Press i to write                         │
 ╰────────────────────────────╯╰───────────────────────────────────────────┴────────────────────────────────────────────╯
  NORMAL  ▌A company › #backend            │ i write · k messages · Esc list · Ctrl+R views · ? help · Space more │ demo

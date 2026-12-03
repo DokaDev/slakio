@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/pane_flows.rs
-assertion_line: 112
 expression: mask_hangul(&d.screen())
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#feed-ticket-104 ─────────────────────────────────────────────────────────────────────╮
@@ -59,7 +58,7 @@ expression: mask_hangul(&d.screen())
 │   # feed-review-152        ││                                                                                        │
 │   # feed-sprint-90         ││ ZL Zoe Lim       The waiting meeting sprint waiting for schema still rollback    23:55 │
 │   # feed-sprint-94         ││                  meeting check release                                                 │
-│   # feed-staging-91        │├─ Message #feed-ticket-104 ─────────────────────────────────────────────────────────────┤
+│   # feed-staging-91        │├─ Message #feed-ticket-104 · A company ─────────────────────────────────────────────────┤
 │▎  # feed-ticket-104        ││ › Press i to write                                                                     │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #feed-ticket-104   │ Enter thread · t new tab · V select · i write · Esc deselect · ? help │ demo

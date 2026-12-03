@@ -11,7 +11,7 @@ expression: d.snap()
 ├─▾──────────────────────────┤│                                                │
 │ ▾ Starred                  ││ SR  Sam Rivera  07:14                          │
 │   # backend                ││     Meeting moved to 3pm                       │
-│▎  # incidents           3  │├─ Message #backend ─────────────────────────────┤
+│▎  # incidents           3  │├─ Message #backend · A company ─────────────────┤
 │                            ││ › Press i to write                             │
 │ ▾ Ops                      │├ ▌#incidents ───────────────────────────────────┤
 │   # deploys                ││                                                │
@@ -22,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││ MJ  Mia Jang  03:33                            │
 │                            ││     Budget invoice on is schema can on deploy  │
 │ ▾ Channels                 ││     check now release tracing on invoice       │
-│   # announcements          │├─ Message #incidents ───────────────────────────┤
+│   # announcements          │├─ Message #incidents · A company ───────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A compa… › #backend │ i write · Esc list · ? help · Space more │ demo

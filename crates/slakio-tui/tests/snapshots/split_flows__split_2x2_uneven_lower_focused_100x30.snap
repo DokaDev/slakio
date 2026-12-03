@@ -14,7 +14,7 @@ expression: d.snap()
 │   # incidents           3  ││                                 │                                  │
 │                            ││ SR  Sam Rivera  07:14           │ DB  Deploy Bot app  07:50        │
 │ ▾ Ops                      ││     Meeting moved to 3pm        │     Again is after broken index  │
-│   # deploys                │├─ Message #backend ──────────────┼─ Message #deploys ───────────────┤
+│   # deploys                │├─ Message #backend · A company ──┼─ Message #deploys · A company ───┤
 │   # alerts                 ││ › Press i to write              │ › Press i to write               │
 │   ⌗ partner-shared         │├ ▌#incidents ────────────────┬ ▌#long-threads ──────────────────────┤
 │   # hostile-strings        ││ merge waiting               │     still after is on branch roadmap │
@@ -28,7 +28,7 @@ expression: d.snap()
 │   # feed-alert-8           ││ Budget invoice on is schema │ IM  Ivy Moon  12:15                  │
 │   # feed-budget-162        ││ can on deploy check now     │     We customer migration now now    │
 │   # feed-budget-33         ││ release tracing on invoice  │     budget still staging             │
-│   # feed-build-50          │├─ Message #incidents ────────┼─ Message #long-threads ──────────────┤
+│   # feed-build-50          │├─ Message #incidents · A c…──┼─ Message #long-threads · A company ──┤
 │   # feed-cache-119         ││ › Press i to write          │ › Press i to write                   │
 ╰────────────────────────────╯╰─────────────────────────────┴──────────────────────────────────────╯
  NORMAL  ▌A company › #long-threads  │ i write · k messages · Esc list · ? help · Space more │ demo

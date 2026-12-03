@@ -1,9 +1,9 @@
 //! The words of a question whose yes sends: what it asks about the message, and where the message
-//! goes, named as the list names it (through the same sanitiser).
+//! goes, named as the composer's divider names it ([`crate::app::model::destination`]: as the list
+//! names it, through the same sanitiser, a DM's handle where its name is not the only one).
 
 use crate::app::App;
 use crate::app::dialog::Question;
-use crate::app::model::breadcrumb;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::outgoing::BroadcastWord;
 
@@ -20,8 +20,8 @@ pub(super) fn labels(q: Question) -> Option<(Label, Label, Label)> {
 /// What send question `q` says of the message it asks about; `None` for any other question.
 pub(super) fn text(app: &App, q: Question) -> Option<String> {
     let pending = app.sending.asking.as_ref().map(|a| &a.pending);
-    let conversation = pending.and_then(|p| app.model.target(&p.target));
-    let name = conversation.map(|c| breadcrumb(&app.model, &app.i18n, c)).unwrap_or_default();
+    let destination = pending.map(|p| app.model.destination(&app.i18n, &p.target)).unwrap_or_default();
+    let name = destination.named();
     let msg = match q {
         Question::FirstSend => Msg::DialogFirstSendText { name },
         Question::Broadcast => {
@@ -31,9 +31,9 @@ pub(super) fn text(app: &App, q: Question) -> Option<String> {
                 BroadcastWord::Everyone => Msg::DialogBroadcastEveryone { name },
             };
             let said = app.i18n.msg(&said).to_string();
-            return Some(match conversation.filter(|c| c.external) {
-                Some(_) => format!("{said} {}", app.i18n.label(Label::DialogBroadcastShared)),
-                None => said,
+            return Some(match destination.shared {
+                true => format!("{said} {}", app.i18n.label(Label::DialogBroadcastShared)),
+                false => said,
             });
         }
         Question::SendAgain => Msg::Label(Label::DialogSendAgainText),

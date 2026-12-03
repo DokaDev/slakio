@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/pane_flows.rs
-assertion_line: 94
 expression: mask_hangul(&d.screen())
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#deploys ─────────────────────────────────────╮
@@ -23,7 +22,7 @@ expression: mask_hangul(&d.screen())
 │   # long-threads           ││     latency tracing draft roadmap              │
 │                            ││     ✅ 5   👍 3   🔥 2                         │
 │ ▾ Channels                 ││                                                │
-│   # announcements          │├─ Message #deploys ─────────────────────────────┤
+│   # announcements          │├─ Message #deploys · A company ─────────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #deploys       │ Enter thread · t new tab · ? help │ demo

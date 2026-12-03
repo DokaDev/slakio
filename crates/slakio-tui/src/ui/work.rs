@@ -227,7 +227,7 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     let messages = layout.parts.messages;
     let sent = super::echoes::draw(f, app, pane, messages, focused);
     draw_messages(f, app, pane, (Rect { height: messages.height - sent, ..messages }, focused), now);
-    if !draw_divider(f, app, pane, (area, layout.parts.divider), (name, focused)) {
+    if !draw_divider(f, app, pane, (area, layout.parts.divider), focused) {
         return title_w;
     }
     let input = layout.parts.input;
@@ -337,16 +337,11 @@ fn fit(spans: Vec<Span<'_>>, w: usize) -> Vec<Span<'_>> {
     out
 }
 
-/// The divider over `pane`'s composer, joined to its border (`├─ Message #backend ───┤`), and the
-/// count of messages that came live below a view the user holds, said faintly at the pane's
-/// bottom edge: on the divider, or on the border where there is none (then `false`).
-fn draw_divider(
-    f: &mut Frame,
-    app: &App,
-    pane: &Pane,
-    (area, divider): (Rect, Option<u16>),
-    (name, focused): (String, bool),
-) -> bool {
+/// The divider over `pane`'s composer, joined to its border (`├─ Message #backend ───┤`): where
+/// what is written there goes ([`destination`]); and the count of messages that came live below
+/// a view the user holds, said faintly at the pane's bottom edge: on the divider, or on the
+/// border where there is none (then `false`).
+fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, Option<u16>), focused: bool) -> bool {
     let t = &app.theme;
     let new = new_below(app, pane);
     let new = (new > 0).then(|| format!(" {} ", app.i18n.msg(&Msg::PaneNewBelow { count: new as u64 })));
@@ -358,11 +353,7 @@ fn draw_divider(
         }
         return false;
     };
-    let label = if pane.is_thread() {
-        app.i18n.label(Label::ComposerReply).to_string()
-    } else {
-        app.i18n.msg(&Msg::ComposerMessage { name }).to_string()
-    };
+    let label = destination(app, pane);
     let w = usize::from(area.width);
     let label = clip(&format!(" {label} "), w.saturating_sub(5));
     let new = new.filter(|n| 3 + width(&label) + width(n) + 2 <= w);
@@ -376,6 +367,30 @@ fn draw_divider(
     spans.push(Span::styled("┤", style));
     f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: divider, height: 1, ..area });
     true
+}
+
+/// Where what `pane`'s composer holds goes, in words: `Message #general`, `Message Minsu Kim`, a
+/// thread's `Reply in thread · #general`; with more than one workspace signed in, the workspace's
+/// name too (`Message #general · Acme`); a DM's handle where another person of the workspace has
+/// the name (`Minsu Kim (@minsu.k)`); `· shared with another organisation` for a conversation
+/// shared so. Every name as the list draws it.
+fn destination(app: &App, pane: &Pane) -> String {
+    let d = app.model.destination(&app.i18n, &pane.target);
+    let name = d.named();
+    let mut words = match (&d.workspace, pane.is_thread()) {
+        (_, true) => app.i18n.msg(&Msg::ComposerReplyTo { name }).to_string(),
+        (Some(workspace), false) => {
+            app.i18n.msg(&Msg::ComposerMessageIn { name, workspace: workspace.clone() }).to_string()
+        }
+        (None, false) => app.i18n.msg(&Msg::ComposerMessage { name }).to_string(),
+    };
+    if let Some(workspace) = d.workspace.filter(|_| pane.is_thread()) {
+        words = format!("{words} \u{B7} {workspace}");
+    }
+    if d.shared {
+        words = format!("{words} \u{B7} {}", app.i18n.label(Label::ComposerShared));
+    }
+    words
 }
 
 /// How many messages came below the view `pane` holds since it held it: live, or spliced in by a

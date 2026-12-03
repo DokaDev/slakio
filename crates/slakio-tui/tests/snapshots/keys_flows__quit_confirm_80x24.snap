@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/keys_flows.rs
-assertion_line: 259
 expression: s
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────╮
@@ -23,7 +22,7 @@ expression: s
 │   # long-threads           ││                                                │
 │                            ││ SR  Sam Rivera  07:14                          │
 │ ▾ Channels                 ││     Meeting moved to 3pm                       │
-│   # announcements          │├─ Message #backend ─────────────────────────────┤
+│   # announcements          │├─ Message #backend · A company ─────────────────┤
 │   # design-review          ││ › half written                                 │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #backend                                           │ demo

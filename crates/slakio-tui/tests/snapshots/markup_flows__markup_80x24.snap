@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/markup_flows.rs
-assertion_line: 112
 expression: s.d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#deploys ─────────────────────────────────────╮
@@ -23,7 +22,7 @@ expression: s.d.snap()
 │   # long-threads           ││     ▎ quoted line that is long enough to wrap  │
 │                            ││     ▎ under its bar when the pane is narrow    │
 │ ▾ Channels                 ││     after the quote                            │
-│   # announcements          │├─ Message #deploys ─────────────────────────────┤
+│   # announcements          │├─ Message #deploys · A company ─────────────────┤
 │   # design-review          ││ › Read only: nothing can be sent               │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #deploys   │ k messages · ? help · Space more │ read only
