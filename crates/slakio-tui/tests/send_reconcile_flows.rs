@@ -20,7 +20,7 @@ use posting::{
 };
 use scripted::Scripted;
 use slakio_core::backend::{Envelope, Event, FailKind, Generation, Page, WriteOutcome};
-use slakio_core::model::{Target, Ts};
+use slakio_core::model::{Target, Ts, UserId};
 use slakio_tui::app::sending::echo::{Check, EchoState};
 use slakio_world::World;
 use std::time::Duration;
@@ -131,6 +131,26 @@ fn a_recheck_with_no_anchor_never_says_absent() {
     wait(&mut s, Duration::from_secs(5));
     assert_eq!(rechecks(&s), [(target.clone(), None)], "a read of the newest, from no time");
     // Even a read that claims to cover: there is no time it could cover.
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());
+}
+
+#[test]
+fn a_recheck_without_the_users_id_never_says_absent() {
+    // The workspace does not say who the user is: no message read can be told to be theirs.
+    let mut snapshot = World::demo().snapshot().clone();
+    for w in &mut snapshot.workspaces {
+        w.me = UserId::new("");
+    }
+    let mut s = Scripted::booted(true, Some(snapshot));
+    s.b.caps.messages = true;
+    s.d.app.backend = Some(s.b.caps);
+    s.accept_first_sends();
+    let (target, newest) = sent(&mut s, "whose?", unknown(), None);
+    wait(&mut s, Duration::from_secs(5));
+    assert_eq!(rechecks(&s), [(target.clone(), Some(Ts(newest.0 - MINUTE)))]);
+    // A read that covers the time it was sent at, without it: still not known.
     answer_recheck(&mut s, Vec::new(), true);
     assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
     assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());

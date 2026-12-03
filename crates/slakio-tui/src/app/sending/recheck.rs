@@ -10,6 +10,7 @@
 //! | holds the user's own without an id, with another text (Slack may change a text) | not known | not placed |
 //! | covers the time it was sent at, without it | not there | not placed |
 //! | does not reach so far back, has no time to reach, or failed | not known | not placed |
+//! | any, while the user's own id is not known | not known | not placed |
 //!
 //! Only the user's own messages from the read's start on count; anyone else's never does.
 //!
@@ -88,8 +89,9 @@ impl App {
     /// known. `true` when it was one.
     pub(in crate::app) fn on_rechecked(&mut self, id: Generation, r: &Rechecked, now: Instant) -> bool {
         let Some(e) = self.sending.echoes.asked(id) else { return false };
+        // Without the user's id, any message read may be theirs: never "not there".
         let me = self.model.me(e.target.workspace());
-        let seen = me.map_or(Seen::No, |me| seen(e, me, r));
+        let seen = me.map_or(Seen::Maybe, |me| seen(e, me, r));
         let state = match (seen, &e.state) {
             (Seen::At(ts), _) => EchoState::Sent { ts, answered: self.work.requests.last() },
             // Never without a time the read could reach, nor while a message may be it.
