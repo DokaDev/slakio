@@ -200,7 +200,8 @@ pub fn sanitize_block(text: &str) -> Safe {
 
 /// `text` typed or pasted into a composer: sanitised as [`sanitize_block`] does, except that a
 /// control character (other than a line break or a tab), a private use code point or a
-/// noncharacter is dropped rather than marked with `U+FFFD`.
+/// noncharacter is dropped rather than marked with `U+FFFD`, and text past the limit is cut
+/// without a mark.
 pub fn sanitize_composer(text: &str) -> Safe {
     Safe(sanitize_counted(text, Mode::Composer).0)
 }
@@ -453,11 +454,15 @@ fn sanitize_counted(s: &str, mode: Mode) -> (String, usize) {
         }
     }
     if kept > max || truncated {
-        let mut cut: String = out.chars().take(max - 1).collect();
+        // Remote text says it was cut; a composer holds only what the user typed or pasted.
+        let mark = mode != Mode::Composer;
+        let mut cut: String = out.chars().take(max - usize::from(mark)).collect();
         while cut.ends_with('\u{200D}') {
             cut.pop();
         }
-        cut.push(CUT);
+        if mark {
+            cut.push(CUT);
+        }
         out = cut;
     }
     (out, scan.steps)

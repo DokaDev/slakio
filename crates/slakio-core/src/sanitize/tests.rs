@@ -177,6 +177,16 @@ fn composer_text_drops_controls_and_bidi_keeps_newlines_and_expands_tabs() {
 }
 
 #[test]
+fn composer_text_past_its_limit_is_cut_without_a_mark() {
+    let long = "a".repeat(BLOCK_MAX_CHARS + 5);
+    let kept = sanitize_composer(&long).into_string();
+    assert_eq!(kept.chars().count(), BLOCK_MAX_CHARS);
+    assert!(kept.chars().all(|c| c == 'a'), "nothing the user did not type");
+    // Other text is still marked where it was cut.
+    assert!(block(&long).ends_with(CUT), "a mark where remote text was cut");
+}
+
+#[test]
 fn hebrew_and_arabic_mark_floods_are_cut_to_two_marks() {
     let hebrew = format!("\u{05D0}{}", "\u{05B8}\u{0591}".repeat(200));
     assert_eq!(line(&hebrew), "\u{05D0}\u{05B8}\u{0591}");
