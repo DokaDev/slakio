@@ -690,3 +690,26 @@ fn echo_actions_never_run_from_pasted_text_or_from_the_keys_of_one_syllable() {
     s.keys("m s");
     assert_eq!(posts(&s).len(), 2);
 }
+
+#[test]
+fn an_echo_action_whose_m_came_with_another_key_never_runs() {
+    let mut s = Scripted::posting();
+    sent(&mut s, "refused", not_in());
+    s.keys("j j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    // U+C73C (`d m`), then U+B098 (`s k`): two key events, but the `m` came with the `d`.
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{C73C}')]);
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{B098}')]);
+    assert_eq!(posts(&s).len(), 1, "an `m` that came with another key");
+    // Its `k` went back to the newest message; `j` selects the row again. The jamo on `m`, then
+    // the one on `s`, each a key event of its own: sent again.
+    s.keys("j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{3161}')]);
+    s.d.now += HOLD;
+    s.burst(vec![ch('\u{3134}')]);
+    assert_eq!(posts(&s).len(), 2);
+}

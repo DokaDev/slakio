@@ -49,6 +49,10 @@ pub(crate) struct Burst {
     /// The key being handled is not the first of the keys one Hangul jamo or syllable stands
     /// for: the key before it came in the same key event.
     pub(crate) same_key: bool,
+    /// The key sequence waiting began with such a key (the `m` of U+C73C, after its `d`).
+    pub(crate) begun_inside: bool,
+    /// The action running was resolved from such a sequence (true only while it runs).
+    pub(crate) run_inside: bool,
 }
 
 /// A key press (the only key events this app asks the terminal for).

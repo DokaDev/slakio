@@ -12,8 +12,9 @@
 //!
 //! Each acts on the selected row only, never on one the keys did not select first: a key of the
 //! input that selected the row, of pasted text, of the same Hangul syllable as the `m` before
-//! it, or one within [`SEND_GUARD`] of the row's last change, does nothing
-//! ([`App::echo_guard`]). A message is sent again under the id it was sent with.
+//! it, one after an `m` that came after another key of a jamo or syllable, or one within
+//! [`SEND_GUARD`] of the row's last change, does nothing ([`App::echo_guard`]). A message is
+//! sent again under the id it was sent with.
 //!
 //! [`SEND_GUARD`]: crate::app::dialog::SEND_GUARD
 

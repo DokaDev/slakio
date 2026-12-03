@@ -128,10 +128,17 @@ impl App {
             return;
         }
         let pending = self.keys.pending().len();
+        // A key that begins a sequence: whether it came after another key of its jamo or
+        // syllable, which the action the sequence runs is told ([`App::echo_guard`]).
+        if pending == 0 || self.keys.ctx() != Some(ctx) {
+            self.burst.begun_inside = self.burst.same_key;
+        }
         match self.keymap.feed(&mut self.keys, ctx, key) {
             Resolved::Action(a) => {
                 self.guide = Guide::default();
+                self.burst.run_inside = self.burst.begun_inside;
                 self.dispatch(a, now);
+                self.burst.run_inside = false;
             }
             Resolved::Pending => {
                 if pending == 0 {
