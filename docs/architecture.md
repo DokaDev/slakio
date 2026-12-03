@@ -525,7 +525,9 @@ a new `ClientMsgId` (a send again keeps the first one), and the app keeps an ech
 post only for its own workspace and into a conversation, and a thread, read this session, once,
 on a task of its own; `Client::post` builds its one request after the write admission and looks
 at the rails again just before sending it (`prepare_post`: `channel`, `text`, `parse=none`,
-`thread_ts` for a reply and `client_msg_id`, no other field) and never sends it again. The
+`thread_ts` for a reply and `client_msg_id`; besides them only the token and the usual envelope:
+`_x_sonic` and `_x_app_name` in the body, the `_x_*`, `slack_route` and `fp` query) and never
+sends it again. The
 answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a usable one),
 `Refused` (nothing was posted: refused before sending, or a refusal Slack documents, a sign-in
 error or a rate limit) or `Unknown` (the bytes may have left: a timeout, a reset, an answer cut
