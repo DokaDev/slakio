@@ -9,9 +9,10 @@
 //! text and every Enter in it is a new line; so is every burst read within [`PASTE_TAIL`] of a
 //! pasted one (a paste the terminal delivered in several reads). Pasted text is never sent.
 //!
-//! When the Enter sends, the printable keys right after it (an input method's commit, which some
-//! terminals deliver after the Enter) join the text first, so they go with it to the
-//! conversation it is sent to; whatever follows them runs after the Enter.
+//! When the Enter sends, the keys right after it that type a character outside ASCII (an input
+//! method's commit, which some terminals deliver after the Enter) join the text first, so they
+//! go with it to the conversation it is sent to; whatever follows them, an ASCII key typed after
+//! the Enter included, runs after the Enter (in the composer: the next draft).
 
 use super::App;
 use super::composer::Composer;
@@ -65,6 +66,11 @@ fn printable(ev: &Event) -> bool {
     })
 }
 
+/// A key that types a character outside ASCII: what an input method commits.
+fn committed(ev: &Event) -> bool {
+    printable(ev) && press(ev).is_some_and(|k| matches!(k.code, KeyCode::Char(c) if !c.is_ascii()))
+}
+
 /// A plain `Enter`: the key that sends.
 fn enter(ev: &Event) -> bool {
     press(ev).is_some_and(|k| k.code == KeyCode::Enter && k.modifiers.is_empty())
@@ -100,8 +106,8 @@ impl App {
     /// Handle the terminal events read together at `now` (one burst: every event already
     /// waiting when the first arrived), in order, each as [`App::handle_event`] alone would,
     /// except that an `Enter` in the composer sends only when the burst reads as typed
-    /// ([`read`]; else it is a new line), and the printable keys right after an `Enter` that
-    /// sends run before it. `true` when the screen may have changed.
+    /// ([`read`]; else it is a new line), and the keys an input method commits right after an
+    /// `Enter` that sends run before it. `true` when the screen may have changed.
     pub fn handle_events(&mut self, events: Vec<Event>, now: Instant) -> bool {
         let read = read(&events);
         self.begin_burst(read, now);
@@ -128,13 +134,14 @@ impl App {
     }
 
     /// A typed burst whose `Enter` at `e` sends: what comes before it runs first; then, where it
-    /// sends from the composer, the printable keys right after it; then the `Enter`; then the rest.
+    /// sends from the composer, the keys right after it that an input method commits (outside
+    /// ASCII); then the `Enter`; then the rest.
     fn run_typed(&mut self, mut events: Vec<Event>, e: usize, now: Instant) -> bool {
         let mut after = events.split_off(e + 1);
         let Some(enter) = events.pop() else { return false };
         let mut changed = self.run_events(events, now);
         if self.key_context() == Ctx::ComposerInsert {
-            let rest = after.split_off(after.iter().take_while(|ev| printable(ev)).count());
+            let rest = after.split_off(after.iter().take_while(|ev| committed(ev)).count());
             changed |= self.run_events(after, now);
             after = rest;
         }

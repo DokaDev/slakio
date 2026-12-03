@@ -251,6 +251,24 @@ fn an_ime_commit_in_the_same_burst_as_enter_is_part_of_the_message() {
 }
 
 #[test]
+fn keys_typed_after_a_sending_enter_in_its_burst_stay_as_the_next_draft() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    // `ok`, Enter, `th` in one burst (input that lagged): only `ok` goes; `th` is the next draft.
+    s.type_text("o");
+    s.burst(vec![ch('k'), key(KeyCode::Enter), ch('t'), ch('h')]);
+    assert_eq!(sent_texts(&s), ["ok"]);
+    assert_eq!(composer(&s), "th");
+    // An input method's commit right after the Enter goes with it; a key typed after the
+    // commit does not.
+    s.keys("ctrl+u");
+    s.type_text(TYPED);
+    s.burst(vec![key(KeyCode::Enter), ch(COMMIT), ch('x')]);
+    assert_eq!(sent_texts(&s)[1], format!("{TYPED}{COMMIT}"));
+    assert_eq!(composer(&s), "x");
+}
+
+#[test]
 fn a_late_ime_commit_after_send_stays_in_the_composer_unsent() {
     let mut s = Scripted::posting();
     s.writing("backend");

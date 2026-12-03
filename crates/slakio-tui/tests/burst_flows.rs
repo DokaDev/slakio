@@ -64,9 +64,9 @@ fn a_syllable_right_after_the_enter_in_its_burst_is_sent_with_the_text() {
         row: 1,
         modifiers: KeyModifiers::NONE,
     });
-    burst(&mut d, &[keys("enter"), text("b"), vec![moved], text("c")]);
-    assert_eq!(composer(&d), "c");
-    assert_eq!(last_sent(&d), "ab");
+    burst(&mut d, &[keys("enter"), text("\u{AC00}"), vec![moved], text("\u{B098}")]);
+    assert_eq!(composer(&d), "\u{B098}");
+    assert_eq!(last_sent(&d), "a\u{AC00}");
 }
 
 const PASTED: &str = "Pasted text: press Enter to send";
