@@ -366,10 +366,10 @@ fn a_message_over_4000_characters_is_refused_with_the_overflow_and_over_40000_to
     paste_and_send(&mut s, &"&".repeat(1_000));
     assert!(posts(&s).is_empty());
     assert!(s.d.status_line().contains("Too long by 1,000 characters"), "{}", s.d.status_line());
-    // Over Slack's own 40,000: by how much past it.
+    // Over Slack's own 40,000 too: still by how much past 4,000, the most that is sent.
     paste_and_send(&mut s, &"&".repeat(9_000));
     assert!(posts(&s).is_empty());
-    assert!(s.d.status_line().contains("Too long by 5,000 characters"), "{}", s.d.status_line());
+    assert!(s.d.status_line().contains("Too long by 41,000 characters"), "{}", s.d.status_line());
     // 4,000 exactly is sent.
     paste_and_send(&mut s, &"a".repeat(4_000));
     assert_eq!(posts(&s).len(), 1);

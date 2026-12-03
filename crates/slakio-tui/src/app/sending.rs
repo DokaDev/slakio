@@ -5,9 +5,9 @@
 //!
 //! 1. the composer may be written in ([`App::can_compose`]);
 //! 2. a message may be sent now ([`App::messages_allowed`]);
-//! 3. there is something to send, and it is short enough: at most
-//!    [`TEXT_MAX`](slakio_core::outgoing::TEXT_MAX) characters once escaped (Slack's limit) and,
-//!    since one message sent stays one message, at most [`MESSAGE_MAX`];
+//! 3. there is something to send, and it is short enough: at most [`MESSAGE_MAX`] characters
+//!    once escaped, since one message sent stays one message (Slack's own limit is ten times
+//!    that); a longer one is said to be over by how much past [`MESSAGE_MAX`];
 //! 4. the questions it calls for are answered yes, one at a time ([`ask`]): the first message
 //!    sent in a workspace asks once ([`crate::first_send`]; never in the demo). `Esc` on any
 //!    sends nothing, and the next `Enter` asks again.
@@ -30,9 +30,7 @@ use echo::{Echo, EchoState};
 use slakio_core::backend::{Command, Post};
 use slakio_core::i18n::{Msg, fmt_count};
 use slakio_core::model::{ClientMsgId, Target, Ts};
-use slakio_core::outgoing::{
-    Broadcast, BroadcastWord, MESSAGE_MAX, NotSendable, OutgoingText, Typed, escaped_chars, widest,
-};
+use slakio_core::outgoing::{Broadcast, BroadcastWord, MESSAGE_MAX, OutgoingText, Typed, escaped_chars, widest};
 use std::fmt;
 use std::time::Instant;
 
@@ -102,7 +100,7 @@ impl App {
         if chars == 0 {
             return;
         }
-        if let Some(over) = too_long(&typed, chars) {
+        if let Some(over) = too_long(chars) {
             return self.warn(Msg::SendTooLong { over: fmt_count(over as u64) }, now);
         }
         let mut next = Vec::new();
@@ -168,13 +166,10 @@ impl App {
     }
 }
 
-/// How many characters `typed` (`chars` of them once escaped) is over its limit, if it is: over
-/// Slack's [`TEXT_MAX`](slakio_core::outgoing::TEXT_MAX) first, else over [`MESSAGE_MAX`].
-fn too_long(typed: &Typed, chars: usize) -> Option<usize> {
-    match OutgoingText::from_typed(typed, Broadcast::Plain) {
-        Err(NotSendable::TooLong { over }) => Some(over),
-        _ => Some(chars.saturating_sub(MESSAGE_MAX)).filter(|over| *over > 0),
-    }
+/// How many characters a message `chars` long once escaped is over [`MESSAGE_MAX`], if it is.
+/// Everything past it is refused (past Slack's own limit too), so it is the one counted against.
+fn too_long(chars: usize) -> Option<usize> {
+    Some(chars.saturating_sub(MESSAGE_MAX)).filter(|over| *over > 0)
 }
 
 #[cfg(test)]
