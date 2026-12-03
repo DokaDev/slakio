@@ -502,8 +502,10 @@ against `slakio-fake` (one fake per workspace, `FakeSlack::start_team`). The HTT
 
 A message or thread reply goes to Slack only from `Enter` in a composer (`App::send_composer`,
 `app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
-bracketed paste, more than 3 characters on either side of it in one read, or a read within 200
-ms of a paste) is a new line. The app checks, in order, that the composer may be written in
+bracketed paste, more than 3 characters on either side of it in one read, a key before it in that
+read that types no character (`Esc`, an arrow, `Tab`, a `Ctrl` or `Alt` chord) or a click, or a
+read within 200 ms of a paste) is a new line, as is one whose read began in another pane than
+the one that has the keyboard when it runs. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters once
