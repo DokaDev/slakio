@@ -34,6 +34,13 @@ impl Typed {
     pub fn text(&self) -> &str {
         &self.text
     }
+
+    /// `text` goes out as the same message: the two are equal once trimmed as
+    /// [`OutgoingText::from_typed`] trims them (line ends made `\n`, blank lines before the text
+    /// and blank space after it dropped).
+    pub fn sends_as(&self, text: &str) -> bool {
+        trimmed(&self.text) == trimmed(text)
+    }
 }
 
 impl fmt::Debug for Typed {

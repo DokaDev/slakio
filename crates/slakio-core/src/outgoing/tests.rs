@@ -83,6 +83,17 @@ fn trailing_blank_lines_are_trimmed_and_blank_text_is_not_sendable() {
 }
 
 #[test]
+fn two_texts_go_out_as_one_message_only_when_equal_once_trimmed_as_sent() {
+    let typed = Typed::new("  hello\nthere");
+    for same in ["  hello\nthere", "  hello\nthere \n\n", "\n \n  hello\r\nthere\t"] {
+        assert!(typed.sends_as(same), "{same:?}");
+    }
+    for other in ["hello\nthere", "  hello\nthere!", "  hello there", "  hello\n\nthere", ""] {
+        assert!(!typed.sends_as(other), "{other:?}");
+    }
+}
+
+#[test]
 fn the_escaped_length_is_what_the_40000_limit_counts() {
     let fits = "a".repeat(TEXT_MAX);
     assert_eq!(OutgoingText::from_typed(&Typed::new(fits), Broadcast::Plain).map(|t| t.chars()), Ok(TEXT_MAX));
