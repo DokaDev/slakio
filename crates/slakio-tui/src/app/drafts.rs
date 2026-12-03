@@ -2,8 +2,9 @@
 //! by the panes that show it and kept when they close, so a draft is there again when its
 //! target is opened again (for as long as the app runs). A draft with text is never dropped.
 //! A draft that took the text of a message sent whose arrival is not known remembers each one
-//! it took (sending it asks first while any is still not known), and that it took one Slack
-//! did not show (asked always: that is only what a read showed), until it is sent. Its `Debug`
+//! it took (sending it asks first, also once one turned out sent: Slack has it then), and that
+//! it took one Slack did not show (asked always: that is only what a read showed), until it is
+//! sent. Its `Debug`
 //! print says how many drafts there are, never what they hold or where they go.
 
 use super::composer::Composer;

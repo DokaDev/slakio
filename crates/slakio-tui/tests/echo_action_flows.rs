@@ -350,6 +350,37 @@ fn edit_on_absent_and_every_edit_into_one_draft_keep_asking_before_a_send() {
 }
 
 #[test]
+fn text_taken_from_a_row_not_known_still_asks_once_that_row_turned_out_sent() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "landed?", unknown());
+    let client = last_client(&s);
+    s.keys("j j m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "landed?");
+    // Its read finds it: sent, so the copy in the composer would be a second one.
+    wait(&mut s, Duration::from_secs(5));
+    let mine = slack_message(Ts(newest_ts(&s).0 + 1_000_000), &me(&s, &target), "landed?", Some(client));
+    answer_recheck(&mut s, vec![mine.clone()], true);
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Sent { .. })));
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "Slack has it: asked first");
+    assert_eq!(posts(&s).len(), 1);
+    s.d.now += HOLD;
+    s.keys("esc");
+    // Its copy came, the row settled and gone: still asked.
+    push_live(&mut s, &target, mine);
+    assert_eq!(state_of(&s, &target, client), None, "settled");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "asked while the draft holds that text");
+    assert_eq!(posts(&s).len(), 1);
+    // Its yes sends it, a message of its own.
+    s.d.now += HOLD;
+    s.keys("enter");
+    let all = posts(&s);
+    assert_eq!(all.len(), 2);
+    assert_ne!(all[1].client, client);
+}
+
+#[test]
 fn edit_into_a_draft_with_no_room_for_the_text_keeps_both() {
     let mut s = Scripted::posting();
     let target = sent(&mut s, "keep me", not_in());
