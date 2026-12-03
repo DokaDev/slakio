@@ -951,6 +951,7 @@
 "send.net_off" = "Network is off: nothing was sent"
 "send.unreached" = "Could not reach Slack: nothing was sent"
 "send.pasted" = "Pasted text: press Enter to send"
+"send.no_room" = "No room in the composer for this text: the message stays as it is"
 "send.not_member" = "You are not in {name}: join it in Slack to write here"
 "send.not_member_unnamed" = "You are not in this conversation: join it in Slack to write here"
 # Messages sent from here, under their conversation's messages, and their actions.

@@ -290,6 +290,29 @@ fn edit_on_absent_and_every_edit_into_one_draft_keep_asking_before_a_send() {
 }
 
 #[test]
+fn edit_into_a_draft_with_no_room_for_the_text_keeps_both() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "keep me", not_in());
+    let client = last_client(&s);
+    // A draft 39,995 characters long: the text and the blank line before it do not fit.
+    s.keys("i");
+    let long = "x".repeat(39_995);
+    s.d.app.handle_event(Term::Paste(long.clone()), s.d.now);
+    s.keys("esc");
+    s.d.now += HOLD;
+    s.keys("j j m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), long, "the draft as it was");
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Failed { .. })), "the row stays");
+    assert!(s.d.status_line().contains("No room in the composer"), "{}", s.d.status_line());
+    // With room for it: in the composer, the row gone.
+    s.keys("i ctrl+u esc");
+    s.d.now += HOLD;
+    s.keys("m i");
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "keep me");
+    assert_eq!(state_of(&s, &target, client), None);
+}
+
+#[test]
 fn m_s_acts_only_on_the_selected_failed_echo_and_has_the_first_key_guard() {
     let mut s = Scripted::posting();
     sent(&mut s, "alpha-one", not_in());

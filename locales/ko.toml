@@ -899,6 +899,7 @@
 "send.net_off" = "네트워크가 꺼져 있어 보내지 않았습니다"
 "send.unreached" = "Slack에 연결하지 못해 보내지 않았습니다"
 "send.pasted" = "붙여넣었습니다: 보내려면 Enter를 누르세요"
+"send.no_room" = "작성 칸에 이 글을 넣을 자리가 없습니다: 메시지는 그대로 둡니다"
 "send.not_member" = "{name}에 참여하지 않았습니다: 여기에 쓰려면 Slack에서 참여하세요"
 "send.not_member_unnamed" = "이 대화에 참여하지 않았습니다: 여기에 쓰려면 Slack에서 참여하세요"
 # Messages sent from here, under their conversation's messages, and their actions.

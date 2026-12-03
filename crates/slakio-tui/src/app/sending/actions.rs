@@ -24,9 +24,10 @@ use crate::action::{Action, PaneAction};
 use crate::app::actions::{ActionCtx, MENU, MessageAction, offered};
 use crate::app::dialog::Question;
 use crate::app::{App, Effect};
-use slakio_core::i18n::Msg;
+use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::ClientMsgId;
 use slakio_core::outgoing::Broadcast;
+use slakio_core::sanitize::BLOCK_MAX_CHARS;
 use std::time::Instant;
 
 /// What is known of a message sent from here, as its actions see it.
@@ -148,7 +149,8 @@ impl App {
     /// else after what is written there and a blank line. One not in Slack leaves its row; one
     /// not known stays. Sending text taken from one not known, or not there (that is only what a
     /// read showed), asks first, for every such message the draft took. Where the composer may
-    /// not be written in, the text goes to the clipboard and the reason is said.
+    /// not be written in, the text goes to the clipboard and the reason is said; where the draft
+    /// has no room for it whole, nothing moves and that is said.
     fn edit_unsent(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed) = (e.target.clone(), e.typed.text().to_string());
@@ -158,6 +160,11 @@ impl App {
             return self.info(why, now);
         }
         let draft = self.work.drafts.entry(&target);
+        // After what is written there and a blank line, it must fit whole: else nothing moves.
+        let room = BLOCK_MAX_CHARS.saturating_sub(draft.text().chars().count());
+        if !draft.text().trim().is_empty() && room < typed.chars().count() + 2 {
+            return self.warn(Msg::Label(Label::SendNoRoom), now);
+        }
         if draft.text().trim().is_empty() {
             draft.take();
             draft.insert(&typed);
