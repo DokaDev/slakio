@@ -517,15 +517,19 @@ logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
 or not found). A send dialog reads its keys itself, not through the key map: only `Enter` sends
 and only `Esc` or `Ctrl+C` goes back to the text; it takes no answer from the input that opened
 it or from pasted text, and `Enter` only 300 ms after it opened or after the last other key or
-paste, so typing on (`y`, a Hangul syllable, the next line) never answers it.
+paste, so typing on (`y`, a Hangul syllable, the next line) never answers it. Right after the
+last yes, before the message goes, every check is made again (`App::may_send`, which also asks
+that the workspace is still signed in): a question may stay open while any of it changes.
 
 The wire text is made once, at send (`OutgoingText::from_typed`): `&`, `<` and `>` escaped, so
 nothing typed forms one of Slack's `<…>` sequences, and a broadcast word written as Slack's
 sequence only after its dialog's yes. It goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
 (`app/sending/echo.rs`, memory only, as are the drafts). The backend (`adapter/post.rs`) sends a
-post only for its own workspace and into a conversation, and a thread, read this session, once,
-on a task of its own; `Client::post` builds its one request after the write admission and looks
+post only for its own workspace and into a conversation, and a thread, read this session (else
+it refuses it unsent, saying so: `UNREAD_CONVERSATION`, `UNREAD_THREAD`; after a sign-in again,
+which reads again only some of what is open, the app then reads one message of it again, so
+that sending it again goes), once, on a task of its own; `Client::post` builds its one request after the write admission and looks
 at the rails again just before sending it (`prepare_post`: `channel`, `text`, `parse=none`,
 `thread_ts` for a reply and `client_msg_id`; besides them only the token and the usual envelope:
 `_x_sonic` and `_x_app_name` in the body, the `_x_*`, `slack_route` and `fp` query) and never
@@ -533,7 +537,9 @@ sends it again. The
 answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a usable one),
 `Refused` (nothing was posted: refused before sending, or a refusal Slack documents, a sign-in
 error or a rate limit) or `Unknown` (the bytes may have left: a timeout, a reset, an answer cut
-off, a code Slack does not document). The echo shows as sending, then sent until Slack's own
+off, a code Slack does not document). The echo, laid out as the message will be once in place
+(on the user's own group above it, `ui/echoes.rs`, so nothing moves when it gets there), shows
+as sending, then sent until Slack's own
 copy arrives (live, or in a page asked after the answer that a timeline took), or as refused
 with the reason, or as not known. A post not known, or applied without a `ts`, is read back once 5 s later
 (`Command::Recheck`, in the background share: the conversation or the thread from a minute
