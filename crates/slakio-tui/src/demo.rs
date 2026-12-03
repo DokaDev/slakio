@@ -6,7 +6,8 @@
 //! binary gives the demo a temporary one). A reaction added or removed changes the invented
 //! world in memory only: every page answered after it shows the user's own reaction as asked.
 //! A message posted is kept in memory too: answered as applied at once, with its
-//! place, and every page answered after it shows it.
+//! place, then given again as Slack's live copy of it would come; every page answered after it
+//! shows it.
 
 use slakio_core::backend::{
     ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Generation, Hit, Notice,
@@ -137,6 +138,7 @@ impl Backend for DemoBackend {
             other => other,
         };
         self.ready.push_back(Envelope { generation: request.id, event });
+        self.ready.extend(self.kept.live_copy());
     }
 
     fn poll(&mut self) -> Option<Envelope> {

@@ -65,8 +65,10 @@ fn the_first_send_in_a_workspace_asks_once_and_esc_sends_nothing_and_asks_again(
     d.type_text("demo");
     d.keys("enter");
     assert_eq!(d.app.question(), None);
-    let target = d.app.focused_pane().unwrap().target().clone();
-    assert_eq!(d.app.echoes(&target).len(), 1, "sent");
+    // Sent: in place at once (the demo's copy came), nothing left to settle.
+    let pane = d.app.focused_pane().unwrap();
+    assert_eq!(pane.messages().last().map(|m| (m.own, m.text.as_str())), Some((true, "demo")), "sent");
+    assert!(d.app.echoes(pane.target()).is_empty());
 }
 
 #[test]

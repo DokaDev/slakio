@@ -1,10 +1,10 @@
 //! The demo writes in memory only: a reaction changes its invented world (the user's own, once
 //! by `mine`), is answered as applied (a `Reacted`, never `Failed`); a message posted is kept and
-//! answered as applied with its place (a `Posted`), and every read after holds it; nothing is
-//! sent.
+//! answered as applied with its place (a `Posted`), then comes as Slack's live copy of it would,
+//! and every read after holds it; nothing is sent.
 
 use slakio_core::backend::{
-    Backend, Command, Envelope, Event, FailKind, Generation, Page, Post, Posted, Request, WriteOutcome,
+    Backend, Command, Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, Request, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ClientMsgId, ConversationId, Message, Target, Ts, WorkspaceId};
@@ -92,12 +92,35 @@ fn post(target: Target, text: &str, n: u8) -> Command {
     Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]) }))
 }
 
-/// How post `command` ended: it must be answered as `Posted`, of request `id`.
+/// How post `command` ended: it must be answered as `Posted`, of request `id`; one applied is
+/// followed by its live copy (no request's), as Slack pushes a message posted, once.
 fn posted(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> Posted {
-    match ask(demo, id, ws, command) {
-        Event::Posted(p) if p.request == Generation(id) => *p,
+    demo.send(Request { id: Generation(id), workspace: Some(ws.clone()), command });
+    let answer = demo.poll().expect("answered");
+    let p = match answer.event {
+        Event::Posted(p) if answer.generation == Generation(id) && p.request == Generation(id) => *p,
         other => panic!("not a post's answer: {other:?}"),
-    }
+    };
+    let copy = demo.poll();
+    assert!(demo.poll().is_none(), "the answer and at most its copy");
+    let Some(ts) = p.ts.filter(|_| p.outcome == WriteOutcome::Applied) else {
+        assert!(copy.is_none(), "nothing kept, no copy: {copy:?}");
+        return p;
+    };
+    let copy = copy.expect("its live copy");
+    assert_eq!(copy.generation, Generation::PUSHED);
+    let Event::Live(live) = copy.event else { panic!("not a live copy: {:?}", copy.event) };
+    let Live::Message { workspace, conversation, thread, broadcast, changed, mention, message, .. } = *live else {
+        panic!("not a message")
+    };
+    let at = match &p.target {
+        slakio_core::model::Target::Thread { thread, .. } => Some(*thread),
+        slakio_core::model::Target::Conversation { .. } => None,
+    };
+    assert_eq!((&workspace, &conversation, thread), (p.target.workspace(), p.target.conversation(), at));
+    assert!(!broadcast && !changed && !mention);
+    assert_eq!((message.ts, message.client_msg_id), (ts, Some(p.client)), "the message kept");
+    p
 }
 
 /// The page `command` reads.

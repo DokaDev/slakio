@@ -25,10 +25,11 @@ fn composer(d: &Demo) -> String {
     d.pane(PaneKind::Conversation).expect("a conversation is open").composer_text().to_string()
 }
 
-/// What was typed for the last message sent from the conversation's composer.
+/// The last message sent from the conversation's composer, as the conversation shows it (the
+/// demo's copy of a message sent comes at once).
 fn last_sent(d: &Demo) -> String {
-    let target = d.pane(PaneKind::Conversation).expect("a conversation is open").target().clone();
-    d.app.echoes(&target).last().expect("a message sent").typed.text().to_string()
+    let pane = d.pane(PaneKind::Conversation).expect("a conversation is open");
+    pane.messages().iter().rev().find(|m| m.own).expect("a message sent").text.as_str().to_string()
 }
 
 /// Keys in config notation, one event each.

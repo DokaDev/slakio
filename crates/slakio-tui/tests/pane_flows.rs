@@ -1,5 +1,5 @@
 //! The conversation pane over the demo world, driven headless: the message list, the auto
-//! thread panel, VISUAL copy, the composer with its local echo, back/forward, and the budget of
+//! thread panel, VISUAL copy, the composer and the message it sends, back/forward, and the budget of
 //! rows laid out per frame. Screens are insta snapshots (English only, Hangul masked); under CI
 //! insta never rewrites them.
 
@@ -9,7 +9,6 @@ mod demo;
 use demo::{Demo, assert_harmless, mask_hangul};
 use slakio_core::model::Target;
 use slakio_tui::app::dialog::Question;
-use slakio_tui::app::sending::echo::EchoState;
 use slakio_tui::app::{Effect, Focus, Mode, Overlay, PaneKind, PaneRef};
 use slakio_tui::ui::timeline;
 
@@ -208,11 +207,11 @@ fn the_composer_takes_korean_ime_text_and_enter_sends_it() {
     d.keys("ctrl+w");
     d.keys("enter");
     let main = conversation(&d);
-    // Sent through the demo backend, which answers at once: as typed, and on the wire trimmed.
-    let echoes = d.app.echoes(main.target());
-    let last = echoes.last().expect("the message sent");
-    assert_eq!((last.typed.text(), last.text.wire()), (format!("{HELLO} ").as_str(), HELLO));
-    assert!(matches!(last.state, EchoState::Sent { .. }), "{:?}", last.state);
+    // Sent through the demo backend, which answers at once and gives its copy as Slack's would:
+    // in place as the user's own, trimmed on the wire; nothing is left to settle.
+    assert!(d.app.echoes(main.target()).is_empty(), "settled");
+    let last = main.messages().last().expect("the message sent");
+    assert!(last.own && last.text.as_str() == HELLO, "{:?}", last.text.as_str());
     assert!(main.composer_text().is_empty());
     let s = d.screen();
     assert!(s.contains("Me  ") && s.contains(HELLO), "the message sent is in view, under the user's name: {s}");
@@ -237,7 +236,7 @@ fn the_composer_is_multiline_and_a_paste_is_sanitised() {
     assert!(s.contains("│ › one") && s.contains("│   two") && s.contains("│   three four"), "{s}");
     d.keys("enter");
     let main = conversation(&d);
-    assert_eq!(d.app.echoes(main.target()).last().expect("sent").typed.text(), "one\ntwo\nthree four");
+    assert_eq!(main.messages().last().expect("sent").text.as_str(), "one\ntwo\nthree four");
 }
 
 #[test]
@@ -249,10 +248,11 @@ fn a_reply_in_the_thread_panel_is_sent_to_its_thread() {
     d.keys("enter esc");
     let thread = d.pane(PaneKind::Thread).unwrap();
     assert!(matches!(thread.target(), Target::Thread { .. }));
-    let texts =
-        |p: PaneRef<'_>| d.app.echoes(p.target()).iter().map(|e| e.typed.text().to_string()).collect::<Vec<_>>();
-    assert_eq!(texts(thread), ["ack"]);
-    assert!(texts(conversation(&d)).is_empty(), "not to the conversation");
+    // In place under its thread (the demo's copy came at once), not in the conversation.
+    let newest = |p: PaneRef<'_>| p.messages().last().map(|m| (m.own, m.text.as_str().to_string()));
+    assert_eq!(newest(thread), Some((true, "ack".to_string())));
+    assert_ne!(newest(conversation(&d)).map(|(_, t)| t).as_deref(), Some("ack"), "not to the conversation");
+    assert!(d.app.echoes(thread.target()).is_empty(), "settled");
     // Drawn in the thread's pane, under its replies; not in the conversation's.
     let drawn = |kind: PaneKind| {
         let area = d.pane_area(kind).expect("on screen");
@@ -403,7 +403,7 @@ fn two_panes_on_one_conversation_share_its_messages_and_load_it_once() {
     d.type_text("both");
     d.keys("enter esc");
     for p in d.app.open_panes() {
-        assert_eq!(d.app.echoes(p.target()).last().expect("sent").typed.text(), "both");
+        assert_eq!(p.messages().last().expect("sent").text.as_str(), "both");
         assert!(p.composer_text().is_empty());
     }
 }

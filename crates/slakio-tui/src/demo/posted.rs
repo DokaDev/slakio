@@ -1,9 +1,11 @@
 //! The demo's posts: each kept in memory the moment it is asked (nothing is sent anywhere) and
-//! answered as applied, with its place, at once; every page read after it shows it, and its
-//! thread's own message counts a reply.
+//! answered as applied, with its place, at once; then its copy comes as Slack's live copy of a
+//! message posted would, so it stands in place like in a real workspace. Every page read after
+//! it shows it, and its thread's own message counts a reply.
 
 use slakio_core::backend::{
-    FailKind, Generation, Page, Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked, WriteOutcome,
+    Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked,
+    WriteOutcome,
 };
 use slakio_core::model::{ConversationId, Message, Target, ThreadSummary, Ts};
 use slakio_core::sanitize::Remote;
@@ -16,6 +18,8 @@ const SECOND: u64 = 1_000_000;
 #[derive(Default)]
 pub(super) struct Kept {
     messages: Vec<(Target, Message)>,
+    /// The one kept by the post just answered, whose live copy has not come yet.
+    fresh: Option<usize>,
 }
 
 impl Kept {
@@ -49,8 +53,31 @@ impl Kept {
             system: None,
             client_msg_id: Some(client),
         };
+        self.fresh = Some(self.messages.len());
         self.messages.push((target.clone(), message));
         Posted { request, target, client, outcome: WriteOutcome::Applied, ts: Some(ts) }
+    }
+
+    /// The live copy of the message the post just answered kept, as Slack pushes one (no
+    /// request asked for it); once.
+    pub(super) fn live_copy(&mut self) -> Option<Envelope> {
+        let (target, message) = self.messages.get(self.fresh.take()?)?.clone();
+        let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
+        let thread = match target {
+            Target::Thread { thread, .. } => Some(thread),
+            Target::Conversation { .. } => None,
+        };
+        let live = Live::Message {
+            workspace,
+            conversation,
+            thread,
+            broadcast: false,
+            changed: false,
+            mention: false,
+            message,
+            users: Vec::new(),
+        };
+        Some(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) })
     }
 
     /// The message at `thread` of `conversation` is there to reply under: the world's, or one
