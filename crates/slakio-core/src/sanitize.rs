@@ -455,17 +455,22 @@ fn sanitize_counted(s: &str, mode: Mode) -> (String, usize) {
     }
     if kept > max || truncated {
         // Remote text says it was cut; a composer holds only what the user typed or pasted.
-        let mark = mode != Mode::Composer;
-        let mut cut: String = out.chars().take(max - usize::from(mark)).collect();
-        while cut.ends_with('\u{200D}') {
-            cut.pop();
-        }
-        if mark {
-            cut.push(CUT);
-        }
-        out = cut;
+        out = cut(&out, max, mode != Mode::Composer);
     }
     (out, scan.steps)
+}
+
+/// `out` cut to `max` characters, never after a lone zero width joiner, the last one [`CUT`]
+/// when `mark`.
+fn cut(out: &str, max: usize, mark: bool) -> String {
+    let mut cut: String = out.chars().take(max - usize::from(mark)).collect();
+    while cut.ends_with('\u{200D}') {
+        cut.pop();
+    }
+    if mark {
+        cut.push(CUT);
+    }
+    cut
 }
 
 #[cfg(test)]
