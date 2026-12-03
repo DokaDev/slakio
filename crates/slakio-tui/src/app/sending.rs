@@ -8,9 +8,12 @@
 //! 3. there is something to send, and it is short enough: at most [`MESSAGE_MAX`] characters
 //!    once escaped, since one message sent stays one message (Slack's own limit is ten times
 //!    that); a longer one is said to be over by how much past [`MESSAGE_MAX`];
-//! 4. the questions it calls for are answered yes, one at a time ([`ask`]): the first message
-//!    sent in a workspace asks once ([`crate::first_send`]; never in the demo). `Esc` on any
-//!    sends nothing, and the next `Enter` asks again.
+//! 4. the questions it calls for are answered yes, one at a time ([`ask`]), in this order: the
+//!    first message sent in a workspace asks once ([`crate::first_send`]; never in the demo); a
+//!    message with a word that notifies everyone in the conversation (`@here`, `@channel`,
+//!    `@everyone`: [`widest`] names the one that notifies the most) asks in every conversation,
+//!    DMs too, and only its yes lets the words notify. `Esc` on any sends nothing, and the next
+//!    `Enter` asks again.
 //!
 //! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
 //! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
@@ -107,7 +110,12 @@ impl App {
         if !self.backend.is_some_and(|c| c.demo) && !self.first_send.accepted(target.workspace()) {
             next.push(Question::FirstSend);
         }
+        // A word that notifies everyone (`@here`, `@channel`, `@everyone`) asks first, in every
+        // conversation: without a yes it goes as the plain word.
         let widest = widest(typed.text());
+        if widest.is_some() {
+            next.push(Question::Broadcast);
+        }
         let pending = Pending { target, typed, widest, confirmed: Broadcast::Plain, again: None, from_unknown: false };
         self.ask_next(Ask { pending, next }, now);
     }

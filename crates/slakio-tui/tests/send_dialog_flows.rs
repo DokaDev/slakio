@@ -98,3 +98,105 @@ fn a_dialog_ignores_sending_keys_for_300ms_and_keys_of_the_opening_burst() {
     let target = here(&s);
     assert!(matches!(s.d.app.echoes(&target)[0].state, EchoState::Sending));
 }
+
+/// The broadcast question is asked, `sent` messages sent before it (nothing while it asks): the
+/// screen.
+fn asked_broadcast(s: &Scripted, sent: usize) -> String {
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast));
+    assert_eq!(posts(s).len(), sent, "nothing sent while it asks");
+    s.d.screen()
+}
+
+#[test]
+fn a_broadcast_word_asks_in_every_conversation_dm_included_and_names_the_widest() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    // Two words: the one that notifies the most is named.
+    s.type_text("ship it @here and (@EVERYONE)");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 0);
+    assert!(screen.contains("Notify everyone?"), "{screen}");
+    assert!(screen.contains("@everyone notifies everyone who can read #backend."), "{screen}");
+    assert!(!screen.contains("@here notifies"), "{screen}");
+    // Enter on its yes, after the hold: sent, each word as Slack's own sequence.
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(sent_texts(&s), ["ship it <!here> and (<!everyone>)"]);
+    // In a DM too, with the word it has.
+    s.keys("esc");
+    s.writing("Minsu Kim");
+    s.type_text("@channel lunch?");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 1);
+    assert!(screen.contains("@channel notifies every member of"), "{screen}");
+    s.d.now += HOLD;
+    s.keys("y");
+    assert_eq!(sent_texts(&s)[1], "<!channel> lunch?");
+    // A conversation shared with another organisation says so.
+    s.keys("esc");
+    s.writing("partner-shared");
+    s.type_text("@here");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 2);
+    assert!(screen.contains("@here notifies every member of"), "{screen}");
+    assert!(screen.contains("It is shared with another organisation."), "{screen}");
+    s.d.now += HOLD;
+    s.keys("esc");
+    // No broadcast word, no question: an address, a longer word, code.
+    s.keys("ctrl+u");
+    s.type_text("mail@channel.example.com @channels `@here`");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(sent_texts(&s).len(), 3);
+    // With the first send in the workspace too: one question each, the first send's first.
+    let mut s = Scripted::asking();
+    s.writing("backend");
+    s.type_text("@channel hello");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+    s.d.now += HOLD;
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["<!channel> hello"]);
+}
+
+#[test]
+fn the_broadcast_dialog_has_no_plain_text_choice_and_esc_keeps_the_text() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("@channel deploy now");
+    s.keys("enter");
+    let screen = asked_broadcast(&s, 0);
+    // Two answers: back to editing, or send and notify. No third (no "send as plain text").
+    assert!(screen.contains("[ Back to editing ]") && screen.contains("[ Send and notify ]"), "{screen}");
+    assert_eq!(screen.matches("[ ").count(), 2, "{screen}");
+    s.d.now += HOLD;
+    s.keys("t");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast), "t answers nothing");
+    // Esc: back to editing, the text as typed, nothing sent.
+    s.keys("esc");
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(s.d.app.mode(), Mode::Insert);
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "@channel deploy now");
+    assert!(posts(&s).is_empty());
+    // The next Enter asks again; Back to editing chosen by Tab and Enter sends nothing either.
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+    s.d.now += HOLD;
+    s.keys("tab enter");
+    assert_eq!(s.d.app.question(), None);
+    assert!(posts(&s).is_empty());
+    assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "@channel deploy now");
+    // Asked once more and answered yes: it notifies.
+    s.keys("enter");
+    asked_broadcast(&s, 0);
+    s.d.now += HOLD;
+    s.keys("y");
+    assert_eq!(sent_texts(&s), ["<!channel> deploy now"]);
+    let target = here(&s);
+    assert!(matches!(s.d.app.echoes(&target)[0].state, EchoState::Sending));
+    assert_eq!(s.d.app.echoes(&target)[0].typed.text(), "@channel deploy now", "the typed text kept apart");
+}
