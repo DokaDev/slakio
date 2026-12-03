@@ -139,22 +139,24 @@ impl App {
     }
 
     /// Send `pending` now: its text taken from the composer (a send again sends its echo's own,
-    /// as it was sent), made into what goes on the wire, and asked of the backend once with its
-    /// id; its echo shows it on its way. Nothing is sent when the composer no longer holds what
-    /// was asked about, or when its id may be in Slack already (a second send of one on its way,
-    /// sent or not known).
+    /// as it was typed), made into what goes on the wire (its broadcast words notify only with
+    /// the yes asked for this send), and asked of the backend once with its id; its echo shows
+    /// it on its way. Nothing is sent when the composer no longer holds what was asked about, or
+    /// when its id may be in Slack already (a second send of one on its way, sent or not known).
     fn post(&mut self, pending: Pending, now: Instant) {
         let Pending { target, typed, confirmed, again, .. } = pending;
         let held = self.work.drafts.get(&target).map_or("", Composer::text);
         if again.is_none() && held != typed.text() {
             return;
         }
-        let text = match again {
-            // Its echo gone (settled or dropped since): nothing to send again.
-            Some(c) => self.sending.echoes.get(c).map(|e| e.text.clone()),
-            None => OutgoingText::from_typed(&typed, confirmed).ok(),
+        // A send again goes as its echo's text was typed (its echo gone, settled or dropped
+        // since: nothing to send again).
+        let typed = match again.map(|c| self.sending.echoes.get(c)) {
+            Some(Some(e)) => e.typed.clone(),
+            Some(None) => return,
+            None => typed,
         };
-        let Some(text) = text else { return };
+        let Ok(text) = OutgoingText::from_typed(&typed, confirmed) else { return };
         let client = again.unwrap_or_else(ClientMsgId::random);
         if !self.sending.echoes.may_post(client) {
             return;

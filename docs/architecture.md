@@ -542,7 +542,8 @@ whose replies come oldest first, only the latter), does not find it and holds no
 user's without an id that could be it says it is not there; without the user's own id it never
 does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
-same `ClientMsgId`. The demo answers a post in memory and sends nothing.
+same `ClientMsgId`, its wire text made again from what was typed: a broadcast word in it asks its
+dialog again, and notifies only with that yes. The demo answers a post in memory and sends nothing.
 
 ## The local cache
 

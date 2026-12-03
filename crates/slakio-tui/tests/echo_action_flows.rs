@@ -187,6 +187,66 @@ fn send_again_reuses_the_client_msg_id() {
     assert!(matches!(s.d.app.echoes(&target)[0].state, EchoState::Sent { .. }));
 }
 
+/// `text` (with a broadcast word) sent from #backend, its broadcast question answered yes, and
+/// answered `outcome`; then out of the composer, past the hold, its row selected.
+fn broadcast_sent(s: &mut Scripted, text: &str, outcome: WriteOutcome) -> (Target, ClientMsgId) {
+    s.writing("backend");
+    let target = here(s);
+    s.type_text(text);
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast));
+    s.d.now += HOLD;
+    s.keys("enter");
+    answer_post(s, outcome, None);
+    s.keys("esc");
+    s.d.now += HOLD;
+    let client = last_client(s);
+    s.keys("j j");
+    assert_eq!(s.d.app.selected_echo(), Some(client));
+    (target, client)
+}
+
+#[test]
+fn send_again_of_a_confirmed_broadcast_asks_the_broadcast_question_again() {
+    // Refused: send again asks whether to notify everyone again, naming the word.
+    let mut s = Scripted::posting();
+    let restricted = refused(FailKind::Api { code: "restricted_action".to_string() });
+    let (target, client) = broadcast_sent(&mut s, "@channel hi", restricted);
+    assert_eq!(sent_texts(&s), ["<!channel> hi"]);
+    s.keys("m s");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast), "asked again before it goes");
+    assert!(s.d.screen().contains("@channel notifies every member of #backend."), "{}", s.d.screen());
+    assert_eq!(posts(&s).len(), 1, "nothing sent while it asks");
+    // Esc: nothing sent, the row as it was.
+    s.d.now += HOLD;
+    s.keys("esc");
+    assert_eq!((s.d.app.question(), posts(&s).len()), (None, 1));
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Failed { .. })), "kept as it was");
+    assert_eq!(s.d.app.selected_echo(), Some(client));
+    // Its yes sends it again, notifying, under its id.
+    s.keys("m s");
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["<!channel> hi", "<!channel> hi"]);
+    assert_eq!(last_client(&s), client);
+    // Not there, as far as Slack shows: the broadcast question first, then whether to send again.
+    let mut s = Scripted::posting();
+    let (target, client) = broadcast_sent(&mut s, "@here standup", unknown());
+    wait(&mut s, Duration::from_secs(5));
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state_of(&s, &target, client), Some(EchoState::Absent));
+    s.d.now += HOLD;
+    s.keys("m s");
+    assert_eq!(s.d.app.question(), Some(Question::Broadcast));
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    assert_eq!(posts(&s).len(), 1);
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(sent_texts(&s), ["<!here> standup", "<!here> standup"]);
+}
+
 #[test]
 fn edit_after_failed_restores_typed_text_and_reasks_for_channel() {
     let mut s = Scripted::posting();

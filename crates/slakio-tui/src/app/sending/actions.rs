@@ -4,7 +4,7 @@
 //!
 //! | Action | Key | Offered on |
 //! |---|---|---|
-//! | send again | `m s` | refused (at once), not there (asked first: Slack may have it after all); only while messages may be sent |
+//! | send again | `m s` | refused (at once), not there (asked first: Slack may have it after all); only while messages may be sent; a word that notifies everyone asks first again |
 //! | edit | `m i` | refused, not there (the row goes), not known (the row stays; sending that text asks first) |
 //! | discard | `m d` | refused, not there |
 //! | check again | `m l` | not known or not placed, while no read is on its way |
@@ -27,7 +27,7 @@ use crate::app::dialog::Question;
 use crate::app::{App, Effect};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::ClientMsgId;
-use slakio_core::outgoing::Broadcast;
+use slakio_core::outgoing::{Broadcast, widest};
 use slakio_core::sanitize::BLOCK_MAX_CHARS;
 use std::time::Instant;
 
@@ -130,7 +130,8 @@ impl App {
     }
 
     /// Send message `client` again, as it was sent and under its id: at once when Slack refused
-    /// it; when Slack does not show it, once asked (it may have it after all).
+    /// it; when Slack does not show it, once asked (it may have it after all). A word in it that
+    /// notifies everyone asks first again, as for any message sent: without its yes nothing goes.
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed, absent) = (e.target.clone(), e.typed.clone(), e.state == EchoState::Absent);
@@ -140,9 +141,16 @@ impl App {
         if !self.messages_allowed() {
             return self.warn(self.send_off_why(), now);
         }
-        let (widest, confirmed, again, from_unknown) = (None, Broadcast::Plain, Some(client), false);
+        let widest = widest(typed.text());
+        let mut next = Vec::new();
+        if widest.is_some() {
+            next.push(Question::Broadcast);
+        }
+        if absent {
+            next.push(Question::SendAgain);
+        }
+        let (confirmed, again, from_unknown) = (Broadcast::Plain, Some(client), false);
         let pending = Pending { target, typed, widest, confirmed, again, from_unknown };
-        let next = if absent { vec![Question::SendAgain] } else { Vec::new() };
         self.ask_next(Ask { pending, next }, now);
     }
 

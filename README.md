@@ -239,7 +239,8 @@ images, and settings. This README only lists what works; it will grow with each 
     five seconds later it reads the conversation back once (`Not sent, as far as Slack shows`
     when the message is not there). `j` past the newest message selects such a row, and `m`
     lists what it offers: `m s` sends it again (at once when Slack refused it, after asking
-    when Slack does not show it, never while it is not known), `m i` puts it back in the
+    when Slack does not show it, never while it is not known; `@here`, `@channel` or
+    `@everyone` in it asks first again), `m i` puts it back in the
     composer (sending that text asks first while Slack may have it), `m d` discards it and `m l`
     checks again. A sent message cannot be taken back
     from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
