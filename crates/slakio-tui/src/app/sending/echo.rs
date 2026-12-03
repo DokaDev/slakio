@@ -41,6 +41,9 @@ pub struct Echo {
     /// The newest message's time held when it was sent: a read from a minute before it covers
     /// the time it was sent at (none: no read can tell it is not there).
     pub anchor: Option<Ts>,
+    /// When it was last sent, by the clock here: where its row stands among the messages until
+    /// Slack gives its own time (only for that: never sent, never read against Slack's).
+    pub at: Ts,
     /// When its state last changed.
     pub changed: Instant,
     /// When the last request that sent it ended.

@@ -19,7 +19,8 @@ fn echo_at(state: EchoState, target: Target) -> Echo {
     let typed = Typed::new("hello");
     let text = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
     let (client, changed) = (ClientMsgId::from_bytes([7; 16]), Instant::now());
-    Echo { client, target, typed, text, request: Generation(3), state, anchor: None, changed, ended: None }
+    let request = Generation(3);
+    Echo { client, target, typed, text, request, state, anchor: None, at: Ts(0), changed, ended: None }
 }
 
 #[test]

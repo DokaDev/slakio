@@ -707,10 +707,64 @@ fn only_a_page_a_timeline_took_settles_an_echo() {
     assert_eq!(shown(&s, "still mine"), 1, "{}", s.d.screen());
 }
 
+/// A fixed time for the clock, after every message of the demo world.
+fn later() -> Ts {
+    Ts(1_900_000_000_000_000)
+}
+
+/// The screen row `text` is on (outside the composer), if any.
+fn row_of(screen: &str, text: &str) -> Option<usize> {
+    screen.lines().position(|l| l.contains(text) && !l.contains('\u{203A}'))
+}
+
+/// `text` sent from the composer of `target` (written in), answered applied at `at`, and its copy
+/// come live: in place in the messages. The screen while it was on its way.
+fn sent_in_place(s: &mut Scripted, target: &Target, text: &str, at: Ts) -> String {
+    s.type_text(text);
+    s.keys("enter");
+    let on_its_way = s.d.screen();
+    let client = last_client(s);
+    answer_post(s, WriteOutcome::Applied, Some(at));
+    push_live(s, target, slack_message(at, &me(s, target), text, Some(client)));
+    assert!(s.d.app.echoes(target).is_empty(), "settled");
+    on_its_way
+}
+
+#[test]
+fn a_message_on_its_way_goes_on_its_group_and_nothing_moves_once_it_is_in_place() {
+    for compact in [false, true] {
+        let mut s = Scripted::posting();
+        s.d.app.clock = Some(later);
+        s.d.app.settings.compact = compact;
+        s.writing("backend");
+        let target = here(&s);
+        sent_in_place(&mut s, &target, "zq first one", Ts(later().0 - 60_000_000));
+        // The next one, on its way: the next line of the user's group, its state beside it.
+        let sending = sent_in_place(&mut s, &target, "zq second one", Ts(later().0 - 30_000_000));
+        let (first, second) = (row_of(&sending, "zq first one"), row_of(&sending, "zq second one"));
+        assert_eq!(second, first.map(|r| r + 1), "compact {compact}: no picture, no name\n{sending}");
+        assert!(sending.contains("zq second one \u{B7} Sending\u{2026}"), "compact {compact}:\n{sending}");
+        // In place now: nothing on screen moved.
+        let sent = s.d.screen();
+        assert_eq!((row_of(&sent, "zq first one"), row_of(&sent, "zq second one")), (first, second), "{sent}");
+        // Not known: still on the group, one row as it would be once in place (what is above
+        // goes up by that row).
+        s.type_text("zq third one");
+        s.keys("enter");
+        answer_post(&mut s, unknown(), None);
+        let unsure = s.d.screen();
+        let up = |r: Option<usize>| r.map(|r| r - 1);
+        let rows = ["zq first one", "zq second one", "zq third one"].map(|t| row_of(&unsure, t));
+        assert_eq!(rows, [up(first), up(second), second], "compact {compact}:\n{unsure}");
+        assert!(unsure.contains("zq third one \u{B7} Not sure it was sent"), "{unsure}");
+    }
+}
+
 #[test]
 fn echo_rows_in_both_densities() {
     for compact in [false, true] {
         let mut s = Scripted::posting();
+        s.d.app.clock = Some(later);
         s.d.app.resize(120, 48);
         s.d.app.settings.compact = compact;
         sent(&mut s, "Refused, and a longer text that wraps onto a second row of the pane", not_in());
@@ -719,7 +773,7 @@ fn echo_rows_in_both_densities() {
         s.keys("i");
         sent(&mut s, "Not placed", WriteOutcome::Applied);
         s.keys("i");
-        let at = Ts(newest_ts(&s).0 + 60_000_000);
+        let at = Ts(later().0 + 60_000_000);
         sent_at(&mut s, "Sent, waiting for its copy", WriteOutcome::Applied, Some(at));
         s.keys("i");
         s.type_text("On its way");
@@ -729,7 +783,7 @@ fn echo_rows_in_both_densities() {
         let name = if compact { "echo_rows_compact_120x48" } else { "echo_rows_comfortable_120x48" };
         insta::assert_snapshot!(name, s.d.snap());
         // Too many for half the rows: the ones left out are counted where they are.
-        s.d.app.resize(120, 30);
+        s.d.app.resize(120, 20);
         let screen = s.d.screen();
         assert!(screen.contains("more not shown"), "{screen}");
         assert!(screen.contains("Not sent: You are not in this conversation"), "the selected one stays: {screen}");

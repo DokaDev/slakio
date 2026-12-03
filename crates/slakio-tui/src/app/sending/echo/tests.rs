@@ -28,7 +28,8 @@ fn echo(client: ClientMsgId, target: Target, state: EchoState) -> Echo {
     let typed = Typed::new(TEXT);
     let text = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
     let at = Instant::now();
-    Echo { client, target, typed, text, request: Generation(5), state, anchor: None, changed: at, ended: None }
+    let request = Generation(5);
+    Echo { client, target, typed, text, request, state, anchor: None, at: Ts(0), changed: at, ended: None }
 }
 
 fn me() -> UserId {
