@@ -210,7 +210,14 @@ fn send_first(run: &mut Run) {
 
 /// `text` sent stands in place: the composer empty, no row of it left.
 fn in_place(t: &str, text: &str) -> bool {
-    t.contains(EMPTY) && t.contains(&shown(text)) && !t.contains("Sending\u{2026}") && !t.contains("Not sure")
+    t.contains(EMPTY) && t.contains(&shown(text)) && no_mark(t)
+}
+
+/// No row of a message sent from here says what is known of it: on its way, sent but not placed
+/// (`Sent` beside its text or on a row of its own), not known, or not sent.
+fn no_mark(t: &str) -> bool {
+    let sent = |l: &str| l.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{2502}').ends_with(" Sent");
+    !t.contains("Sending\u{2026}") && !t.contains("Not sure") && !t.contains("Not sent") && !t.lines().any(sent)
 }
 
 /// Out of the composer: `Esc` alone, then Normal mode.
@@ -322,7 +329,7 @@ fn a_hung_post_shows_unknown_then_sent_from_the_reread_and_is_never_posted_twice
     run.wait_for("not known", |t| t.contains("Not sure it was sent"));
     command(&mut run, "net on");
     // Read back from before it was sent, 5 s on: there, by its id; sent.
-    run.wait_for("sent", |t| t.contains("zq is it there") && !t.contains("Not sure") && !t.contains("Sending\u{2026}"));
+    run.wait_for("sent", |t| t.contains("zq is it there") && no_mark(t));
     let reads = m.fake.log().into_iter().filter(|l| l.method() == "conversations.history");
     let rechecks = reads.filter(|l| l.body.split('&').any(|p| p.starts_with("oldest="))).count();
     assert_eq!(rechecks, 1, "read back once, from before it was sent");

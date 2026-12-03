@@ -644,24 +644,30 @@ fn a_kept_thread_page_never_settles_a_reply_echo() {
     let client = last_client(&s);
     let at = Ts(newest_ts(&s).0 + 1_000_000);
     answer_post(&mut s, WriteOutcome::Applied, Some(at));
-    // A page of the thread asked after the answer, but served from the copy kept of the thread.
     let mine = slack_message(at, &me(&s, &thread), "a reply", Some(client));
-    let kept = Page {
-        target: thread.clone(),
-        messages: vec![mine.clone()],
-        complete: false,
-        users: Vec::new(),
-        cut: false,
-        cached_before: Page::ALL_KEPT,
+    // Live updates back: the thread is read again, and its timeline takes the page.
+    let read_again = |s: &mut Scripted| {
+        let state = Connection::Connected { catch_up: true };
+        let live = Live::Connection { workspace: thread.workspace().clone(), state };
+        s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+        s.pump();
+        let again = |r: &&Request| matches!(&r.command, Command::Catchup { target: t, .. } if *t == thread);
+        let i = s.b.held.iter().position(|r| again(&r)).expect("read again");
+        s.b.reply(i)
     };
-    s.b.push(Envelope { generation: Generation(u64::MAX / 2), event: Event::History(Box::new(kept)) });
+    // A page of the thread taken after the answer, but served from the copy kept of the thread.
+    let mut answer = read_again(&mut s);
+    let Event::History(page) = &mut answer.event else { panic!("a page") };
+    page.messages.push(mine.clone());
+    page.cached_before = Page::ALL_KEPT;
+    s.b.push(answer);
     s.pump();
     assert!(matches!(state_of(&s, &thread, client), Some(EchoState::Sent { .. })), "a kept copy settles nothing");
     assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
     // Read from Slack, but no timeline asked for it: it settles nothing either.
     let read = Page {
         target: thread.clone(),
-        messages: vec![mine],
+        messages: vec![mine.clone()],
         complete: false,
         users: Vec::new(),
         cut: false,
@@ -670,6 +676,14 @@ fn a_kept_thread_page_never_settles_a_reply_echo() {
     s.b.push(Envelope { generation: Generation(u64::MAX / 2 + 1), event: Event::History(Box::new(read)) });
     s.pump();
     assert!(matches!(state_of(&s, &thread, client), Some(EchoState::Sent { .. })), "a page not taken");
+    assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
+    // Read from Slack now, and taken: settled.
+    let mut answer = read_again(&mut s);
+    let Event::History(page) = &mut answer.event else { panic!("a page") };
+    page.messages.push(mine);
+    s.b.push(answer);
+    s.pump();
+    assert_eq!(state_of(&s, &thread, client), None, "settled");
     assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
 }
 

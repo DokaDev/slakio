@@ -19,7 +19,7 @@ use posting::{
     slack_message, someone_else, unknown, wait,
 };
 use scripted::Scripted;
-use slakio_core::backend::{Envelope, Event, FailKind, Generation, Page, WriteOutcome};
+use slakio_core::backend::{Command, Connection, Envelope, Event, FailKind, Generation, Live, Request, WriteOutcome};
 use slakio_core::model::{Target, Ts, UserId};
 use slakio_tui::app::sending::echo::{Check, EchoState};
 use slakio_world::World;
@@ -282,14 +282,22 @@ fn a_message_of_someone_else_with_our_client_msg_id_settles_nothing() {
     let copied = slack_message(Ts(newest.0 + 1_000_000), &someone_else(), "mine", Some(ours));
     push_live(&mut s, &target, copied.clone());
     assert_eq!(state(&s, &target), EchoState::Sending);
-    // On a page read after Slack's answer.
+    // On a page read after Slack's answer, and taken: live updates back, the conversation is
+    // read again.
     let at = Ts(newest.0 + 2_000_000);
     answer_post(&mut s, WriteOutcome::Applied, Some(at));
-    let mut page_messages = vec![copied.clone()];
-    page_messages[0].ts = at;
-    let (complete, users, cut, cached_before) = (false, Vec::new(), false, None);
-    let page = Page { target: target.clone(), messages: page_messages, complete, users, cut, cached_before };
-    s.b.push(Envelope { generation: Generation(u64::MAX / 2), event: Event::History(Box::new(page)) });
+    let state_now = Connection::Connected { catch_up: true };
+    let live = Live::Connection { workspace: target.workspace().clone(), state: state_now };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+    let again = |r: &&Request| matches!(&r.command, Command::Catchup { target: t, .. } if *t == target);
+    let i = s.b.held.iter().position(|r| again(&r)).expect("read again");
+    let mut answer = s.b.reply(i);
+    let Event::History(page) = &mut answer.event else { panic!("a page") };
+    let mut theirs = copied.clone();
+    theirs.ts = at;
+    page.messages.push(theirs);
+    s.b.push(answer);
     s.pump();
     assert!(matches!(state(&s, &target), EchoState::Sent { .. }), "{:?}", state(&s, &target));
     // In a read back after an unknown end, even one that covers: not the user's.
