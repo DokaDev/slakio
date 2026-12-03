@@ -79,14 +79,14 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
-        let open = self.write_gates();
+        let (open, sending) = (self.write_gates(), self.messages_allowed());
         if let Some(h) = self.help.as_mut() {
             let by = match m.kind {
                 MouseEventKind::ScrollDown => 1,
                 MouseEventKind::ScrollUp => -1,
                 _ => return false,
             };
-            let n = h.rows(&self.keymap, &self.i18n, &open).len();
+            let n = h.rows(&self.keymap, &self.i18n, &open, sending).len();
             h.step(by, n);
             return true;
         }

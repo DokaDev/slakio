@@ -492,3 +492,73 @@ fn echo_rows_in_both_densities() {
         assert!(screen.contains("Not sent: You are not in this conversation"), "the selected one stays: {screen}");
     }
 }
+
+/// While writing, the help says first how a message is sent (`Enter`; the newline key that works
+/// in this terminal; a paste never sends) and that a sent one cannot be taken back, in both
+/// languages, and from the pane it lists the actions on a message sent from here. While messages
+/// may not be sent it says only that `Enter` keeps the text, and lists none of those actions.
+#[test]
+fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
+    use slakio_core::i18n::{I18n, Lang};
+    use slakio_tui::keymap::Ctx;
+    let echo = [PaneAction::SendAgain, PaneAction::EditUnsent, PaneAction::DiscardUnsent, PaneAction::CheckAgain]
+        .map(Action::Pane);
+    let words = |s: &Scripted| -> Vec<String> {
+        let rows = s.d.app.help_rows();
+        rows.into_iter()
+            .filter_map(|r| match r {
+                Row::Note { ctx: Ctx::ComposerInsert, text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    let sends = "Enter sends; Ctrl+J adds a new line; a paste never sends.";
+    let stays = "A sent message cannot be taken back from slakio yet.";
+    for off in [false, true] {
+        let mut s = Scripted::posting();
+        if off {
+            s.d.app.prefs.config.messages = "off".to_string();
+        }
+        s.writing("backend");
+        s.keys("f1");
+        assert_eq!(s.d.app.help_origin(), Some(Ctx::ComposerInsert));
+        let want: &[&str] = if off { &["Sending is off: Enter keeps the text"] } else { &[sends, stays] };
+        assert_eq!(words(&s), want, "off: {off}");
+        let screen = s.d.screen();
+        for w in want {
+            assert!(screen.contains(w), "drawn: {w}\n{screen}");
+        }
+        // The words come first in the composer's section, and are not counted with its keys.
+        let rows = s.d.app.help_rows();
+        let Row::Section { ctx: Ctx::ComposerInsert, count, .. } = rows[0] else { panic!("{rows:?}") };
+        assert!(matches!(&rows[1], Row::Note { .. }), "{rows:?}");
+        let keys = rows.iter().filter(|r| matches!(r, Row::Entry { ctx: Ctx::ComposerInsert, .. })).count();
+        assert_eq!(count, keys);
+        s.keys("f1 esc");
+        assert_eq!(s.d.app.mode(), Mode::Normal);
+        s.keys("?");
+        assert_eq!(s.d.app.help_origin(), Some(Ctx::PaneNormal));
+        let listed: Vec<Action> =
+            s.d.app
+                .help_rows()
+                .into_iter()
+                .filter_map(|r| match r {
+                    Row::Entry { action, .. } => Some(action),
+                    _ => None,
+                })
+                .collect();
+        for a in echo {
+            assert_eq!(listed.contains(&a), !off, "off: {off}: {a:?} in {listed:?}");
+        }
+        assert!(listed.contains(&Action::Pane(PaneAction::Copy)), "a message's own actions stay");
+    }
+    // In Korean.
+    let mut s = Scripted::posting();
+    s.d.app.i18n = I18n::new(Lang::Ko);
+    s.writing("backend");
+    s.keys("f1");
+    let said = words(&s);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].starts_with("Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904} \u{BC14}\u{AFC8}"), "{said:?}");
+    assert!(said[1].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
+}

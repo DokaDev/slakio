@@ -258,7 +258,10 @@ impl App {
 
     /// The rows of the keyboard help, while it is open (else none).
     pub fn help_rows(&self) -> Vec<help::Row> {
-        self.help.as_ref().map(|h| h.rows(&self.keymap, &self.i18n, &|a| self.write_open(a))).unwrap_or_default()
+        self.help
+            .as_ref()
+            .map(|h| h.rows(&self.keymap, &self.i18n, &|a| self.write_open(a), self.messages_allowed()))
+            .unwrap_or_default()
     }
 
     /// Where the keyboard was when the help opened, while it is open.

@@ -94,7 +94,7 @@ fn the_help_lists_write_actions_only_while_writes_are_allowed() {
                 s.keys("esc");
                 rows.into_iter().filter_map(|r| match r {
                     Row::Entry { action, .. } => Some(action),
-                    Row::Section { .. } => None,
+                    Row::Section { .. } | Row::Note { .. } => None,
                 })
             })
             .collect();

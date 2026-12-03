@@ -1,6 +1,7 @@
 //! The keyboard help over the dimmed screen: a search line (on its right what the marks after a
 //! sender's name mean), then every context's keys (the one the keyboard was in open first), each
-//! row the action's label and its keys on the right.
+//! row the action's label and its keys on the right; the composer's keys after its words on
+//! sending, muted.
 //!
 //! ```text
 //! ╭ Keys — List panel ─────────────────────────────────────────╮
@@ -30,7 +31,7 @@ const MAX_W: u16 = 100;
 pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     let t = &app.theme;
     let Some(h) = app.help.as_ref() else { return };
-    let rows = h.rows(&app.keymap, &app.i18n, &|a| app.write_open(a));
+    let rows = h.rows(&app.keymap, &app.i18n, &|a| app.write_open(a), app.messages_allowed());
     let w = area.width.saturating_sub(4).min(MAX_W);
     let hh = area.height.saturating_sub(2);
     if w < 20 || hh < 6 {
@@ -123,6 +124,13 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
                 let kw = width(&k) as u16;
                 let x = r.right().saturating_sub(kw + 1);
                 f.render_widget(Paragraph::new(Span::styled(k, t.key())), Rect { x, width: kw, ..r });
+            }
+            Row::Note { text, .. } => {
+                let w = iw.saturating_sub(4);
+                f.render_widget(
+                    Paragraph::new(Span::styled(clip(text, w), t.muted())),
+                    Rect { x: r.x + 3, width: w as u16, ..r },
+                );
             }
         }
         if i == cursor {
