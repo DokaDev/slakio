@@ -221,7 +221,10 @@ images, and settings. This README only lists what works; it will grow with each 
     with the workspace when several are signed in, and `shared with another organisation` for
     a shared channel). `Enter` sends the message to Slack as you (in the demo it goes nowhere).
     A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
-    where the terminal sends it (an empty composer names the one that works); `Ctrl+W` deletes
+    where the terminal sends it (an empty composer names the one that works). Without the kitty
+    keyboard protocol (many terminals, and inside tmux and similar multiplexers) the terminal
+    sends `Shift+Enter` as `Enter`, so it sends the message; the composer says so ("Shift+Enter
+    sends here"), as do its key hints, the first send's question and the help. `Ctrl+W` deletes
     a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
     in the composer when the terminal sends it later; letters typed right after the `Enter`
     start the next message, unless a question opens). A paste never sends: its new lines stay
