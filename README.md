@@ -227,17 +227,20 @@ images, and settings. This README only lists what works; it will grow with each 
     sends here"), as do its key hints, the first send's question and the help. `Ctrl+W` deletes
     a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
     in the composer when the terminal sends it later; letters typed right after the `Enter`
-    start the next message, unless a question opens). A paste never sends: its new lines stay
-    new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). A terminal
+    start the next message, or go back into the text when a question opens). A paste never
+    sends: its new lines stay new lines, and `Enter` afterwards sends it ("Pasted text: press
+    Enter to send"). A terminal
     without bracketed paste sends pasted text as keys: then only up to three characters and an
     `Enter`, read together (as an input method commits a syllable), count as typing, never with
     another key (`Esc`, an arrow, `Ctrl+U`) or a click before the `Enter`. The first
     `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
     logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
-    `@everyone` asks first whether to notify everyone. These questions take only `Enter` (send)
-    and `Esc` (back to the text), and `Enter` only after a short pause: typing on, `y` or a paste
-    answers nothing. A message over 4,000 characters as sent (`&`, `<` and `>` count as more
-    than one) is not sent (the line over the composer counts them from 3,600). The text goes as typed:
+    `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
+    and only after a short pause, and `Esc` goes back to the text. Typing on (`y` or a Korean
+    syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
+    nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
+    sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
+    counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
     a link. The message shows at once under the newest one, where it will stay (on your own
     group of messages there, so nothing moves once it is sent), `Sending…` beside it, then as
@@ -249,7 +252,8 @@ images, and settings. This README only lists what works; it will grow with each 
     lists what it offers: `m s` sends it again (at once when Slack refused it, after asking
     when Slack does not show it, never while it is not known; `@here`, `@channel` or
     `@everyone` in it asks first again), `m i` puts it back in the
-    composer (sending that text asks first while Slack may have it), `m d` discards it and `m l`
+    composer (sending that text asks first while Slack may have it, as long as you leave it as
+    it is: changed, it is a message of its own), `m d` discards it and `m l`
     checks again. A sent message cannot be taken back
     from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
     composer still takes text, and `Enter` keeps it and says why; a conversation you are not
