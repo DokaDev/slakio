@@ -555,3 +555,42 @@ fn the_divider_names_the_workspace_when_several_are_open_and_the_handle_when_nam
     assert_eq!(s.d.app.question(), Some(Question::FirstSend));
     assert!(s.d.screen().contains("Send this message to Minsu Kim (@minsu.kim)?"), "{}", s.d.screen());
 }
+
+/// Where `text` is drawn on the screen, by cells: its row and first column.
+fn cells_of(s: &Scripted, text: &str) -> Option<(u16, u16)> {
+    let buf = s.d.buffer();
+    let (w, h, n) = (buf.area.width, buf.area.height, text.chars().count() as u16);
+    let spells = |x: u16, y: u16| (0..n).map(|k| buf[(x + k, y)].symbol()).collect::<String>() == text;
+    (0..h).find_map(|y| (0..w.saturating_sub(n)).find(|&x| spells(x, y)).map(|x| (y, x)))
+}
+
+/// The colour `text` is drawn in.
+fn colour_of(s: &Scripted, text: &str) -> Option<ratatui::style::Color> {
+    let (y, x) = cells_of(s, text)?;
+    Some(s.d.buffer()[(x, y)].fg)
+}
+
+#[test]
+fn the_counter_shows_from_3600_and_warns_past_4000() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let (muted, warning) = (s.d.app.theme.muted().fg, s.d.app.theme.warning().fg);
+    s.burst(vec![Term::Paste("a".repeat(3_599))]);
+    assert!(cells_of(&s, "/ 4,000").is_none(), "no count below 3,600");
+    // From 90 % of what one message sends: muted.
+    s.type_text("a");
+    assert_eq!(colour_of(&s, "3,600 / 4,000"), muted, "{}", s.d.screen());
+    // Counted as it is sent: `&` is five characters.
+    s.type_text("&");
+    assert_eq!(colour_of(&s, "3,605 / 4,000"), muted);
+    // Over it: in the warning colour, out of Insert too.
+    s.burst(vec![Term::Paste("b".repeat(396))]);
+    s.keys("esc");
+    assert_eq!(colour_of(&s, "4,001 / 4,000"), warning, "{}", s.d.screen());
+    assert_ne!(muted, warning);
+    s.keys("i enter");
+    assert!(posts(&s).is_empty());
+    // The count goes with the text.
+    s.keys("ctrl+u");
+    assert!(cells_of(&s, "/ 4,000").is_none());
+}

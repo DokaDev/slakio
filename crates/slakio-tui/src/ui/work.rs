@@ -28,9 +28,10 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use slakio_core::i18n::{Label, Msg};
+use slakio_core::i18n::{Label, Msg, fmt_count};
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Conversation, ConversationKind, Presence, Target, Ts, User};
+use slakio_core::outgoing::{MESSAGE_MAX, Typed, escaped_chars};
 use std::time::Instant;
 
 pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(PaneId, View)], now: Instant) {
@@ -338,9 +339,10 @@ fn fit(spans: Vec<Span<'_>>, w: usize) -> Vec<Span<'_>> {
 }
 
 /// The divider over `pane`'s composer, joined to its border (`├─ Message #backend ───┤`): where
-/// what is written there goes ([`destination`]); and the count of messages that came live below
-/// a view the user holds, said faintly at the pane's bottom edge: on the divider, or on the
-/// border where there is none (then `false`).
+/// what is written there goes ([`destination`]), and near the most one message sends how many
+/// characters it holds ([`counter`]); and the count of messages that came live below a view the
+/// user holds, said faintly at the pane's bottom edge: on the divider, or on the border where
+/// there is none (then `false`).
 fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, Option<u16>), focused: bool) -> bool {
     let t = &app.theme;
     let new = new_below(app, pane);
@@ -355,18 +357,40 @@ fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, O
     };
     let label = destination(app, pane);
     let w = usize::from(area.width);
-    let label = clip(&format!(" {label} "), w.saturating_sub(5));
-    let new = new.filter(|n| 3 + width(&label) + width(n) + 2 <= w);
-    let rule = "─".repeat(w.saturating_sub(3 + width(&label) + new.as_deref().map_or(0, |n| width(n) + 1)));
+    // The count near the limit has room before the words.
+    let count = counter(app, pane);
+    let count_w = count.as_ref().map_or(0, |(c, _)| width(c) + 1);
+    let label = clip(&format!(" {label} "), w.saturating_sub(5 + count_w));
+    let new = new.filter(|n| 3 + width(&label) + width(n) + 2 + count_w <= w);
+    let new_w = new.as_deref().map_or(0, |n| width(n) + 1);
+    let rule = "─".repeat(w.saturating_sub(3 + width(&label) + new_w + count_w));
     // One color, the pane's border's, so the tees join it.
     let style = t.border(focused);
     let mut spans = vec![Span::styled("├─", style), Span::styled(label, style), Span::styled(rule, style)];
     if let Some(n) = new {
         spans.extend([Span::styled(n, t.faint()), Span::styled("─", style)]);
     }
+    if let Some((c, look)) = count {
+        spans.extend([Span::styled(c, look), Span::styled("─", style)]);
+    }
     spans.push(Span::styled("┤", style));
     f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: divider, height: 1, ..area });
     true
+}
+
+/// From this many characters (90 % of the most one message sends) the composer counts them.
+const COUNT_FROM: usize = MESSAGE_MAX / 10 * 9;
+
+/// How many characters `pane`'s composer holds as they are sent (escaped), against the most one
+/// message sends (`3,650 / 4,000`): muted from [`COUNT_FROM`], in the warning colour past the
+/// most; `None` below. The numbers are grouped as everywhere, in every language.
+fn counter(app: &App, pane: &Pane) -> Option<(String, ratatui::style::Style)> {
+    let chars = escaped_chars(&Typed::new(app.work.draft(pane).text()));
+    if chars < COUNT_FROM {
+        return None;
+    }
+    let look = if chars > MESSAGE_MAX { app.theme.warning() } else { app.theme.muted() };
+    Some((format!(" {} / {} ", fmt_count(chars as u64), fmt_count(MESSAGE_MAX as u64)), look))
 }
 
 /// Where what `pane`'s composer holds goes, in words: `Message #general`, `Message Minsu Kim`, a
