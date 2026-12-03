@@ -200,16 +200,16 @@ impl App {
                 // Its authors' names first: a page's messages are drawn with them as it arrives.
                 self.model.add_users(page.target.workspace(), &page.users);
                 self.learn_own_reactions(&page);
-                // A message sent from here that the page holds is settled (its echo goes).
-                let settled = self.settle_page(id, &page);
-                let changed = if let Some(changed) = self.reread_answered(id, &page) {
+                if let Some(changed) = self.reread_answered(id, &page) {
                     changed
                 } else {
                     self.jump_answered(id, None);
                     let took = self.work.on_page(id, &page, &self.model);
-                    took | self.settled_by_read(id, &page, took)
-                };
-                changed | settled
+                    // A message sent from here that a page taken holds is settled (its echo
+                    // goes); one no timeline took shows nothing, so it settles nothing.
+                    let settled = took && self.settle_page(id, &page);
+                    took | self.settled_by_read(id, &page, took) | settled
+                }
             }
             Event::Found(found) => self.on_found(id, *found),
             Event::Activity(feed) => self.on_activity(id, *feed, now),

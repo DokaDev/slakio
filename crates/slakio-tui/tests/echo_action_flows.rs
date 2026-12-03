@@ -19,7 +19,9 @@ use posting::{
 };
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use scripted::Scripted;
-use slakio_core::backend::{Envelope, Event, FailKind, Generation, Page, WriteOutcome};
+use slakio_core::backend::{
+    Command, Connection, Envelope, Event, FailKind, Generation, Live, Page, Request, WriteOutcome,
+};
 use slakio_core::model::{ClientMsgId, Target, Ts};
 use slakio_tui::action::{Action, PaneAction, REGISTRY};
 use slakio_tui::app::dialog::Question;
@@ -450,7 +452,7 @@ fn a_kept_thread_page_never_settles_a_reply_echo() {
     s.pump();
     assert!(matches!(state_of(&s, &thread, client), Some(EchoState::Sent { .. })), "a kept copy settles nothing");
     assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
-    // Read for it: settled.
+    // Read from Slack, but no timeline asked for it: it settles nothing either.
     let read = Page {
         target: thread.clone(),
         messages: vec![mine],
@@ -461,7 +463,42 @@ fn a_kept_thread_page_never_settles_a_reply_echo() {
     };
     s.b.push(Envelope { generation: Generation(u64::MAX / 2 + 1), event: Event::History(Box::new(read)) });
     s.pump();
-    assert_eq!(state_of(&s, &thread, client), None);
+    assert!(matches!(state_of(&s, &thread, client), Some(EchoState::Sent { .. })), "a page not taken");
+    assert_eq!(shown(&s, "a reply"), 1, "{}", s.d.screen());
+}
+
+#[test]
+fn only_a_page_a_timeline_took_settles_an_echo() {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    let at = Ts(newest_ts(&s).0 + 1_000_000);
+    s.type_text("still mine");
+    s.keys("enter");
+    let client = last_client(&s);
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    let mine = slack_message(at, &me(&s, &target), "still mine", Some(client));
+    // A page asked after the answer that no timeline waits for: the row stays, shown once.
+    let (complete, users, cut, cached_before) = (false, Vec::new(), false, None);
+    let page = Page { target: target.clone(), messages: vec![mine.clone()], complete, users, cut, cached_before };
+    s.b.push(Envelope { generation: Generation(u64::MAX / 2), event: Event::History(Box::new(page)) });
+    s.pump();
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Sent { .. })), "a page not taken");
+    assert_eq!(shown(&s, "still mine"), 1, "{}", s.d.screen());
+    // Live updates back: the conversation is read again, and its page, taken, holds the message.
+    let state = Connection::Connected { catch_up: true };
+    let live = Live::Connection { workspace: target.workspace().clone(), state };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+    let again = |r: &&Request| matches!(&r.command, Command::Catchup { target: t, .. } if *t == target);
+    let i = s.b.held.iter().position(|r| again(&r)).expect("read again");
+    let mut answer = s.b.reply(i);
+    let Event::History(page) = &mut answer.event else { panic!("a page") };
+    page.messages.push(mine);
+    s.b.push(answer);
+    s.pump();
+    assert_eq!(state_of(&s, &target, client), None, "settled");
+    assert_eq!(shown(&s, "still mine"), 1, "{}", s.d.screen());
 }
 
 #[test]

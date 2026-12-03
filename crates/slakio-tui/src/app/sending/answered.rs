@@ -1,6 +1,6 @@
 //! How a message sent ends ([`Event::Posted`], never a failure: nothing sends it again), and what
-//! settles it: Slack's own copy of it, read live or on a page asked after its answer came
-//! ([`Echoes::settle`]).
+//! settles it: Slack's own copy of it, read live or on a page asked after its answer came that a
+//! timeline took ([`Echoes::settle`]).
 //!
 //! | Outcome | Echo | Says |
 //! |---|---|---|
@@ -71,8 +71,8 @@ impl App {
         self.effects.push(Effect::Record { context: "post", fault });
     }
 
-    /// Page `id` was read: the messages it holds read now (not served from a kept copy) settle
-    /// the echoes of messages sent there. `true` when one did.
+    /// Page `id` was read and a timeline took it: the messages it holds read now (not served
+    /// from a kept copy) settle the echoes of messages sent there. `true` when one did.
     pub(in crate::app) fn settle_page(&mut self, id: Generation, page: &Page) -> bool {
         let Some(me) = self.model.me(page.target.workspace()).cloned() else { return false };
         let read = page.messages.iter().filter(|m| page.read_now(m.ts));
