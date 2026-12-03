@@ -546,7 +546,8 @@ with the reason, or as not known. A post not known, or applied without a `ts`, i
 before the newest message held, at most 5 pages of 100) and found by its `client_msg_id` (or by
 its text among the user's own messages without one). Only a read that covers that span (Slack
 saying nothing more is left, for a conversation and a thread alike), does not find it and holds no message of the
-user's without an id that could be it says it is not there; without the user's own id it never
+user's that could be it (one without an id, or one under another id with its text) says it is
+not there; without the user's own id it never
 does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
 same `ClientMsgId`, its wire text made again from what was typed: a broadcast word in it asks its

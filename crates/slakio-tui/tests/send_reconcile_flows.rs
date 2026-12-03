@@ -206,6 +206,41 @@ fn the_text_fallback_decides_by_the_users_own_messages_without_an_id() {
 }
 
 #[test]
+fn our_post_kept_under_another_id_with_its_text_is_never_said_not_there() {
+    // Typed `a < b`: Slack keeps it escaped, as it was sent.
+    let case = |by: &dyn Fn(&Scripted, &Target) -> UserId, text: &str| {
+        let mut s = Scripted::posting();
+        let (target, newest) = sent(&mut s, "a < b", unknown(), None);
+        wait(&mut s, Duration::from_secs(5));
+        let other = slakio_core::model::ClientMsgId::from_bytes([9; 16]);
+        let kept = slack_message(Ts(newest.0 + 3_000_000), &by(&s, &target), text, Some(other));
+        answer_recheck(&mut s, vec![kept], true);
+        (s, target)
+    };
+    // The user's own with the text sent under another id (Slack may keep an id of its own): it may
+    // be that message, so not known, never not there, and never offered to send again.
+    let (mut s, target) = case(&me, "a &lt; b");
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());
+    s.keys("esc");
+    s.d.now += Duration::from_millis(400);
+    s.keys("j j");
+    assert_eq!(s.d.app.selected_echo(), Some(last_client(&s)));
+    s.keys("m m");
+    let menu = s.d.app.menu_rows();
+    s.keys("esc");
+    assert!(menu.iter().all(|(_, label)| label != "Send again"), "{menu:?}");
+    s.keys("m s");
+    assert_eq!(posts(&s).len(), 1, "nothing sent again");
+    // The user's own under another id with another text: another message, not this one.
+    let (s, target) = case(&me, "elsewhere");
+    assert_eq!(state(&s, &target), EchoState::Absent);
+    // Someone else's with the text sent: never the user's.
+    let (s, target) = case(&|_, _| someone_else(), "a &lt; b");
+    assert_eq!(state(&s, &target), EchoState::Absent);
+}
+
+#[test]
 fn sent_unplaced_is_placed_by_a_recheck_and_never_becomes_absent() {
     let mut s = Scripted::posting();
     let (target, newest) = sent(&mut s, "placed later", WriteOutcome::Applied, None);

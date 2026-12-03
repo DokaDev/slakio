@@ -8,6 +8,7 @@
 //! | holds it (the user's own, with its id) | sent | sent, at its place |
 //! | holds the user's own without an id, with its text | sent | sent, at its place |
 //! | holds the user's own without an id, with another text (Slack may change a text) | not known | not placed |
+//! | holds the user's own with another id, with its text (Slack may keep its own id) | not known | not placed |
 //! | covers the time it was sent at, without it | not there | not placed |
 //! | does not reach so far back, has no time to reach, or failed | not known | not placed |
 //! | any, while the user's own id is not known | not known | not placed |
@@ -41,7 +42,7 @@ fn oldest(e: &Echo) -> Option<Ts> {
 enum Seen {
     /// It, at this `ts`.
     At(Ts),
-    /// Not it, but a message of the user's without an id that could be it.
+    /// Not it, but a message of the user's that could be it.
     Maybe,
     /// Nothing that is or could be it.
     No,
@@ -49,7 +50,8 @@ enum Seen {
 
 /// What read `r` shows of message `e`: the user's (`me`) own message with its id, or one of the
 /// user's own without an id (from the read's start on) with its text sent, is it; one of the
-/// user's own without an id and another text may be it (Slack may have changed the text).
+/// user's own without an id and another text (Slack may have changed the text), or with another
+/// id and the text sent, may be it.
 fn seen(e: &Echo, me: &UserId, r: &Rechecked) -> Seen {
     let sent = e.sent();
     if let Some(m) = r.messages.iter().find(|m| sent.settled_by(me, &r.target, m)) {
@@ -57,12 +59,16 @@ fn seen(e: &Echo, me: &UserId, r: &Rechecked) -> Seen {
     }
     // Without a time the read starts from, an older message of the user's could be taken for it.
     let Some(from) = oldest(e).filter(|_| r.target == e.target) else { return Seen::No };
-    let unmarked = |m: &&Message| &m.user == me && m.client_msg_id.is_none() && m.ts >= from;
-    let mut own = r.messages.iter().filter(unmarked).peekable();
-    if own.peek().is_none() {
-        return Seen::No;
+    let same = |m: &&Message| m.text.unsanitized() == e.text.wire();
+    let own = |m: &&Message| &m.user == me && m.ts >= from;
+    if let Some(m) = r.messages.iter().filter(own).filter(|m| m.client_msg_id.is_none()).find(same) {
+        return Seen::At(m.ts);
     }
-    own.find(|m| m.text.unsanitized() == e.text.wire()).map_or(Seen::Maybe, |m| Seen::At(m.ts))
+    // One of the user's own without an id (Slack may change a text), or with another id and the
+    // text sent (Slack may keep an id of its own): it may be it, so never "not there". Never
+    // "it" either: another client of the user's may have sent the same text.
+    let maybe = r.messages.iter().filter(own).any(|m| m.client_msg_id.is_none() || same(&m));
+    if maybe { Seen::Maybe } else { Seen::No }
 }
 
 impl App {
