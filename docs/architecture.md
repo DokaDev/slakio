@@ -544,9 +544,8 @@ copy arrives (live, or in a page asked after the answer that a timeline took), o
 with the reason, or as not known. A post not known, or applied without a `ts`, is read back once 5 s later
 (`Command::Recheck`, in the background share: the conversation or the thread from a minute
 before the newest message held, at most 5 pages of 100) and found by its `client_msg_id` (or by
-its text among the user's own messages without one). Only a read that covers that span (a
-conversation's page reaching back to it, or Slack saying nothing more is left; for a thread,
-whose replies come oldest first, only the latter), does not find it and holds no message of the
+its text among the user's own messages without one). Only a read that covers that span (Slack
+saying nothing more is left, for a conversation and a thread alike), does not find it and holds no message of the
 user's without an id that could be it says it is not there; without the user's own id it never
 does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the

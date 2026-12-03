@@ -403,13 +403,13 @@ fn a_recheck_covers_only_when_has_more_is_false() {
             assert!(!back.covers, "{answer}");
             assert_eq!(asked(&r, since).len(), 1, "{answer}");
         }
-        // A page that holds a message at the time asked from reaches it, whatever Slack says of
-        // more.
-        let at = serde_json::json!({"ok": true, "has_more": true, "response_metadata": {"next_cursor": "bmV4dA=="},
+        // A message at the time asked from is not Slack's word: while it says more are left, the
+        // read covers nothing (here it has no cursor to read on by).
+        let at = serde_json::json!({"ok": true, "has_more": true, "response_metadata": {"next_cursor": ""},
             "messages": [{"type": "message", "ts": ts.to_string(), "user": "U0OTHER", "text": "x"}]});
         r.fake.fail_next("conversations.history", Fault::Answer(at));
         let since = r.fake.log().len();
-        assert!(rechecked(&mut r, target, Some(ts)).await.covers);
+        assert!(!rechecked(&mut r, target, Some(ts)).await.covers);
         assert_eq!(asked(&r, since).len(), 1);
     });
 }

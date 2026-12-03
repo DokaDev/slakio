@@ -33,10 +33,9 @@ pub(super) fn spawn(
 /// thread's by `conversations.replies` of its root (its root left out), from `oldest`
 /// (`inclusive`), [`RECHECK_LIMIT`] a page, page after page by Slack's cursor while it says more
 /// are left, at most [`RECHECK_PAGES`] pages (one without `oldest`: there is nothing to reach).
-/// It covers `oldest` once Slack says nothing more is left, or a conversation's page (newest
-/// first) holds a message at or before it; a thread's replies come oldest first, so for a thread
-/// only Slack's word counts. A cursor missing while Slack says more are left ends the read
-/// without covering.
+/// It covers `oldest` only once Slack says nothing more is left, for a conversation and a thread
+/// alike (never by the times on a page: that page need not be the last one). A cursor missing
+/// while Slack says more are left ends the read without covering.
 pub(super) async fn recheck(
     client: Arc<Client>,
     ctx: Arc<Session>,
@@ -58,14 +57,9 @@ pub(super) async fn recheck(
         params.extend([("inclusive", "true"), ("limit", limit.as_str())]);
         params.extend(cursor.as_deref().map(|c| ("cursor", c)));
         let page: wire::History = client.call(&Call::form(method, &params), Priority::Background).await?;
-        let reached = root.is_none()
-            && oldest.is_some_and(|o| {
-                let mut times = page.messages.iter().flatten().filter_map(|m| wire::ts(&m.ts).map(Ts));
-                times.any(|t| t <= o)
-            });
         let more = page.has_more == Some(true);
         cursor = page.next_cursor().map(str::to_string);
-        if page.has_more == Some(false) || reached {
+        if page.has_more == Some(false) {
             covers = oldest.is_some();
         }
         raw.extend(page.messages.unwrap_or_default());
