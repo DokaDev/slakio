@@ -248,6 +248,26 @@ fn send_again_of_a_confirmed_broadcast_asks_the_broadcast_question_again() {
 }
 
 #[test]
+fn send_again_checks_every_gate_again_when_its_question_is_answered() {
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "gone?", unknown());
+    let client = last_client(&s);
+    wait(&mut s, Duration::from_secs(5));
+    answer_recheck(&mut s, Vec::new(), true);
+    s.d.now += HOLD;
+    s.keys("j j m s");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+    // Sending switched off while it asks: its yes sends nothing, the row stays as it was.
+    s.d.app.prefs.config.messages = "off".to_string();
+    s.d.now += HOLD;
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None);
+    assert_eq!(posts(&s).len(), 1, "nothing sent again");
+    assert_eq!(state_of(&s, &target, client), Some(EchoState::Absent));
+    assert!(s.d.status_line().contains("Sending messages is off"), "{}", s.d.status_line());
+}
+
+#[test]
 fn edit_after_failed_restores_typed_text_and_reasks_for_channel() {
     let mut s = Scripted::posting();
     s.writing("backend");

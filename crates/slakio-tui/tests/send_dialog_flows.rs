@@ -303,3 +303,47 @@ fn the_first_send_question_names_the_workspace_and_a_reply_as_one() {
     let screen = s.d.screen();
     assert!(screen.contains("A company\u{C758} #long-threads"), "{screen}");
 }
+
+/// What changes while a send question is open, and what the status line then says.
+type Change = (&'static str, fn(&mut Scripted), &'static str);
+
+/// Each way a message may stop being sendable while a question about it is open.
+fn changes() -> [Change; 5] {
+    use slakio_core::backend::{Connection, Envelope, Event, Generation, Live};
+    [
+        ("messages off", |s| s.d.app.prefs.config.messages = "off".to_string(), "Sending messages is off"),
+        ("writes off for the run", |s| s.d.app.prefs.writes_env = Some("off".to_string()), "switched off for this run"),
+        ("network off", |s| s.d.app.set_net(false, s.d.now), "Network is off"),
+        ("the backend posts no more", |s| s.d.app.backend.as_mut().unwrap().messages = false, "Read only"),
+        (
+            "signed out",
+            |s| {
+                let workspace = here(s).workspace().clone();
+                let live = Live::Connection { workspace, state: Connection::SignedOut };
+                s.d.app.on_backend(
+                    Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) },
+                    s.d.now,
+                );
+            },
+            "Signed out",
+        ),
+    ]
+}
+
+#[test]
+fn every_gate_is_checked_again_when_the_last_question_is_answered() {
+    for (what, change, says) in changes() {
+        let mut s = Scripted::posting();
+        s.writing("backend");
+        s.type_text("@here gated");
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), Some(Question::Broadcast), "{what}");
+        change(&mut s);
+        s.d.now += HOLD;
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), None, "{what}: answered");
+        assert!(posts(&s).is_empty(), "{what}: nothing sent");
+        assert_eq!(s.d.app.focused_pane().unwrap().composer_text(), "@here gated", "{what}: the text stays");
+        assert!(s.d.status_line().contains(says), "{what}: {}", s.d.status_line());
+    }
+}

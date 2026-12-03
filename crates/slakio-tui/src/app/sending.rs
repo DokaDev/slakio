@@ -4,7 +4,8 @@
 //! text in the composer and says why):
 //!
 //! 1. the composer may be written in ([`App::can_compose`]);
-//! 2. a message may be sent now ([`App::messages_allowed`]);
+//! 2. a message may be sent now ([`App::messages_allowed`]), and the workspace is still signed
+//!    in (these and the first are checked again right before it goes: [`App::may_send`]);
 //! 3. there is something to send, and it is short enough: at most [`MESSAGE_MAX`] characters
 //!    once escaped, since one message sent stays one message (Slack's own limit is ten times
 //!    that); a longer one is said to be over by how much past [`MESSAGE_MAX`];
@@ -97,11 +98,8 @@ impl App {
     /// the checks pass and the questions it calls for are answered (see the module's doc).
     pub(in crate::app) fn send_composer(&mut self, now: Instant) {
         let Some(target) = self.work.focused().map(|p| p.target.clone()) else { return };
-        if let Err(why) = self.can_compose(&target) {
+        if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
-        }
-        if !self.messages_allowed() {
-            return self.warn(self.send_off_why(), now);
         }
         let typed = Typed::new(self.work.drafts.get(&target).map_or("", Composer::text));
         let chars = escaped_chars(&typed);
@@ -138,10 +136,16 @@ impl App {
     /// Send `pending` now: its text taken from the composer (a send again sends its echo's own,
     /// as it was typed), made into what goes on the wire (its broadcast words notify only with
     /// the yes asked for this send), and asked of the backend once with its id; its echo shows
-    /// it on its way. Nothing is sent when the composer no longer holds what was asked about, or
-    /// when its id may be in Slack already (a second send of one on its way, sent or not known).
+    /// it on its way. Nothing is sent when a message may not be sent there now
+    /// ([`App::may_send`]), when the composer no longer holds what was asked about, or when its
+    /// id may be in Slack already (a second send of one on its way, sent or not known).
     fn post(&mut self, pending: Pending, now: Instant) {
         let Pending { target, typed, confirmed, again, .. } = pending;
+        // What a question waited for may have changed meanwhile: every check again, as at the
+        // `Enter` (the text stays where it is, and why is said).
+        if let Err(why) = self.may_send(&target) {
+            return self.warn(why, now);
+        }
         let held = self.work.drafts.get(&target).map_or("", Composer::text);
         if again.is_none() && held != typed.text() {
             return;

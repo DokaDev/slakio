@@ -86,6 +86,22 @@ impl App {
         Ok(())
     }
 
+    /// A message may be sent to `target` now: its composer may be written in
+    /// ([`App::can_compose`]), a message may be sent ([`App::messages_allowed`]) and its
+    /// workspace is still signed in. Else why not, in words (the first that stops it). Checked
+    /// at the `Enter` (or the `m s`) and again right before the message goes, after its last
+    /// question: anything may have changed while one was open.
+    pub(crate) fn may_send(&self, target: &Target) -> Result<(), Msg> {
+        self.can_compose(target)?;
+        if !self.messages_allowed() {
+            return Err(self.send_off_why());
+        }
+        if self.signed_out_in(target.workspace()) {
+            return Err(Msg::Label(Label::SignedOut));
+        }
+        Ok(())
+    }
+
     /// The action is offered here: a change of a saved item ([`Action::changes`]) only while
     /// something can be changed in the workspace shown ([`App::read_only`]), writing a message
     /// ([`Action::composes`]) only where the active pane's composer may be written in

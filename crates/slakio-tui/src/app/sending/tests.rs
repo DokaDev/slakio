@@ -4,16 +4,20 @@ use crate::action::{Action, AppAction};
 use crate::app::App;
 use crate::app::dialog::Question;
 use crate::theme::Theme;
-use slakio_core::backend::{Capabilities, Command, Generation};
+use slakio_core::backend::{Capabilities, Command, Envelope, Event, Generation};
 use slakio_core::i18n::{Label, Lang, Msg};
 use slakio_core::model::{ClientMsgId, ConversationId, Target, Ts, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use std::time::Instant;
 
 fn echo(state: EchoState) -> Echo {
+    let target = Target::Conversation { workspace: WorkspaceId::new("T1"), conversation: ConversationId::new("C1") };
+    echo_at(state, target)
+}
+
+fn echo_at(state: EchoState, target: Target) -> Echo {
     let typed = Typed::new("hello");
     let text = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
-    let target = Target::Conversation { workspace: WorkspaceId::new("T1"), conversation: ConversationId::new("C1") };
     let (client, changed) = (ClientMsgId::from_bytes([7; 16]), Instant::now());
     Echo { client, target, typed, text, request: Generation(3), state, anchor: None, changed, ended: None }
 }
@@ -62,9 +66,14 @@ fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
     let now = Instant::now();
     let mut app = App::new(Lang::En, Theme::terminal());
     app.connect(Capabilities { demo: false, read_only: true, reactions: true, messages: true });
-    app.take_commands(now);
-    let first = echo(EchoState::Sending);
-    let (id, target) = (first.client, first.target.clone());
+    // Booted, so a message may be sent to a conversation it lists.
+    let boot = app.take_commands(now).remove(0).id;
+    let snapshot = slakio_world::World::demo().snapshot().clone();
+    app.on_backend(Envelope { generation: boot, event: Event::Booted(Box::new(snapshot)) }, now);
+    let c = &app.model.conversations()[0];
+    let target = Target::Conversation { workspace: c.workspace.clone(), conversation: c.id.clone() };
+    let echo = |state: EchoState| echo_at(state, target.clone());
+    let id = echo(EchoState::Sending).client;
     let again = |app: &mut App| {
         let typed = Typed::new("hello");
         let confirmed = Broadcast::Plain;

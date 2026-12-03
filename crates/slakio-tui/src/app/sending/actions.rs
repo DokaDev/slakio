@@ -135,11 +135,8 @@ impl App {
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed, absent) = (e.target.clone(), e.typed.clone(), e.state == EchoState::Absent);
-        if let Err(why) = self.can_compose(&target) {
+        if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
-        }
-        if !self.messages_allowed() {
-            return self.warn(self.send_off_why(), now);
         }
         let widest = widest(typed.text());
         let mut next = Vec::new();
