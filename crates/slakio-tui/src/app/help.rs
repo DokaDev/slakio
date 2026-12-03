@@ -3,14 +3,12 @@
 //! open first; the others are folded with their number of keys. The commands no key runs
 //! (`:avatars`, `:images`, …) are listed under *Everywhere*, their command in place of keys. `/`
 //! filters the rows; `Enter` runs the action of a row (or opens a section). The actions that send
-//! a reaction or a message are listed only while one may be sent, and the actions on a message
-//! sent from here only while messages may be. The composer's section first says how a message
-//! is sent and that a sent one cannot be taken back (while none may be sent: that `Enter` keeps
-//! the text). An action whose key
+//! a reaction or a message (send again) are listed only while one may be sent; the other actions
+//! on a message sent from here always, as its row offers them. The composer's section first says
+//! how a message is sent and that a sent one cannot be taken back (while none may be sent: that
+//! `Enter` keeps the text). An action whose key
 //! is a Shift letter a Korean input source cannot type ([`COMMAND_TOO`]) shows its command too.
 
-use super::actions::MESSAGE_ACTIONS;
-use super::sending::actions::ECHO_ACTIONS;
 use super::{App, Guide};
 use crate::action::{self, Action, ComposerAction, HelpAction, PaneAction};
 use crate::keymap::hints::key_label;
@@ -71,9 +69,9 @@ impl Help {
 
     /// The rows now. With a filter, only the keys whose label or keys contain it (any case),
     /// under their open sections. An action that sends something only when `open` says its kind
-    /// of write may be sent now ([`App::write_open`]); the actions on a message sent from here
-    /// and the composer's words on sending only while `sending` (a message may be sent now,
-    /// [`App::messages_allowed`]), else its words that `Enter` keeps the text.
+    /// of write may be sent now ([`App::write_open`]); the composer's words on sending only while
+    /// `sending` (a message may be sent now, [`App::messages_allowed`]), else its words that
+    /// `Enter` keeps the text.
     pub fn rows(&self, km: &Keymap, i18n: &I18n, open: &dyn Fn(Action) -> bool, sending: bool) -> Vec<Row> {
         let needle = self.filter.to_lowercase();
         let mut out = Vec::new();
@@ -105,9 +103,7 @@ impl Help {
             if ctx == Ctx::Root {
                 entries.extend(commands_only(km));
             }
-            entries.retain(
-                |e| !matches!(e, Row::Entry { action, .. } if !open(*action) || (!sending && echo_only(*action))),
-            );
+            entries.retain(|e| !matches!(e, Row::Entry { action, .. } if !open(*action)));
             let mut entries = [notes(ctx, km, i18n, sending), entries].concat();
             if !needle.is_empty() {
                 entries.retain(|e| match e {
@@ -171,12 +167,6 @@ fn notes(ctx: Ctx, km: &Keymap, i18n: &I18n, sending: bool) -> Vec<Row> {
         vec![i18n.label(Label::ComposerSendingOff).to_string()]
     };
     texts.into_iter().map(|text| Row::Note { ctx, text }).collect()
-}
-
-/// An action only the row of a message sent from here offers (send again, edit, discard, check
-/// again): one of [`ECHO_ACTIONS`] that no message offers.
-fn echo_only(a: Action) -> bool {
-    ECHO_ACTIONS.iter().any(|m| m.action == a) && !MESSAGE_ACTIONS.iter().any(|m| m.action == a)
 }
 
 /// The rows of the actions no key runs, only their command (`:avatars`), in the registry's order.

@@ -600,7 +600,8 @@ fn echo_rows_in_both_densities() {
 /// While writing, the help says first how a message is sent (`Enter`; the newline key that works
 /// in this terminal; a paste never sends) and that a sent one cannot be taken back, in both
 /// languages, and from the pane it lists the actions on a message sent from here. While messages
-/// may not be sent it says only that `Enter` keeps the text, and lists none of those actions.
+/// may not be sent it says only that `Enter` keeps the text, and lists those actions but send
+/// again (as the row's `m` guide offers them).
 #[test]
 fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     use slakio_core::i18n::{I18n, Lang};
@@ -651,8 +652,11 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
                     _ => None,
                 })
                 .collect();
+        // Send again sends: listed only while messages may be sent. Edit, discard and check
+        // again (on this device, or a read) always.
         for a in echo {
-            assert_eq!(listed.contains(&a), !off, "off: {off}: {a:?} in {listed:?}");
+            let shown = !off || a != Action::Pane(PaneAction::SendAgain);
+            assert_eq!(listed.contains(&a), shown, "off: {off}: {a:?} in {listed:?}");
         }
         assert!(listed.contains(&Action::Pane(PaneAction::Copy)), "a message's own actions stay");
     }
