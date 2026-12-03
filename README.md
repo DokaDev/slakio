@@ -10,7 +10,7 @@ An unofficial terminal client for Slack, written in Rust with [Ratatui](https://
 
 ## Status
 
-**Pre-alpha, early development. Sends messages, replies and reactions only when you press Enter (or click, for reactions); `:set messages=off`, `:set reactions=off` or `SLAKIO_WRITES=off` switch them off.**
+**Pre-alpha, early development. Sends messages, replies and reactions only when you ask for one (a key or a click); `:set messages=off`, `:set reactions=off` or `SLAKIO_WRITES=off` switch them off.**
 
 slakio signs in to your Slack workspaces with your own session ([Sign in](#sign-in))
 and shows its channels and DMs with their unread marks (muted ones faint: a muted channel
@@ -224,14 +224,14 @@ images, and settings. This README only lists what works; it will grow with each 
     where the terminal sends it (an empty composer names the one that works); `Ctrl+W` deletes
     a word; Korean input works (a syllable the `Enter` commits goes with the message, or stays
     in the composer when the terminal sends it later; letters typed right after the `Enter`
-    start the next message). A paste never sends: its new lines stay
+    start the next message, unless a question opens). A paste never sends: its new lines stay
     new lines, and `Enter` afterwards sends it ("Pasted text: press Enter to send"). The first
     `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
     logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions take only `Enter` (send)
     and `Esc` (back to the text), and `Enter` only after a short pause: typing on, `y` or a paste
-    answers nothing. A message over 4,000 characters
-    is not sent (the line over the composer counts them from 3,600). The text goes as typed:
+    answers nothing. A message over 4,000 characters as sent (`&`, `<` and `>` count as more
+    than one) is not sent (the line over the composer counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
     a link. The message shows at once under the newest one, `Sending…`, then as your own;
     refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
