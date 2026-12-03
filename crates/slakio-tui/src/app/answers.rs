@@ -222,8 +222,7 @@ impl App {
             Event::Cancelled { .. } => false,
             Event::Reacted(r) => self.on_reacted(&r, now),
             Event::Posted(p) => self.on_posted(&p, now),
-            // Nothing reads back a message sent yet.
-            Event::Rechecked(_) => false,
+            Event::Rechecked(r) => self.on_rechecked(id, &r, now),
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             // A workspace's user groups: its text is drawn again with their handles.
@@ -319,10 +318,10 @@ impl App {
     /// Request `id` failed: whatever waited for it stops waiting, the status line says why and
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
-        // A read asked to settle a reaction: what it was to settle stays so, nothing said (its
-        // tip drawn again, no longer checking); refused for the sign-in, its workspace is signed
-        // out as for any other request.
-        if let Some((ws, changed)) = self.reread_failed(id) {
+        // A read asked to settle a message sent or a reaction: what it was to settle stays so,
+        // nothing said (drawn again, no longer checking); refused for the sign-in, its workspace
+        // is signed out as for any other request.
+        if let Some((ws, changed)) = self.recheck_failed(id, now).or_else(|| self.reread_failed(id)) {
             if kind == FailKind::Auth && self.model.is_fresh(&ws) {
                 let fault = Fault::other(format!("{kind:?}: {}", log_safe(detail)));
                 self.effects.push(Effect::Record { context: "backend", fault });

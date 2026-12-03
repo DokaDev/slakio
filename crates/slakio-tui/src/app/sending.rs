@@ -24,6 +24,7 @@
 mod answered;
 mod ask;
 pub mod echo;
+mod recheck;
 mod words;
 
 use super::App;

@@ -8,7 +8,6 @@ mod demo;
 #[path = "support/posting.rs"]
 mod posting;
 #[path = "support/scripted.rs"]
-#[expect(dead_code, reason = "no read is failed here")]
 mod scripted;
 
 use posting::{ch, here, key, posts, sent_texts};

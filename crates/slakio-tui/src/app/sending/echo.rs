@@ -83,6 +83,21 @@ impl EchoState {
     pub fn unsent(&self) -> bool {
         matches!(self, Self::Sending | Self::Unknown { .. } | Self::Absent | Self::Failed { .. })
     }
+
+    /// The read that tells about it, for one not known or not placed.
+    pub fn check(&self) -> Option<Check> {
+        match self {
+            Self::SentUnplaced { check } | Self::Unknown { check } => Some(*check),
+            _ => None,
+        }
+    }
+
+    /// The read that tells about it is now `to` (for one not known or not placed; else nothing).
+    pub fn set_check(&mut self, to: Check) {
+        if let Self::SentUnplaced { check } | Self::Unknown { check } = self {
+            *check = to;
+        }
+    }
 }
 
 impl fmt::Debug for EchoState {
@@ -104,7 +119,7 @@ pub enum Check {
 
 impl Echo {
     /// It as a message sent, for [`Sent::settled_by`].
-    fn sent(&self) -> Sent<'_> {
+    pub(crate) fn sent(&self) -> Sent<'_> {
         let ts = match self.state {
             EchoState::Sent { ts, .. } => Some(ts),
             _ => None,
@@ -187,13 +202,16 @@ impl Echoes {
     /// When the first read that tells about a message is due.
     pub fn due(&self) -> Option<Instant> {
         (self.list.iter())
-            .filter_map(|e| match e.state {
-                EchoState::SentUnplaced { check: Check::Due(at) } | EchoState::Unknown { check: Check::Due(at) } => {
-                    Some(at)
-                }
+            .filter_map(|e| match e.state.check() {
+                Some(Check::Due(at)) => Some(at),
                 _ => None,
             })
             .min()
+    }
+
+    /// The echo whose read is request `id`.
+    pub fn asked(&self, id: Generation) -> Option<&Echo> {
+        self.list.iter().find(|e| e.state.check() == Some(Check::Asked(id)))
     }
 
     /// `m`, read in `at` by request `asked` (`None`: a live frame), settles the echo whose

@@ -1,0 +1,240 @@
+//! What becomes of a message sent whose end is not known (Slack's answer never came whole) or
+//! whose place is not (Slack took it without saying where): one read of its conversation (or
+//! thread), at least 5 seconds after the send ended, from a minute before the newest message
+//! held when it was sent, finds it by its id (by its text only from a read with no ids at all,
+//! and only the user's own), or covering that time without it says it is not there; a read that
+//! does not reach back so far, a failed one, or one with nothing to reach back from leaves it
+//! not known. Nothing is ever sent again by itself, and nobody else's message settles it.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/posting.rs"]
+mod posting;
+#[path = "support/scripted.rs"]
+mod scripted;
+
+use posting::{
+    answer_post, answer_recheck, fail_recheck, here, last_client, me, newest_ts, posts, push_live, rechecks, refused,
+    slack_message, someone_else, unknown, wait,
+};
+use scripted::Scripted;
+use slakio_core::backend::{Envelope, Event, FailKind, Generation, Page, WriteOutcome};
+use slakio_core::model::{Target, Ts};
+use slakio_tui::app::sending::echo::{Check, EchoState};
+use slakio_world::World;
+use std::time::Duration;
+
+/// A minute, in a `Ts`'s microseconds: how far before the newest message held a read back starts.
+const MINUTE: u64 = 60_000_000;
+
+/// The state of the message sent last to `target`.
+fn state(s: &Scripted, target: &Target) -> EchoState {
+    s.d.app.echoes(target).last().expect("an echo").state.clone()
+}
+
+/// `text` sent to backend (its newest page in), and Slack's answer `outcome`: the target, and the
+/// newest message held when it was sent.
+fn sent(s: &mut Scripted, text: &str, outcome: WriteOutcome, ts: Option<Ts>) -> (Target, Ts) {
+    s.writing("backend");
+    let (target, newest) = (here(s), newest_ts(s));
+    s.type_text(text);
+    s.keys("enter");
+    answer_post(s, outcome, ts);
+    (target, newest)
+}
+
+#[test]
+fn unknown_reads_once_after_5s_and_settles_sent_or_absent_or_stays_unknown_on_a_failed_read() {
+    let mut s = Scripted::posting();
+    let ended = s.d.now;
+    let (target, newest) = sent(&mut s, "maybe", unknown(), None);
+    assert!(matches!(state(&s, &target), EchoState::Unknown { .. }));
+    // The loop wakes for it, and not before 5 s does it read.
+    assert!(s.d.app.deadline().is_some_and(|at| at <= ended + Duration::from_secs(5)), "{:?}", s.d.app.deadline());
+    wait(&mut s, Duration::from_millis(4_900));
+    assert!(rechecks(&s).is_empty(), "too soon");
+    wait(&mut s, Duration::from_millis(100));
+    // Once, from a minute before the newest message held when it was sent.
+    assert_eq!(rechecks(&s), [(target.clone(), Some(Ts(newest.0 - MINUTE)))]);
+    for _ in 0..5 {
+        wait(&mut s, Duration::from_secs(10));
+    }
+    assert_eq!(rechecks(&s).len(), 1, "read once");
+    // There, by its id: sent, at its place.
+    let at = Ts(newest.0 + 2_000_000);
+    let mine = slack_message(at, &me(&s, &target), "maybe", Some(last_client(&s)));
+    answer_recheck(&mut s, vec![mine], true);
+    assert!(matches!(state(&s, &target), EchoState::Sent { ts, .. } if ts == at), "{:?}", state(&s, &target));
+    // Not there, in a read that covers the time it was sent at: not sent, as far as Slack shows.
+    let mut s = Scripted::posting();
+    let (target, newest) = sent(&mut s, "maybe not", unknown(), None);
+    wait(&mut s, Duration::from_secs(5));
+    let other = slack_message(Ts(newest.0 + 1), &someone_else(), "hi", None);
+    answer_recheck(&mut s, vec![other], true);
+    assert_eq!(state(&s, &target), EchoState::Absent);
+    assert!(s.d.status_line().contains("Slack does not show the message: send again or edit"), "{}", s.d.status_line());
+    // The read failed: still not known, nothing read again on its own, nothing sent again.
+    let mut s = Scripted::posting();
+    let (target, _) = sent(&mut s, "who knows", unknown(), None);
+    wait(&mut s, Duration::from_secs(5));
+    fail_recheck(&mut s, FailKind::Network);
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    for _ in 0..10 {
+        wait(&mut s, Duration::from_secs(30));
+    }
+    assert_eq!((rechecks(&s).len(), posts(&s).len()), (1, 1), "nothing more by itself");
+    assert!(s.d.app.unsent(), "still counts as not sent: quitting asks");
+}
+
+#[test]
+fn a_local_clock_ahead_or_a_busy_channel_never_yields_absent_for_a_stored_post() {
+    // The machine's clock a day ahead: the read still starts from the newest message held.
+    fn tomorrow() -> Ts {
+        Ts(1_900_000_000_000_000)
+    }
+    let mut s = Scripted::posting();
+    s.d.app.clock = Some(tomorrow);
+    let (target, newest) = sent(&mut s, "busy", unknown(), None);
+    wait(&mut s, Duration::from_secs(5));
+    assert_eq!(rechecks(&s), [(target.clone(), Some(Ts(newest.0 - MINUTE)))], "anchored to Slack's time");
+    // A busy channel: the read did not reach back that far, and the message is not among the
+    // newest. Not known still, never "not sent".
+    let busy: Vec<_> =
+        (1..=100).map(|k| slack_message(Ts(newest.0 + k * 1_000_000), &someone_else(), "chatter", None)).collect();
+    answer_recheck(&mut s, busy, false);
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());
+    assert_eq!(posts(&s).len(), 1);
+}
+
+#[test]
+fn a_recheck_with_no_anchor_never_says_absent() {
+    // Nothing held in the workspace to anchor to: no message read, no newest known of any
+    // conversation.
+    let mut snapshot = World::demo().snapshot().clone();
+    for c in &mut snapshot.conversations {
+        c.latest = None;
+    }
+    let mut s = Scripted::booted(true, Some(snapshot));
+    s.b.caps.messages = true;
+    s.d.app.backend = Some(s.b.caps);
+    s.accept_first_sends();
+    s.d.list_cursor_on("backend");
+    s.keys("enter");
+    // Its page asked, never answered.
+    s.keys("i");
+    let target = here(&s);
+    s.type_text("into the void");
+    s.keys("enter");
+    answer_post(&mut s, unknown(), None);
+    wait(&mut s, Duration::from_secs(5));
+    assert_eq!(rechecks(&s), [(target.clone(), None)], "a read of the newest, from no time");
+    // Even a read that claims to cover: there is no time it could cover.
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());
+}
+
+#[test]
+fn the_text_fallback_settles_only_own_messages_and_only_when_no_id_is_in_the_answer() {
+    // Typed `a < b`: Slack keeps it escaped, as it was sent.
+    const TYPED: &str = "a < b";
+    const STORED: &str = "a &lt; b";
+    let case = |messages: &dyn Fn(&Scripted, &Target, Ts) -> Vec<slakio_core::model::Message>| {
+        let mut s = Scripted::posting();
+        let (target, newest) = sent(&mut s, TYPED, unknown(), None);
+        wait(&mut s, Duration::from_secs(5));
+        let messages = messages(&s, &target, newest);
+        answer_recheck(&mut s, messages, true);
+        state(&s, &target)
+    };
+    let after = |newest: Ts| Ts(newest.0 + 3_000_000);
+    // The user's own, the same text, no id anywhere in the read: it is that message.
+    let own = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), STORED, None)]);
+    assert!(matches!(own, EchoState::Sent { ts, .. } if ts.0 > 0), "{own:?}");
+    // Someone else's with the same text: not the user's.
+    let theirs = case(&|_, _, newest| vec![slack_message(after(newest), &someone_else(), STORED, None)]);
+    assert_eq!(theirs, EchoState::Absent);
+    // An id in the read (on another message): the text is no clue, ids are what tell.
+    let with_id = case(&|s, t, newest| {
+        let id = slakio_core::model::ClientMsgId::from_bytes([5; 16]);
+        vec![
+            slack_message(Ts(newest.0 + 1), &someone_else(), "hello", Some(id)),
+            slack_message(after(newest), &me(s, t), STORED, None),
+        ]
+    });
+    assert_eq!(with_id, EchoState::Absent);
+    // The user's own with that text from before the read's start: an older one.
+    let older = case(&|s, t, newest| vec![slack_message(Ts(newest.0 - 2 * MINUTE), &me(s, t), STORED, None)]);
+    assert_eq!(older, EchoState::Absent);
+    // The typed text is never what is compared.
+    let typed = case(&|s, t, newest| vec![slack_message(after(newest), &me(s, t), TYPED, None)]);
+    assert_eq!(typed, EchoState::Absent);
+}
+
+#[test]
+fn sent_unplaced_is_placed_by_a_recheck_and_never_becomes_absent() {
+    let mut s = Scripted::posting();
+    let (target, newest) = sent(&mut s, "placed later", WriteOutcome::Applied, None);
+    assert!(matches!(state(&s, &target), EchoState::SentUnplaced { check: Check::Due(_) }));
+    assert!(!s.d.app.unsent(), "Slack took it");
+    wait(&mut s, Duration::from_secs(5));
+    assert_eq!(rechecks(&s), [(target.clone(), Some(Ts(newest.0 - MINUTE)))]);
+    // A covering read without it: Slack said it took it, so it stays sent, its place not known.
+    answer_recheck(&mut s, Vec::new(), true);
+    assert_eq!(state(&s, &target), EchoState::SentUnplaced { check: Check::Idle });
+    assert!(!s.d.status_line().contains("does not show"), "{}", s.d.status_line());
+    // A failed read: the same.
+    let mut s = Scripted::posting();
+    let (target, _) = sent(&mut s, "placed later", WriteOutcome::Applied, None);
+    wait(&mut s, Duration::from_secs(5));
+    fail_recheck(&mut s, FailKind::Network);
+    assert_eq!(state(&s, &target), EchoState::SentUnplaced { check: Check::Idle });
+    // Found by its id: placed.
+    let mut s = Scripted::posting();
+    let (target, newest) = sent(&mut s, "placed", WriteOutcome::Applied, None);
+    wait(&mut s, Duration::from_secs(5));
+    let at = Ts(newest.0 + 4_000_000);
+    let mine = slack_message(at, &me(&s, &target), "placed", Some(last_client(&s)));
+    answer_recheck(&mut s, vec![mine], true);
+    assert!(matches!(state(&s, &target), EchoState::Sent { ts, .. } if ts == at));
+    assert_eq!(posts(&s).len(), 1);
+}
+
+#[test]
+fn a_message_of_someone_else_with_our_client_msg_id_settles_nothing() {
+    // Live, while it is on its way.
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    let target = here(&s);
+    let newest = newest_ts(&s);
+    s.type_text("mine");
+    s.keys("enter");
+    let ours = last_client(&s);
+    let copied = slack_message(Ts(newest.0 + 1_000_000), &someone_else(), "mine", Some(ours));
+    push_live(&mut s, &target, copied.clone());
+    assert_eq!(state(&s, &target), EchoState::Sending);
+    // On a page read after Slack's answer.
+    let at = Ts(newest.0 + 2_000_000);
+    answer_post(&mut s, WriteOutcome::Applied, Some(at));
+    let mut page_messages = vec![copied.clone()];
+    page_messages[0].ts = at;
+    let (complete, users, cut, cached_before) = (false, Vec::new(), false, None);
+    let page = Page { target: target.clone(), messages: page_messages, complete, users, cut, cached_before };
+    s.b.push(Envelope { generation: Generation(u64::MAX / 2), event: Event::History(Box::new(page)) });
+    s.pump();
+    assert!(matches!(state(&s, &target), EchoState::Sent { .. }), "{:?}", state(&s, &target));
+    // In a read back after an unknown end, even one that covers: not the user's.
+    let mut s = Scripted::posting();
+    let (target, newest) = sent(&mut s, "mine", unknown(), None);
+    let ours = last_client(&s);
+    wait(&mut s, Duration::from_secs(5));
+    let copied = slack_message(Ts(newest.0 + 1_000_000), &someone_else(), "mine", Some(ours));
+    answer_recheck(&mut s, vec![copied], false);
+    assert_eq!(state(&s, &target), EchoState::Unknown { check: Check::Idle });
+    // Refused: nothing to read back, ever.
+    let mut s = Scripted::posting();
+    sent(&mut s, "refused", refused(FailKind::Network), None);
+    wait(&mut s, Duration::from_secs(30));
+    assert!(rechecks(&s).is_empty());
+}

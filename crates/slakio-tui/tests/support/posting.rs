@@ -5,8 +5,11 @@
 
 use crate::scripted::Scripted;
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers};
-use slakio_core::backend::{Command, Envelope, Event, FailKind, Post, Posted, Request, WriteOutcome};
-use slakio_core::model::{Target, Ts};
+use slakio_core::backend::WriteOutcome;
+use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, Post, Posted, Rechecked, Request};
+use slakio_core::model::{ClientMsgId, Message, Target, Ts, UserId};
+use slakio_core::sanitize::Remote;
+use std::time::Duration;
 
 impl Scripted {
     /// Booted over a backend that posts and reacts, as Slack's (it saves nothing), the first
@@ -122,4 +125,96 @@ pub fn unknown() -> WriteOutcome {
 /// The focused pane's target.
 pub fn here(s: &Scripted) -> Target {
     s.d.app.focused_pane().expect("a pane").target().clone()
+}
+
+/// Time passes by `by`: the loop wakes, then one turn for the backend.
+pub fn wait(s: &mut Scripted, by: Duration) {
+    s.d.now += by;
+    s.d.app.on_tick(s.d.now);
+    s.pump();
+}
+
+pub fn is_recheck(r: &Request) -> bool {
+    matches!(r.command, Command::Recheck { .. })
+}
+
+/// Every read back the backend got (held or carried out), oldest first: where, and from when.
+pub fn rechecks(s: &Scripted) -> Vec<(Target, Option<Ts>)> {
+    let mut all: Vec<&Request> = s.b.log.iter().chain(&s.b.held).filter(|r| is_recheck(r)).collect();
+    all.sort_by_key(|r| r.id);
+    (all.into_iter())
+        .map(|r| match &r.command {
+            Command::Recheck { target, oldest } => (target.clone(), *oldest),
+            _ => unreachable!(),
+        })
+        .collect()
+}
+
+/// Answer the first read back held: Slack holds `messages` there, and the read `covers` the time
+/// it was asked from.
+pub fn answer_recheck(s: &mut Scripted, messages: Vec<Message>, covers: bool) {
+    let i = s.b.held.iter().position(is_recheck).expect("a read back held");
+    let r = s.b.held.remove(i);
+    s.b.log.push(r.clone());
+    let Command::Recheck { target, .. } = r.command else { unreachable!() };
+    let event = Event::Rechecked(Box::new(Rechecked { target, messages, covers }));
+    s.b.push(Envelope { generation: r.id, event });
+    s.pump();
+}
+
+/// Fail the first read back held with `kind` (kept in the log: it was asked).
+pub fn fail_recheck(s: &mut Scripted, kind: FailKind) {
+    let i = s.b.held.iter().position(is_recheck).expect("a read back held");
+    s.b.log.push(s.b.held[i].clone());
+    s.b.fail(i, kind);
+    s.pump();
+}
+
+/// A message as Slack holds it: at `ts`, by `user`, its text as stored, sent with `client`.
+pub fn slack_message(ts: Ts, user: &UserId, text: &str, client: Option<ClientMsgId>) -> Message {
+    Message {
+        ts,
+        user: user.clone(),
+        text: Remote::new(text),
+        thread: None,
+        reactions: Vec::new(),
+        edited: false,
+        files: Vec::new(),
+        emoji_pictures: Vec::new(),
+        system: None,
+        client_msg_id: client,
+    }
+}
+
+/// The user in `target`'s workspace.
+pub fn me(s: &Scripted, target: &Target) -> UserId {
+    s.d.app.model.me(target.workspace()).expect("signed in").clone()
+}
+
+/// Someone else than the user.
+pub fn someone_else() -> UserId {
+    UserId::new("UOTHERPERSON")
+}
+
+/// The newest message the focused pane holds.
+pub fn newest_ts(s: &Scripted) -> Ts {
+    s.d.app.focused_pane().expect("a pane").messages().last().expect("a message").ts
+}
+
+/// `m` comes live in `at`.
+pub fn push_live(s: &mut Scripted, at: &Target, m: Message) {
+    let (workspace, conversation) = (at.workspace().clone(), at.conversation().clone());
+    let thread = match at {
+        Target::Thread { thread, .. } => Some(*thread),
+        Target::Conversation { .. } => None,
+    };
+    let (broadcast, changed, mention, users) = (false, false, false, Vec::new());
+    let live = Live::Message { workspace, conversation, thread, broadcast, changed, mention, message: m, users };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+}
+
+/// The id of the message sent last.
+pub fn last_client(s: &Scripted) -> ClientMsgId {
+    posts(s).last().expect("a post").client
 }
