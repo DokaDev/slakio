@@ -47,7 +47,9 @@ pub fn dirs(cmd: &mut Command, dir: &Path) {
         .env_remove("ZELLIJ_SESSION_NAME")
         .env_remove("HERDR_ENV")
         .env_remove("TMUX")
-        .env_remove("SLAKIO_NETWORK");
+        .env_remove("SLAKIO_NETWORK")
+        // Writes stay on unless a test switches them off: a shell with it set changes no run.
+        .env_remove("SLAKIO_WRITES");
 }
 
 /// One run of the binary inside `script`; killed and reaped when dropped, whatever happened.
