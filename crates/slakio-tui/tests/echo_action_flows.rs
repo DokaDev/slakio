@@ -470,6 +470,63 @@ fn text_taken_from_a_row_not_known_still_asks_once_that_row_turned_out_sent() {
     assert_ne!(all[1].client, client);
 }
 
+/// What the focused pane's composer holds.
+fn composer(s: &Scripted) -> String {
+    s.d.app.focused_pane().unwrap().composer_text().to_string()
+}
+
+#[test]
+fn a_draft_changed_after_edit_no_longer_asks_whether_slack_has_it_and_an_unchanged_one_does() {
+    // Taken back from a row not known, which then turns out sent (its row settles): the draft
+    // unchanged, sending it asks.
+    let mut s = Scripted::posting();
+    let target = sent(&mut s, "R6 original two", unknown());
+    let client = last_client(&s);
+    s.keys("j j m i");
+    wait(&mut s, Duration::from_secs(5));
+    let mine = slack_message(Ts(newest_ts(&s).0 + 1_000_000), &me(&s, &target), "R6 original two", Some(client));
+    answer_recheck(&mut s, vec![mine], true);
+    assert!(matches!(state_of(&s, &target, client), Some(EchoState::Sent { .. })));
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "unchanged: asked");
+    s.d.now += HOLD;
+    s.keys("esc");
+    // Blank space after it changes nothing sent: still asked.
+    s.type_text(" ");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the same text sent: asked");
+    s.d.now += HOLD;
+    s.keys("esc");
+    // Cleared and written anew: a message of its own, sent at once.
+    s.keys("ctrl+u");
+    s.type_text("R6 brand new text");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None, "a new text: not asked");
+    assert_eq!(sent_texts(&s), ["R6 original two", "R6 brand new text"]);
+    // Changed, then changed back: the mark is gone for good.
+    let mut s = Scripted::posting();
+    sent(&mut s, "same again?", unknown());
+    s.keys("j j m i");
+    s.type_text("!");
+    s.keys("backspace");
+    assert_eq!(composer(&s), "same again?");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None, "changed since it was taken back: not asked");
+    assert_eq!(posts(&s).len(), 2);
+    // A later Edit of a row Slack may have marks the draft anew, with what it holds then.
+    let mut s = Scripted::posting();
+    sent(&mut s, "one?", unknown());
+    s.keys("i");
+    sent(&mut s, "two?", unknown());
+    s.keys("j j m i");
+    s.type_text(" and more");
+    s.keys("esc j m i");
+    assert_eq!(composer(&s), "one? and more\n\ntwo?");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "marked anew by the Edit");
+    assert_eq!(posts(&s).len(), 2);
+}
+
 #[test]
 fn edit_into_a_draft_with_no_room_for_the_text_keeps_both() {
     let mut s = Scripted::posting();

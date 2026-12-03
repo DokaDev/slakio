@@ -15,8 +15,9 @@
 //!    `@everyone`: [`widest`] names the one that notifies the most) asks in every conversation,
 //!    DMs too, and only its yes lets the words notify; text taken back from a message not known
 //!    to have arrived (any of them, when several were; also once it turned out sent), or from
-//!    one Slack did not show, asks whether to send it again, as Slack may have it. `Esc` on any
-//!    sends nothing, and the next `Enter` asks again.
+//!    one Slack did not show, asks whether to send it again, as Slack may have it, while the
+//!    draft still sends as it did right after it took that text (a change makes it a message of
+//!    its own: [`super::drafts`]). `Esc` on any sends nothing, and the next `Enter` asks again.
 //!
 //! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
 //! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
@@ -121,7 +122,7 @@ impl App {
         }
         // The text of a message that may be in Slack already (one Slack did not show, or one
         // taken while not known that is anything but refused since: still not known, not there,
-        // or sent; its row gone, it settled as sent): asked again.
+        // or sent; its row gone, it settled as sent), the draft unchanged since: asked again.
         let taken = self.work.drafts.taken(&target);
         let maybe =
             |c: &ClientMsgId| self.sending.echoes.get(*c).is_none_or(|e| !matches!(e.state, EchoState::Failed { .. }));

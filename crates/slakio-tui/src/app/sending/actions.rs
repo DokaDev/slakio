@@ -5,7 +5,7 @@
 //! | Action | Key | Offered on |
 //! |---|---|---|
 //! | send again | `m s` | refused (at once), not there (asked first: Slack may have it after all); only while messages may be sent; a word that notifies everyone asks first again |
-//! | edit | `m i` | refused, not there (the row goes), not known (the row stays; sending that text asks first) |
+//! | edit | `m i` | refused, not there (the row goes), not known (the row stays); sending that text unchanged asks first while Slack may have it |
 //! | discard | `m d` | refused, not there |
 //! | check again | `m l` | not known or not placed, while no read is on its way |
 //! | copy | `m y` | any but one on its way |
@@ -153,10 +153,11 @@ impl App {
 
     /// The text of message `client` back in its composer, as it was typed: in place of nothing,
     /// else after what is written there and a blank line. One not in Slack leaves its row; one
-    /// not known stays. Sending text taken from one not known, or not there (that is only what a
-    /// read showed), asks first, for every such message the draft took. Where the composer may
-    /// not be written in, the text goes to the clipboard and the reason is said; where the draft
-    /// has no room for it whole, nothing moves and that is said.
+    /// not known stays. Text taken from one not known, or not there (that is only what a read
+    /// showed), marks the draft with its whole text now and every such message it took while
+    /// unchanged: sending it asks first while it sends as that text. Where the composer may not
+    /// be written in, the text goes to the clipboard and the reason is said; where the draft has
+    /// no room for it whole, nothing moves and that is said.
     fn edit_unsent(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed) = (e.target.clone(), e.typed.text().to_string());
@@ -165,6 +166,8 @@ impl App {
             self.effects.push(Effect::Copy(typed));
             return self.info(why, now);
         }
+        // What the draft took back before, while unchanged since: it still holds that text.
+        let mut taken = self.work.drafts.taken(&target);
         let draft = self.work.drafts.entry(&target);
         // After what is written there and a blank line, it must fit whole: else nothing moves.
         let room = BLOCK_MAX_CHARS.saturating_sub(draft.text().chars().count());
@@ -178,12 +181,12 @@ impl App {
             draft.append("\n\n");
             draft.append(&typed);
         }
-        if unknown {
-            self.work.drafts.took_from(&target, client);
-        } else {
-            if absent {
-                self.work.drafts.took_absent(&target);
-            }
+        if unknown && !taken.unknown.contains(&client) {
+            taken.unknown.push(client);
+        }
+        taken.absent |= absent;
+        self.work.drafts.took(&target, taken);
+        if !unknown {
             self.sending.echoes.remove(client);
         }
         self.work.set_insert(true);
