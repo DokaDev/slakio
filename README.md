@@ -236,7 +236,9 @@ images, and settings. This README only lists what works; it will grow with each 
     answers nothing. A message over 4,000 characters as sent (`&`, `<` and `>` count as more
     than one) is not sent (the line over the composer counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
-    a link. The message shows at once under the newest one, `Sending…`, then as your own;
+    a link. The message shows at once under the newest one, where it will stay (on your own
+    group of messages there, so nothing moves once it is sent), `Sending…` beside it, then as
+    your own;
     refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
     (the connection dropped while it was on its way), `Not sure it was sent · checking`, and
     five seconds later it reads the conversation back once (`Not sent, as far as Slack shows`
