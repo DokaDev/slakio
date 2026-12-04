@@ -2,7 +2,8 @@
 //! wheel), the tab bar ([`super::tabs`]) and the panes (click, double click, the reply link, the
 //! composer, wheel), the borders between panes (drag). Popups take the mouse first
 //! ([`super::overlay`]). Where things are comes from the frame's one layout ([`crate::screen`]),
-//! as drawn.
+//! as drawn. A button pressed or let go in pasted input ([`App::pasted_input`]) is no hand's and
+//! reaches nothing.
 
 use super::model::Row;
 use super::{App, DOUBLE_CLICK, Focus, Guide, Overlay, WHEEL_ROWS};
@@ -26,8 +27,13 @@ impl App {
     /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
     /// composer (a plain click by hand, let go there) sends the reply to the conversation too, or
     /// no longer; the wheel scrolls what is under it. A move or a drag moves the pointer, and what
-    /// is under it is drawn apart ([`super::hover`]). `true` when the screen changed.
+    /// is under it is drawn apart ([`super::hover`]). A button pressed or let go in pasted input
+    /// does nothing: no menu opens, nothing is pressed or selected, the composer keeps the keys
+    /// (the bytes after it stay text). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
+        if matches!(m.kind, MouseEventKind::Down(_) | MouseEventKind::Up(_)) && self.pasted_input() {
+            return false;
+        }
         let at = Position { x: m.column, y: m.row };
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         // A terminal reports many motions within one cell: nothing new is under the pointer, so

@@ -520,7 +520,10 @@ pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
-focus changing or a question ends a press, and the mouse is ignored while a dialog is up. The app checks, in order, that the composer may be written in
+focus changing or a question ends a press, and the mouse is ignored while a dialog is up. A
+button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
+selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
+release read apart from its press. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as
