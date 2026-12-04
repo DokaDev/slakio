@@ -324,3 +324,18 @@ fn client_msg_id_survives_the_cache_and_old_rows_read_as_none() {
     store.conn.execute("UPDATE messages SET client_msg_id = 'NOT-AN-ID'", []).unwrap();
     assert!(store.newest_page(&t, 8).unwrap().unwrap().messages.iter().all(|m| m.client_msg_id.is_none()));
 }
+
+#[test]
+fn a_reply_s_thread_survives_the_cache_and_old_rows_read_as_none() {
+    let world = World::new(9);
+    let mut store = writer("msg-parent");
+    let t = target(&world, "general");
+    let mut p = page(&world, &t, None, 8);
+    // A reply also sent to the conversation: kept with its thread's own message.
+    p.messages[3].parent = Some(p.messages[1].ts);
+    store.put_page(&p, None, 1_000).unwrap();
+    assert_eq!(store.newest_page(&t, 8).unwrap().unwrap().messages, p.messages);
+    // A row kept before threads were (NULL): none, not damage.
+    store.conn.execute("UPDATE messages SET parent = NULL", []).unwrap();
+    assert!(store.newest_page(&t, 8).unwrap().unwrap().messages.iter().all(|m| m.parent.is_none()));
+}

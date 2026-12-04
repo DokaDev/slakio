@@ -109,6 +109,9 @@ pub const MIGRATIONS: &[&str] = &[
     // 11: the id the client that sent a message gave it (NULL: none, or not known); kept
     // before: none.
     "ALTER TABLE messages ADD COLUMN client_msg_id TEXT;",
+    // 12: for a reply, the ts of its thread's own message (NULL: none, or not known); kept
+    // before: none.
+    "ALTER TABLE messages ADD COLUMN parent INTEGER;",
 ];
 
 /// Where a database stands against `migrations`.
