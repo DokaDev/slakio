@@ -737,7 +737,7 @@ fn wide_characters_beside_the_send_button_wrap_short_of_it_and_the_cursor_follow
 }
 
 #[test]
-fn send_button_snapshots() {
+fn the_send_button_ends_both_composers_in_both_languages() {
     for lang in [Lang::En, Lang::Ko] {
         for (w, h) in [(80, 24), (120, 40)] {
             let mut d = demo::Demo::with(w, h, lang, slakio_tui::app::Settings::default());
