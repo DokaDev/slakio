@@ -4,7 +4,9 @@
 //! `Ctrl+T` inside pasted text turns nothing on; only a plain click by hand on the row turns it
 //! on or off (none with a modifier, from the click that brings the window back, read with pasted
 //! text or with its release); a press on the row ends with any other press, one a popup takes
-//! too; and while a send question is up, neither `Ctrl+T` nor the row changes what it sends.
+//! too, and with a key, a paste or the focus changing (so a release never turns on a thread the
+//! pane shows only since the press); and while a send question is up, neither `Ctrl+T` nor the
+//! row changes what it sends.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -248,6 +250,41 @@ fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
     // Pressed and let go on it: on.
     click(&mut s, on(row));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn a_key_a_paste_or_the_focus_changing_ends_a_press_on_the_row() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let (x, y) = on(also_row(&s));
+    // Pressed on the row; while the button is held, keys open the next message's thread in the
+    // panel; let go over its row: neither thread goes to the conversation too.
+    s.d.mouse(DOWN, x, y);
+    s.keys("esc ctrl+h j enter");
+    s.answer_reads();
+    let other = here(&s);
+    assert!(matches!(other, Target::Thread { .. }) && other != thread, "another thread: {other:?}");
+    assert_eq!(on(also_row(&s)), (x, y), "its row where the press was");
+    s.d.mouse(UP, x, y);
+    s.pump();
+    assert!(!s.d.app.also_channel(&thread) && !s.d.app.also_channel(&other), "{}", s.d.screen());
+    // A key typed, a paste, the focus coming back or going while it is held: nothing either.
+    s.keys("i");
+    let ends: [Term; 4] = [ch('x'), Term::Paste("y".into()), Term::FocusGained, Term::FocusLost];
+    for end in ends {
+        s.d.now += HOLD;
+        s.d.mouse(DOWN, x, y);
+        s.d.app.handle_event(end.clone(), s.d.now);
+        s.d.now += HOLD;
+        s.d.mouse(UP, x, y);
+        s.pump();
+        assert!(!s.d.app.also_channel(&other), "{end:?} while it was held: {}", s.d.screen());
+    }
+    // Back, then a click turns it on.
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += HOLD;
+    click(&mut s, (x, y));
+    assert!(s.d.app.also_channel(&other) && s.d.screen().contains(ON), "{}", s.d.screen());
 }
 
 #[test]
