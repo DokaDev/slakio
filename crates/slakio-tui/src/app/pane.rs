@@ -230,6 +230,9 @@ pub struct Pane {
     pub insert: bool,
     /// The auto thread panel this pane opened beside it, while open.
     pub thread: Option<PaneId>,
+    /// A thread's pane: the message of its conversation it was opened from (a reply's copy, or
+    /// the thread's own message), selected there again when it closes.
+    pub opened_from: Option<Ts>,
     /// What it showed before and after.
     pub history: History,
     /// The rows drawn last, by drawing (only it knows the rows' heights).
@@ -301,6 +304,7 @@ impl Pane {
             to_root: false,
             insert: false,
             thread: None,
+            opened_from: None,
             history: History::default(),
             hits: RefCell::new(Vec::new()),
             folds: RefCell::new(Vec::new()),

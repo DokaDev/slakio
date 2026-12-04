@@ -177,3 +177,84 @@ fn in_the_demo_a_reply_from_the_copy_of_a_reply_sent_to_the_channel_too_is_appli
     let pane = d.app.focused_pane().expect("a pane");
     assert!(pane.messages().iter().any(|m| m.own && m.text.as_str() == "zq again"), "in the thread");
 }
+
+/// The messages of the conversation drawn, by their place in it, and their rows.
+fn drawn(s: &Scripted) -> Vec<(usize, u16)> {
+    s.d.pane(PaneKind::Conversation).expect("a pane").drawn_rows()
+}
+
+/// The place of the message at `ts` in the focused pane.
+fn index_of(s: &Scripted, ts: Ts) -> usize {
+    let p = s.d.app.focused_pane().expect("a pane");
+    p.messages().iter().position(|m| m.ts == ts).expect("loaded")
+}
+
+/// `backend` open with the copy of a reply to its oldest message as its newest, drawn: the
+/// conversation, the root (far up, out of view) and the copy (selected, at the bottom).
+fn copy_far_below(s: &mut Scripted) -> (Target, Ts, Ts) {
+    s.d.list_cursor_on("backend");
+    s.keys("enter");
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::History { .. })).expect("its page");
+    let mut e = s.b.reply(i);
+    let Event::History(page) = &mut e.event else { panic!("a page") };
+    let main = page.target.clone();
+    let root = page.messages.first().expect("a message").ts;
+    let at = Ts(page.messages.last().expect("a message").ts.0 + 1_000_000);
+    page.messages.push(copy(root, at));
+    s.b.push(e);
+    s.pump();
+    s.answer_reads();
+    s.d.app.select_message(usize::MAX);
+    s.d.screen();
+    assert_eq!(selected_ts(s), at, "the copy selected");
+    let root_at = index_of(s, root);
+    assert!(drawn(s).iter().all(|&(m, _)| m != root_at), "its root out of view\n{}", s.d.screen());
+    (main, root, at)
+}
+
+/// Close the thread pane with the keyboard on it: `Ctrl+W`, or a click on its `×`.
+fn close(s: &mut Scripted, closer: &str) {
+    if closer == "ctrl+w" {
+        s.keys("ctrl+w");
+        return;
+    }
+    let x = s.d.app.frame().panes.iter().find_map(|p| p.close).expect("the thread's close button");
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), x.x + 1, x.y);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), x.x + 1, x.y);
+    s.pump();
+}
+
+#[test]
+fn closing_a_thread_opened_from_a_copy_selects_the_copy_again_and_leaves_the_view() {
+    for closer in ["ctrl+w", "\u{d7}"] {
+        let mut s = Scripted::posting();
+        let (main, root, at) = copy_far_below(&mut s);
+        let view = drawn(&s);
+        s.keys("enter");
+        s.answer_reads();
+        assert_eq!(here(&s), thread_of(&main, root), "{closer}: the copy's own thread");
+        close(&mut s, closer);
+        assert_eq!((here(&s), selected_ts(&s)), (main, at), "{closer}: the copy selected again");
+        s.d.screen();
+        assert_eq!(drawn(&s), view, "{closer}: the view where it was\n{}", s.d.screen());
+    }
+    // Opened from the root: the root, as before.
+    let mut s = Scripted::posting();
+    let (main, root, _) = copy_far_below(&mut s);
+    s.d.app.select_message(index_of(&s, root));
+    s.keys("enter");
+    s.answer_reads();
+    s.keys("ctrl+w");
+    assert_eq!((here(&s), selected_ts(&s)), (main, root), "opened from the root");
+    // Opened from the copy, the copy deleted since: its root.
+    let mut s = Scripted::posting();
+    let (main, root, at) = copy_far_below(&mut s);
+    s.keys("enter");
+    s.answer_reads();
+    let Target::Conversation { workspace, conversation } = main.clone() else { unreachable!() };
+    let live = Live::Deleted { workspace, conversation, thread: None, ts: at };
+    s.b.push(Envelope { generation: Generation::PUSHED, event: Event::Live(Box::new(live)) });
+    s.pump();
+    s.keys("ctrl+w");
+    assert_eq!((here(&s), selected_ts(&s)), (main, root), "the copy gone");
+}
