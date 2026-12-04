@@ -1,8 +1,8 @@
-//! The mouse over the main screen: the list panel's chip and views (click), the list
-//! (click, wheel), the tab
-//! bar ([`super::tabs`]) and the panes (click, double click, the reply link, the composer,
-//! wheel), the borders between panes (drag). Popups take the mouse first ([`super::overlay`]). Where things are comes from the
-//! frame's one layout ([`crate::screen`]), as drawn.
+//! The mouse over the main screen: the list panel's chip and views (click), the list (click,
+//! wheel), the tab bar ([`super::tabs`]) and the panes (click, double click, the reply link, the
+//! composer, wheel), the borders between panes (drag). Popups take the mouse first
+//! ([`super::overlay`]). Where things are comes from the frame's one layout ([`crate::screen`]),
+//! as drawn.
 
 use super::model::Row;
 use super::{App, DOUBLE_CLICK, Focus, Guide, Overlay, WHEEL_ROWS};
@@ -25,9 +25,8 @@ impl App {
     /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
     /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
     /// composer (let go there) sends the reply to the conversation too, or no longer; the wheel
-    /// scrolls what is under it. A move or a drag
-    /// moves the pointer, and what is under it is drawn apart ([`super::hover`]). `true` when the
-    /// screen changed.
+    /// scrolls what is under it. A move or a drag moves the pointer, and what is under it is
+    /// drawn apart ([`super::hover`]). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
         let at = Position { x: m.column, y: m.row };
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
