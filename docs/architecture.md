@@ -541,7 +541,8 @@ under it, as on the Send button: no modifier, the focus settled, no pasted input
 a later read than the press; `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
 ask about, it goes with the text sent (`DraftStore::take`), and an Edit of a message sent never
 brings it back. Each change says in the status line where the reply goes, in the row's words
-(`App::toggle_also_channel`); a `Ctrl+T` in pasted text changes nothing (`App::enter_is_pasted`);
+(`App::toggle_also_channel`); a `Ctrl+T` in pasted text, or read with other keys, changes nothing
+(`App::enter_is_pasted`, `Burst::keys`);
 and while it is on, the row is laid out before the composer's lines (`screen::pane_parts`), so it
 shows wherever the composer does. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back

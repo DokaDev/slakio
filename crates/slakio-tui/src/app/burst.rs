@@ -59,6 +59,8 @@ pub(crate) struct Burst {
     pub(crate) paste: bool,
     /// It holds a bracketed paste.
     pub(crate) bracketed: bool,
+    /// How many key presses it holds.
+    pub(crate) keys: usize,
     /// When the last pasted burst was read, then when its last event ran.
     pub(crate) paste_at: Option<Instant>,
     /// The key being handled is not the first of the keys one Hangul jamo or syllable stands
@@ -169,6 +171,7 @@ impl App {
         let read = read(&events);
         self.begin_burst(read, now);
         self.burst.bracketed = events.iter().any(|ev| matches!(ev, Event::Paste(_)));
+        self.burst.keys = events.iter().filter(|ev| press(ev).is_some()).count();
         let send_at = match read {
             Read::SendAt(e) if !self.burst.paste => Some(e),
             _ => None,

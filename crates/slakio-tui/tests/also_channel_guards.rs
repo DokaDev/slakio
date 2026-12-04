@@ -1,7 +1,7 @@
 //! What keeps a thread reply's "Also send to #general" from going anywhere the user did not turn
 //! it on for, over a scripted backend: it goes with a sign-in as someone else, and with a thread
 //! pane closed while its reply is empty (a reply with text is kept whole, where it goes too); a
-//! `Ctrl+T` inside pasted text turns nothing on; only a plain click by hand on the row turns it
+//! `Ctrl+T` inside pasted text or read with other keys turns nothing on; only a plain click by hand on the row turns it
 //! on or off (none with a modifier, from the click that brings the window back, read with pasted
 //! text or with its release); a press on the row ends with any other press, one a popup takes
 //! too, and with a key, a paste or the focus changing (so a release never turns on a thread the
@@ -179,6 +179,30 @@ fn a_ctrl_t_inside_pasted_text_turns_nothing_on_and_the_next_enter_replies_to_th
     s.d.now += HOLD;
     s.keys("ctrl+t");
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn a_ctrl_t_read_with_other_keys_turns_nothing_on_and_alone_it_does() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    // `ok` and a Ctrl+T byte in one read (three characters or fewer do not read as pasted).
+    s.burst(vec![ch('o'), ch('k'), ctrl_t()]);
+    assert_eq!(composer(&s), "ok");
+    assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
+    // A Ctrl+T byte first, then a key; one read with a bracketed paste.
+    s.d.now += HOLD;
+    s.burst(vec![ctrl_t(), ch('!')]);
+    s.d.now += HOLD;
+    s.burst(vec![Term::Paste(" pasted".into()), ctrl_t()]);
+    assert_eq!(composer(&s), "ok! pasted");
+    assert!(!s.d.app.also_channel(&thread), "{}", s.d.screen());
+    // Alone in its read, as a person presses it: on, and off again.
+    s.d.now += HOLD;
+    s.burst(vec![ctrl_t()]);
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+    s.d.now += HOLD;
+    s.burst(vec![ctrl_t()]);
+    assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
 }
 
 #[test]
