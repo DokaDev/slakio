@@ -511,8 +511,11 @@ and a composer that would keep fewer than 16 cells of text has none (`screen::be
 click on it (`app/mouse/send.rs`) gives its pane the keyboard and sends as `Enter` does there,
 with the reaction chips' guards: a left press and release on the same button with no modifier,
 not within 400 ms of the button coming or moving nor 150 ms of it coming before the press, not
-just after the terminal got the focus back, not the first press after 2 s with no input where the
-terminal says nothing of the focus, not twice within a double click's time. A key, a paste, the
+pressed or let go just after the terminal got the focus back, not the first press after 2 s with
+no input where the terminal says nothing of the focus, not twice within a double click's time. A
+press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
+chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
+counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
 focus changing or a question ends a press, and the mouse is ignored while a dialog is up. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
@@ -589,7 +592,9 @@ on the thread's own message in each; the conversation's pages hold it as a messa
 Such a copy names the thread it is in (`Message::parent`: read from `thread_ts` when it differs
 from the message's own `ts`, live and in pages, and kept in the cache), so whatever opens the
 selected message's thread on it (`Enter`, `m r`, the strip, `t`, a split) opens that thread and a
-reply goes there, never under the copy.
+reply goes there, never under the copy. A thread panel keeps the message it was opened from
+(`Pane::opened_from`): closing it selects the copy again where it is still there, else the
+thread's own message.
 The demo answers a post in memory and sends nothing (a reply also sent to its conversation shows
 in that conversation's pages too).
 
