@@ -522,7 +522,11 @@ remembered (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`). That is de
 `Enter`, never on a change: a draft changed is a message of its own, one changed back (a letter
 typed and deleted, typing on over a dialog undone, one of two texts taken back deleted) asks
 again. The marks go only with the text sent (`DraftStore::take`) or with the draft, and the
-message settling as sent keeps them. A send dialog reads
+message settling as sent keeps them. A thread's draft may also be marked to go to its
+conversation too ("Also send to #general": `Ctrl+T` in its composer or a click on the row under
+it, `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
+ask about, it goes with the text sent (`DraftStore::take`), and an Edit of a message sent never
+brings it back. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 300 ms after it opened or after the last other key. A key that types a character or a paste
@@ -544,7 +548,9 @@ it refuses it unsent, saying so: `UNREAD_CONVERSATION`, `UNREAD_THREAD`; after a
 which reads again only some of what is open, the app then reads one message of it again, so
 that sending it again goes), once, on a task of its own; `Client::post` builds its one request after the write admission and looks
 at the rails again just before sending it (`prepare_post`: `channel`, `text`, `parse=none`,
-`thread_ts` for a reply and `client_msg_id`; besides them only the token and the usual envelope:
+`thread_ts` for a reply, `reply_broadcast=true` only on a reply whose "Also send to" was on
+(`Post::also_channel`; never sent as `false`, and a conversation's post asking for it is refused
+unsent) and `client_msg_id`; besides them only the token and the usual envelope:
 `_x_sonic` and `_x_app_name` in the body, the `_x_*`, `slack_route` and `fp` query) and never
 sends it again. The
 answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a usable one),
@@ -563,8 +569,14 @@ user's that could be it (one without an id, or one under another id with its tex
 not there; without the user's own id it never
 does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
-same `ClientMsgId`, its wire text made again from what was typed: a broadcast word in it asks its
-dialog again, and notifies only with that yes. The demo answers a post in memory and sends nothing.
+same `ClientMsgId`, its wire text made again from what was typed (a reply also sent to its
+conversation goes there again: the echo keeps that): a broadcast word in it asks its
+dialog again, and notifies only with that yes. Such a reply's own copy comes live once, as a
+reply that shows in the conversation too (`Live::Message { thread, broadcast: true }`): it goes
+into the thread's timeline and the conversation's, settles the thread's echo, and counts once
+on the thread's own message in each; the conversation's pages hold it as a message of its own.
+The demo answers a post in memory and sends nothing (a reply also sent to its conversation shows
+in that conversation's pages too).
 
 ## The local cache
 
