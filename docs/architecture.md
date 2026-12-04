@@ -534,7 +534,10 @@ message settling as sent keeps them. A thread's draft may also be marked to go t
 conversation too ("Also send to #general": `Ctrl+T` in its composer or a click on the row under
 it, `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
 ask about, it goes with the text sent (`DraftStore::take`), and an Edit of a message sent never
-brings it back. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
+brings it back. Each change says in the status line where the reply goes, in the row's words
+(`App::toggle_also_channel`); a `Ctrl+T` in pasted text changes nothing (`App::enter_is_pasted`);
+and while it is on, the row is laid out before the composer's lines (`screen::pane_parts`), so it
+shows wherever the composer does. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 300 ms after it opened or after the last other key. A key that types a character or a paste
