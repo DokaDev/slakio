@@ -1,5 +1,6 @@
 //! What keeps a thread reply's "Also send to #general" from going anywhere the user did not turn
-//! it on for, over a scripted backend: a `Ctrl+T` inside pasted text turns nothing on.
+//! it on for, over a scripted backend: a `Ctrl+T` inside pasted text turns nothing on, and a
+//! press on the row ends with any other press, one a popup takes too.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -9,7 +10,8 @@ mod posting;
 mod scripted;
 
 use posting::{ch, here, key, posts};
-use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::model::Target;
 use std::time::Duration;
@@ -19,6 +21,9 @@ const ON: &str = "[x] Also send to #long-threads";
 
 /// Past the hold of a question whose yes sends, and past the tail of a paste.
 const HOLD: Duration = Duration::from_millis(400);
+
+const DOWN: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
 
 /// The thread of long-threads' first message open beside it, its replies in, its composer
 /// written in: that thread.
@@ -30,6 +35,23 @@ fn replying(s: &mut Scripted) -> Target {
     let thread = here(s);
     assert!(matches!(thread, Target::Thread { .. }), "{thread:?}");
     thread
+}
+
+/// The row under the focused pane's composer, while it is drawn.
+fn also_row(s: &Scripted) -> Rect {
+    s.d.app.also_row(s.d.app.focused_pane().expect("a pane").handle()).expect("the row under the thread's composer")
+}
+
+/// A cell of `row`, on its words.
+fn on(row: Rect) -> (u16, u16) {
+    (row.x + 6, row.y)
+}
+
+/// Press the left button at `at` and let it go there.
+fn click(s: &mut Scripted, at: (u16, u16)) {
+    s.d.mouse(DOWN, at.0, at.1);
+    s.d.mouse(UP, at.0, at.1);
+    s.pump();
 }
 
 fn ctrl_t() -> Term {
@@ -65,5 +87,27 @@ fn a_ctrl_t_inside_pasted_text_turns_nothing_on_and_the_next_enter_replies_to_th
     // Typed, it still turns it on.
     s.d.now += HOLD;
     s.keys("ctrl+t");
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let row = also_row(&s);
+    // Pressed on the row; the palette comes up while the button is held and takes its release.
+    s.d.mouse(DOWN, on(row).0, on(row).1);
+    s.keys("ctrl+p");
+    assert!(s.d.app.cmdline.is_open(), "{}", s.d.screen());
+    s.d.mouse(UP, on(row).0, on(row).1);
+    // A press off the palette closes it (the palette's), and its release over the row is the
+    // screen's: no press of the row's is left for it.
+    s.d.mouse(DOWN, on(row).0, on(row).1);
+    assert!(!s.d.app.cmdline.is_open());
+    s.d.mouse(UP, on(row).0, on(row).1);
+    s.pump();
+    assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
+    // Pressed and let go on it: on.
+    click(&mut s, on(row));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
 }

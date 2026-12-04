@@ -49,6 +49,11 @@ impl App {
 
     /// The mouse, to the popup that takes it or to the screen.
     fn route(&mut self, m: MouseEvent, now: Instant) -> bool {
+        // A press on the row under a thread's composer lasts until the button is let go; any
+        // other press ends it, one a popup takes too, so no later release turns the row on or off.
+        if matches!(m.kind, MouseEventKind::Down(_)) {
+            self.pointer.also = None;
+        }
         match self.overlay() {
             // The settings screen takes keys only. A press on a Send button made before a question
             // came up never sends after it.
@@ -89,11 +94,6 @@ impl App {
         let at = Position { x: m.column, y: m.row };
         if self.help.is_some() {
             return self.help_wheel(m.kind);
-        }
-        // A press on the row under a thread's composer lasts until the button is let go; any
-        // other press ends it.
-        if matches!(m.kind, MouseEventKind::Down(_)) {
-            self.pointer.also = None;
         }
         let a = self.areas();
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
