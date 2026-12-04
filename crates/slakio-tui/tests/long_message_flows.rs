@@ -57,6 +57,7 @@ fn shown(text: &str, w: u16, h: u16) -> Scripted {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })
@@ -177,6 +178,7 @@ fn the_thread_shows_its_own_message_whole() {
         edited: false,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files: Vec::new(),
     };

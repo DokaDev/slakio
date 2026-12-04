@@ -497,6 +497,7 @@ fn who_reacted_is_the_first_three_of_each_reaction_but_the_user_each_once_all_co
         files: Vec::new(),
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
     };
     let messages = [

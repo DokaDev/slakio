@@ -184,6 +184,7 @@ pub fn slack_message(ts: Ts, user: &UserId, text: &str, client: Option<ClientMsg
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: client,
+        parent: None,
     }
 }
 

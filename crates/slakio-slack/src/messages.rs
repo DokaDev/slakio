@@ -131,6 +131,7 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
         emoji_pictures,
         system,
         client_msg_id: m.client_msg_id.as_deref().and_then(ClientMsgId::parse),
+        parent: None,
     })
 }
 

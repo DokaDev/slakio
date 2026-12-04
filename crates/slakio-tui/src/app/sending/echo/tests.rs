@@ -49,6 +49,7 @@ fn message(user: &UserId, ts: u64, client: Option<ClientMsgId>) -> Message {
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: client,
+        parent: None,
     }
 }
 

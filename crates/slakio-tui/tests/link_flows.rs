@@ -41,6 +41,7 @@ fn shown(texts: &[&str], w: u16, h: u16, lang: Lang) -> Scripted {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })
@@ -418,6 +419,7 @@ fn the_thread_pane_picks_its_replies_links_too() {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         };
@@ -610,6 +612,7 @@ fn edit(s: &mut Scripted, ts: Ts, text: &str) {
         edited: true,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files: Vec::new(),
     };

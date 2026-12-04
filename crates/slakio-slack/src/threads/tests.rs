@@ -11,6 +11,7 @@ fn message(ts: u64, text: &str) -> Message {
         edited: false,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files: Vec::new(),
     }

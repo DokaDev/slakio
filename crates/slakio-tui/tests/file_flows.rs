@@ -70,6 +70,7 @@ fn shown_with(text: &str, files: Vec<File>, w: u16, h: u16, lang: Lang, dir: Opt
         edited: false,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files,
     }];

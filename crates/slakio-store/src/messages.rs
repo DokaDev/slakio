@@ -187,6 +187,7 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         system: unsystem(&r.get::<_, String>("system")?).map(Box::new),
         // Kept before ids were (NULL), or not one: none.
         client_msg_id: r.get::<_, Option<String>>("client_msg_id")?.as_deref().and_then(ClientMsgId::parse),
+        parent: None,
         files: unfiles(&r.get::<_, String>("files")?, &r.get::<_, String>("thumbs")?)?,
     })
 }

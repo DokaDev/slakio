@@ -386,6 +386,10 @@ pub struct Message {
     pub system: Option<Box<System>>,
     /// The id the client that sent it gave it, when Slack kept a valid one.
     pub client_msg_id: Option<ClientMsgId>,
+    /// For a reply, the time of its thread's own message (a reply also sent to the conversation
+    /// shows there with it); `None` for a message of the conversation itself and for a thread's
+    /// own message.
+    pub parent: Option<Ts>,
 }
 
 /// A notice of Slack's about the conversation, by the message's author; the texts it carries

@@ -57,6 +57,7 @@ fn open(s: &mut Scripted, messages: Vec<(&str, Vec<Reaction>)>, gap: u64) -> Wor
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })
@@ -502,6 +503,7 @@ fn thread_pane_strip_has_no_thread_item() {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })

@@ -37,6 +37,7 @@ fn shown(texts: &[String], w: u16, h: u16) -> Scripted {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })

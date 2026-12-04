@@ -228,6 +228,7 @@ fn message(ts: Ts, user: &UserId, text: &str) -> Message {
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: None,
+        parent: None,
     }
 }
 

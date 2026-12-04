@@ -60,6 +60,7 @@ impl Kept {
             emoji_pictures: Vec::new(),
             system: None,
             client_msg_id: Some(client),
+            parent: None,
         };
         self.fresh = Some(self.messages.len());
         self.messages.push((target.clone(), message, also_channel));
