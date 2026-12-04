@@ -405,7 +405,7 @@
 "hint.send" = "send"
 "hint.newline" = "newline"
 "hint.stop" = "stop typing"
-"hint.also_channel" = "also to channel"
+"hint.also_channel" = "also send"
 "hint.run" = "run"
 "hint.quit" = "quit"
 "guide.leader" = "Leader"

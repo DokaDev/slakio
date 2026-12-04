@@ -41,4 +41,4 @@ expression: d.snap()
 │   # feed-draft-84          │├─ Message #long-threads · A company ────────────────┤ › on it                    ↵ Send │
 │   # feed-index-199      2  ││ › deploying the fix now                     ↵ Send │   [ ] Also send to #long-threads  │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────┴───────────────────────────────────╯
- INSERT  ▌A compa… › #long-threads › ⤷ Thread │ Enter/Shift+Enter send · Ctrl+J newline · Ctrl+T also to channel │ demo
+ INSERT  ▌A company › #long-threads › ⤷ Thread     │ Enter/Shift+Enter send · Esc stop typing · Ctrl+T also send │ demo

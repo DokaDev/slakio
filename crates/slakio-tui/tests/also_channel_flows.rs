@@ -149,7 +149,7 @@ fn ctrl_t_in_a_main_pane_does_nothing_and_no_post_there_carries_reply_broadcast(
     let thread = replying(&mut s);
     // Offered last on the hint line, where it has room.
     s.d.app.resize(160, 40);
-    assert!(s.d.status_line().contains("Esc stop typing \u{b7} Ctrl+T also to channel"), "{}", s.d.status_line());
+    assert!(s.d.status_line().contains("Esc stop typing \u{b7} Ctrl+T also send"), "{}", s.d.status_line());
     s.keys("ctrl+t esc ctrl+h i ctrl+t");
     let main = here(&s);
     assert_eq!(main, conversation_of(&thread));
@@ -355,6 +355,11 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
     assert!(s.d.screen().contains("[ ] Also send to the conversat\u{2026}"), "{}", s.d.screen());
     s.d.app.resize(160, 40);
     assert!(s.d.screen().contains("[ ] Also send to the conversation"), "{}", s.d.screen());
+    // Its hint names no channel either, in neither language.
+    let hint = s.d.status_line();
+    assert!(hint.contains("Ctrl+T also send") && !hint.contains("channel"), "{hint}");
+    let ko = I18n::new(Lang::Ko).label(Label::HintAlsoChannel).to_string();
+    assert!(!ko.contains("\u{CC44}\u{B110}"), "{}", demo::mask_hangul(&ko));
     s.keys("ctrl+t");
     assert!(s.d.screen().contains("[x] Also send to the conversation"), "{}", s.d.screen());
 }

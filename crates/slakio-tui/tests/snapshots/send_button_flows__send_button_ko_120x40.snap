@@ -41,4 +41,4 @@ expression: d.snap()
 │   # feed-draft-84          │├─ #long-threads＊ ＊＊＊ ＊＊＊ · A company ────────┤ › on it                  ↵ ＊＊＊ │
 │   # feed-index-199      2  ││ › deploying the fix now                   ↵ ＊＊＊ │   [ ] #long-threads＊＊ ＊＊＊    │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────┴───────────────────────────────────╯
- INSERT  ▌A company › #long-threads › ⤷ ＊＊＊ │ Enter/Shift+Enter ＊＊＊ · Esc ＊＊ ＊ · Ctrl+T ＊＊＊＊ ＊＊＊ │ ＊＊
+ INSERT  ▌A company › #long-threads › ⤷ ＊＊＊   │ Enter/Shift+Enter ＊＊＊ · Ctrl+J ＊＊＊ · Ctrl+T ＊＊ ＊＊＊ │ ＊＊

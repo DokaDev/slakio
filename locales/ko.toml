@@ -370,7 +370,7 @@
 "hint.send" = "보내기"
 "hint.newline" = "줄바꿈"
 "hint.stop" = "입력 끝"
-"hint.also_channel" = "채널에도 보내기"
+"hint.also_channel" = "함께 보내기"
 "hint.run" = "실행"
 "hint.quit" = "종료"
 "guide.leader" = "리더"
