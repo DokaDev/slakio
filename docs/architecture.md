@@ -575,6 +575,10 @@ dialog again, and notifies only with that yes. Such a reply's own copy comes liv
 reply that shows in the conversation too (`Live::Message { thread, broadcast: true }`): it goes
 into the thread's timeline and the conversation's, settles the thread's echo, and counts once
 on the thread's own message in each; the conversation's pages hold it as a message of its own.
+Such a copy names the thread it is in (`Message::parent`: read from `thread_ts` when it differs
+from the message's own `ts`, live and in pages, and kept in the cache), so whatever opens the
+selected message's thread on it (`Enter`, `m r`, the strip, `t`, a split) opens that thread and a
+reply goes there, never under the copy.
 The demo answers a post in memory and sends nothing (a reply also sent to its conversation shows
 in that conversation's pages too).
 
