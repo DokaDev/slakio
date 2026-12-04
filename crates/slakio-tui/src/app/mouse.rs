@@ -114,7 +114,7 @@ impl App {
                     | self.chip_release(m.modifiers, chip, now)
                     | self.strip_release(m.modifiers, item.as_ref(), now)
                     | self.send_release(m.modifiers, send, now)
-                    | self.also_release(at)
+                    | self.also_release(at, now)
             }
             // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
             MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
@@ -188,14 +188,14 @@ impl App {
         true
     }
 
-    /// The left button let go at `at`: over the row under a thread's composer it was pressed on,
-    /// the reply goes to the conversation too, or no longer (it sends nothing). `false` anywhere
-    /// else.
-    fn also_release(&mut self, at: Position) -> bool {
+    /// The left button let go at `at` (at `now`): over the row under a thread's composer it was
+    /// pressed on, the reply goes to the conversation too, or no longer, as the status line says
+    /// (it sends nothing). `false` anywhere else.
+    fn also_release(&mut self, at: Position, now: Instant) -> bool {
         let Some(id) = self.pointer.also.take() else { return false };
         let over = self.frame().pane(id).and_then(|p| p.parts.also).is_some_and(|r| r.contains(at));
         let Some(target) = self.work.pane(id).map(|p| p.target.clone()).filter(|_| over) else { return false };
-        self.work.drafts.toggle_also_channel(&target)
+        self.toggle_also_channel(&target, now)
     }
 
     /// A press at `at` on a pane's close button: the pane gets the keyboard and closes as with

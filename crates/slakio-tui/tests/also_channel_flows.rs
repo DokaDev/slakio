@@ -21,7 +21,7 @@ use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::backend::{Command, Connection, Envelope, Event, FailKind, Generation, Live, Request, WriteOutcome};
-use slakio_core::i18n::{I18n, Lang};
+use slakio_core::i18n::{I18n, Label, Lang, Msg};
 use slakio_core::model::{ConversationKind, Message, Target, Ts};
 use slakio_tui::app::Mode;
 use slakio_tui::app::dialog::Question;
@@ -322,6 +322,20 @@ fn a_broadcast_reply_not_known_to_have_arrived_is_found_among_its_threads_replie
     assert_eq!(posts(&s).len(), 1, "never sent again by itself");
 }
 
+/// [`Scripted::posting`], long-threads a group DM of three.
+fn group_dm() -> Scripted {
+    let mut snapshot = World::demo().snapshot().clone();
+    let ws = snapshot.conversations.iter().find(|c| c.name == "long-threads").unwrap().workspace.clone();
+    let users: Vec<_> = snapshot.users.iter().filter(|u| u.workspace == ws).take(3).map(|u| u.id.clone()).collect();
+    let c = snapshot.conversations.iter_mut().find(|c| c.name == "long-threads").unwrap();
+    c.kind = ConversationKind::GroupDm { users };
+    let mut s = Scripted::booted(true, Some(snapshot));
+    s.b.caps.messages = true;
+    s.d.app.backend = Some(s.b.caps);
+    s.accept_first_sends();
+    s
+}
+
 #[test]
 fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_korean() {
     let mut s = Scripted::posting();
@@ -335,15 +349,7 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
     let ko = "[ ] #long-threads\u{C5D0}\u{B3C4} \u{BCF4}\u{B0B4}\u{AE30}";
     assert!(s.d.screen().contains(ko), "{}", demo::mask_hangul(&s.d.screen()));
     // A group DM's thread: the conversation, not a channel.
-    let mut snapshot = World::demo().snapshot().clone();
-    let ws = snapshot.conversations.iter().find(|c| c.name == "long-threads").unwrap().workspace.clone();
-    let users: Vec<_> = snapshot.users.iter().filter(|u| u.workspace == ws).take(3).map(|u| u.id.clone()).collect();
-    let c = snapshot.conversations.iter_mut().find(|c| c.name == "long-threads").unwrap();
-    c.kind = ConversationKind::GroupDm { users };
-    let mut s = Scripted::booted(true, Some(snapshot));
-    s.b.caps.messages = true;
-    s.d.app.backend = Some(s.b.caps);
-    s.accept_first_sends();
+    let mut s = group_dm();
     replying(&mut s);
     // Whole where the thread pane is wide enough, cut where it is not.
     assert!(s.d.screen().contains("[ ] Also send to the conversat\u{2026}"), "{}", s.d.screen());
@@ -351,6 +357,42 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
     assert!(s.d.screen().contains("[ ] Also send to the conversation"), "{}", s.d.screen());
     s.keys("ctrl+t");
     assert!(s.d.screen().contains("[x] Also send to the conversation"), "{}", s.d.screen());
+}
+
+#[test]
+fn each_ctrl_t_or_click_on_the_row_says_where_the_reply_goes_in_the_rows_words_in_english_and_korean() {
+    for lang in [Lang::En, Lang::Ko] {
+        let i18n = I18n::new(lang);
+        let on = i18n.msg(&Msg::ComposerAlsoOn { name: "#long-threads".to_string() }).to_string();
+        let off = i18n.label(Label::ComposerAlsoOff).to_string();
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        replying(&mut s);
+        let row = also_row(&s).expect("the row");
+        let said = |s: &Scripted, words: &str| {
+            let line = s.d.status_line();
+            assert!(line.contains(words), "{lang:?}: {words:?} in {}", demo::mask_hangul(&line));
+        };
+        s.keys("ctrl+t");
+        said(&s, &on);
+        s.keys("ctrl+t");
+        said(&s, &off);
+        press(&mut s, (row.x + 6, row.y), (row.x + 6, row.y));
+        said(&s, &on);
+        press(&mut s, (row.x + 6, row.y), (row.x + 6, row.y));
+        said(&s, &off);
+    }
+    assert_eq!(
+        I18n::new(Lang::En).msg(&Msg::ComposerAlsoOn { name: "#general".to_string() }).to_string(),
+        "This reply also goes to #general"
+    );
+    // A group DM's: the conversation, as its row says.
+    let mut s = group_dm();
+    replying(&mut s);
+    s.keys("ctrl+t");
+    assert!(s.d.status_line().contains("This reply also goes to the conversation"), "{}", s.d.status_line());
+    s.keys("ctrl+t");
+    assert!(s.d.status_line().contains("This reply goes to the thread only"), "{}", s.d.status_line());
 }
 
 #[test]

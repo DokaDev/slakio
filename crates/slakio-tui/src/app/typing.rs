@@ -7,6 +7,8 @@ use super::composer::Composer;
 use crate::action::{CommandLineAction, ComposerAction};
 use crate::keymap::{Ctx, KeyChord};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use slakio_core::i18n::{Label, Msg};
+use slakio_core::model::Target;
 use std::time::Instant;
 
 impl App {
@@ -81,10 +83,36 @@ impl App {
             // Only a thread's reply has a conversation to go to as well; elsewhere nothing.
             ComposerAction::AlsoChannel => {
                 if let Some(target) = self.work.focused().map(|p| p.target.clone()) {
-                    self.work.drafts.toggle_also_channel(&target);
+                    self.toggle_also_channel(&target, now);
                 }
             }
         }
+    }
+
+    /// Turn on or off whether the reply written in thread `target` goes to its conversation too,
+    /// and say in the status line where it goes now, in the words of the row under its composer
+    /// (a DM's or a group DM's thread: the conversation). `false` for a conversation: nothing
+    /// changes there.
+    pub(super) fn toggle_also_channel(&mut self, target: &Target, now: Instant) -> bool {
+        if !self.work.drafts.toggle_also_channel(target) {
+            return false;
+        }
+        let said = if !self.work.drafts.also_channel(target) {
+            Msg::Label(Label::ComposerAlsoOff)
+        } else if let Some(name) = self.also_to(target) {
+            Msg::ComposerAlsoOn { name }
+        } else {
+            Msg::Label(Label::ComposerAlsoOnConversation)
+        };
+        self.info(said, now);
+        true
+    }
+
+    /// The channel thread `target`'s reply may go to as well, named as its composer's divider
+    /// names it; `None` in a DM's or a group DM's thread (or one not known): the conversation.
+    pub(crate) fn also_to(&self, target: &Target) -> Option<String> {
+        let channel = self.model.target(target).is_some_and(|c| !c.is_dm());
+        channel.then(|| self.model.destination(&self.i18n, target).name)
     }
 
     pub(super) fn command_line(&mut self, a: CommandLineAction, now: Instant) {

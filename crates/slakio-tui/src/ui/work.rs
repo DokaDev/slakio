@@ -252,11 +252,8 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
 /// where it does not fit.
 fn draw_also(f: &mut Frame, app: &App, pane: &Pane, row: Rect) {
     let on = app.work.drafts.also_channel(&pane.target);
-    let words = match app.model.target(&pane.target).filter(|c| !c.is_dm()) {
-        Some(_) => {
-            let name = app.model.destination(&app.i18n, &pane.target).name;
-            app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string()
-        }
+    let words = match app.also_to(&pane.target) {
+        Some(name) => app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string(),
         None => app.i18n.label(Label::ComposerAlsoConversation).to_string(),
     };
     let text = format!("[{}] {words}", if on { 'x' } else { ' ' });
