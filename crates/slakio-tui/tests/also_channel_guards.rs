@@ -1,6 +1,8 @@
 //! What keeps a thread reply's "Also send to #general" from going anywhere the user did not turn
-//! it on for, over a scripted backend: a `Ctrl+T` inside pasted text turns nothing on, and a
-//! press on the row ends with any other press, one a popup takes too.
+//! it on for, over a scripted backend: it goes with a sign-in as someone else, and with a thread
+//! pane closed while its reply is empty (a reply with text is kept whole, where it goes too); a
+//! `Ctrl+T` inside pasted text turns nothing on; and a press on the row ends with any other
+//! press, one a popup takes too.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -13,7 +15,12 @@ use posting::{ch, here, key, posts};
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use scripted::Scripted;
+use slakio_core::i18n::Lang;
 use slakio_core::model::Target;
+use slakio_tui::app::App;
+use slakio_tui::app::model::SignedIn;
+use slakio_tui::theme::Theme;
+use slakio_world::World;
 use std::time::Duration;
 
 const OFF: &str = "[ ] Also send to #long-threads";
@@ -61,6 +68,83 @@ fn ctrl_t() -> Term {
 /// What the focused pane's composer holds.
 fn composer(s: &Scripted) -> String {
     s.d.app.focused_pane().expect("a pane").composer_text().to_string()
+}
+
+/// Over a backend that posts, signed in to each workspace as the binary does (so one can be
+/// signed in to again), booted, the first send in every workspace accepted.
+fn signed_in() -> Scripted {
+    let mut s = Scripted::connected(true);
+    (s.b.caps.messages, s.b.caps.reactions) = (true, true);
+    let signed: Vec<SignedIn> = World::demo()
+        .snapshot()
+        .workspaces
+        .iter()
+        .map(|w| SignedIn {
+            id: w.id.clone(),
+            name: "A".into(),
+            read_only: false,
+            host: String::new(),
+            user: w.me.as_str().into(),
+        })
+        .collect();
+    let mut app = App::new(Lang::En, Theme::terminal());
+    app.resize(120, 40);
+    app.connect_workspaces(s.b.caps, &signed);
+    s.d.app = app;
+    s.pump();
+    s.answer_reads();
+    s.accept_first_sends();
+    s
+}
+
+#[test]
+fn a_sign_in_as_someone_else_drops_a_threads_also_send_set_by_the_user_before() {
+    let mut s = signed_in();
+    let thread = replying(&mut s);
+    s.keys("ctrl+t");
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+    let other = SignedIn {
+        id: thread.workspace().clone(),
+        name: "A".into(),
+        read_only: false,
+        host: String::new(),
+        user: "UOTHER".into(),
+    };
+    s.d.app.signed_in_again(&[other], &["A".to_string()], s.d.now);
+    s.pump();
+    s.answer_reads();
+    // The same thread, the same target: its reply goes to the thread only.
+    assert_eq!(replying(&mut s), thread);
+    assert!(!s.d.app.also_channel(&thread), "the user before's choice is not theirs");
+    assert!(s.d.screen().contains(OFF), "{}", s.d.screen());
+}
+
+#[test]
+fn closing_a_thread_pane_drops_the_also_send_of_an_empty_reply_and_keeps_one_with_its_text() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    s.keys("ctrl+t");
+    assert!(s.d.app.also_channel(&thread));
+    // Closed with nothing written: the draft goes, and its choice with it.
+    s.keys("esc ctrl+w");
+    assert_ne!(here(&s), thread, "closed");
+    s.keys("g g enter");
+    s.answer_reads();
+    s.keys("i");
+    assert_eq!(here(&s), thread);
+    assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
+    // A reply with text is kept when its pane closes (never dropped), and where it goes with it:
+    // the row says so again when it opens, and that is where it goes.
+    s.keys("ctrl+t");
+    s.type_text("kept");
+    s.keys("esc ctrl+w g g enter");
+    s.answer_reads();
+    s.keys("i");
+    assert_eq!((here(&s), composer(&s)), (thread.clone(), "kept".to_string()));
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+    s.keys("enter");
+    let sent = posts(&s);
+    assert_eq!((sent.len(), &sent[0].target, sent[0].also_channel), (1, &thread, true));
 }
 
 #[test]

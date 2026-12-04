@@ -139,3 +139,6 @@ impl DraftStore {
         self.drafts.values().any(|c| !c.text().trim().is_empty())
     }
 }
+
+#[cfg(test)]
+mod tests;
