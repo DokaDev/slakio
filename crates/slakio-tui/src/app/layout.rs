@@ -46,10 +46,11 @@ impl App {
     /// The frame, and the view of the composer of each pane laid out (wrapped at its width).
     /// The panes go where the work area's layout puts them; on a screen too narrow for two, and
     /// in a zoomed tab, the active pane is the one shown. A thread pane has a close button, and
-    /// where its composer may be written in, the row under it that says whether the reply goes
-    /// to its conversation too (kept while it does: [`screen::pane_parts`]). A composer whose
-    /// text may be sent now has a Send button at the end of its last row, where it leaves the
-    /// text room enough ([`screen::beside_send`]): the text wraps short of it.
+    /// where a reply may be sent from its composer ([`App::may_send`]), the row under it that
+    /// says whether the reply goes to its conversation too (kept while it does:
+    /// [`screen::pane_parts`]). A composer whose text may be sent now has a Send button at the
+    /// end of its last row, where it leaves the text room enough ([`screen::beside_send`]): the
+    /// text wraps short of it.
     pub(crate) fn frame_with_views(&self) -> (FrameLayout, Vec<(PaneId, View)>) {
         let (mut views, mut buttons) = (Vec::new(), Vec::new());
         let button = text::width(&self.i18n.label(Label::ComposerSendButton).to_string());
@@ -65,7 +66,7 @@ impl App {
             if beside.is_some() {
                 buttons.push(id);
             }
-            let row = pane.is_thread() && self.can_compose(&pane.target).is_ok();
+            let row = pane.is_thread() && self.may_send(&pane.target).is_ok();
             (lines, row.then(|| self.work.drafts.also_channel(&pane.target)))
         });
         for p in &mut layout.panes {

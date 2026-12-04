@@ -6,7 +6,9 @@
 //! text or with its release); a press on the row ends with any other press, one a popup takes
 //! too, and with a key, a paste or the focus changing (so a release never turns on a thread the
 //! pane shows only since the press); and while a send question is up, neither `Ctrl+T` nor the
-//! row changes what it sends.
+//! row changes what it sends. While no reply may be sent there (messages off, writes off for the
+//! run, the network off), there is no row, no hint for it and `Ctrl+T` does nothing; the choice
+//! is kept, and shows again once a reply may be sent.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -54,6 +56,11 @@ fn replying(s: &mut Scripted) -> Target {
 /// The row under the focused pane's composer, while it is drawn.
 fn also_row(s: &Scripted) -> Rect {
     s.d.app.also_row(s.d.app.focused_pane().expect("a pane").handle()).expect("the row under the thread's composer")
+}
+
+/// The row under the focused pane's composer, if it is drawn.
+fn row_shown(s: &Scripted) -> Option<Rect> {
+    s.d.app.also_row(s.d.app.focused_pane().expect("a pane").handle())
 }
 
 /// A cell of `row`, on its words.
@@ -179,6 +186,46 @@ fn a_ctrl_t_inside_pasted_text_turns_nothing_on_and_the_next_enter_replies_to_th
     s.d.now += HOLD;
     s.keys("ctrl+t");
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+/// What keeps a reply from being sent: its name, and how it is set (`true`) or undone.
+type Off = (&'static str, fn(&mut App, bool));
+
+#[test]
+fn while_no_reply_may_be_sent_there_is_no_row_and_ctrl_t_does_nothing_and_the_choice_is_kept() {
+    let mut s = Scripted::posting();
+    // Wide enough for the Ctrl+T hint.
+    s.d.app.resize(200, 40);
+    let thread = replying(&mut s);
+    // Shown and offered with an empty composer (a blank draft keeps nothing from it).
+    assert!(row_shown(&s).is_some() && s.d.status_line().contains("Ctrl+T also send"), "{}", s.d.status_line());
+    s.keys("ctrl+t");
+    s.type_text("kept");
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+    let offs: [Off; 3] = [
+        ("messages off", |app, off| app.prefs.config.messages = if off { "off" } else { "on" }.to_string()),
+        ("writes off for the run", |app, off| app.prefs.writes_env = off.then(|| "off".to_string())),
+        ("the network off", |app, off| app.model.net.off = off),
+    ];
+    for (case, set) in offs {
+        set(&mut s.d.app, true);
+        let screen = s.d.screen();
+        assert!(row_shown(&s).is_none() && !screen.contains("Also send to"), "{case}: no row\n{screen}");
+        assert!(!s.d.status_line().contains("Ctrl+T"), "{case}: no hint: {}", s.d.status_line());
+        // Ctrl+T: nothing changes, and nothing is said.
+        s.d.now += HOLD;
+        let said = s.d.status_line();
+        s.keys("ctrl+t");
+        assert!(s.d.app.also_channel(&thread), "{case}: the choice kept");
+        assert_eq!(s.d.status_line(), said, "{case}: nothing said");
+        // Back: the row says what was chosen, before any send.
+        set(&mut s.d.app, false);
+        assert!(row_shown(&s).is_some() && s.d.screen().contains(ON), "{case}: shown again\n{}", s.d.screen());
+    }
+    assert!(posts(&s).is_empty());
+    s.keys("enter");
+    let sent = posts(&s);
+    assert_eq!((sent.len(), sent[0].also_channel), (1, true), "sent where the row said");
 }
 
 #[test]

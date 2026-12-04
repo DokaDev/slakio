@@ -94,10 +94,11 @@ impl App {
 
     /// Turn on or off whether the reply written in thread `target` goes to its conversation too,
     /// and say in the status line where it goes now, in the words of the row under its composer
-    /// (a DM's or a group DM's thread: the conversation). `false` for a conversation: nothing
-    /// changes there.
+    /// (a DM's or a group DM's thread: the conversation). `false` for a conversation, and while no
+    /// reply may be sent there ([`App::may_send`]: the row is not shown then): nothing changes,
+    /// nothing is said.
     pub(super) fn toggle_also_channel(&mut self, target: &Target, now: Instant) -> bool {
-        if !self.work.drafts.toggle_also_channel(target) {
+        if self.may_send(target).is_err() || !self.work.drafts.toggle_also_channel(target) {
             return false;
         }
         let said = if !self.work.drafts.also_channel(target) {
