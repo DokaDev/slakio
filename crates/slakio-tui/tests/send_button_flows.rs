@@ -284,6 +284,21 @@ fn nothing_just_after_the_focus_came_back_or_while_away() {
     assert_eq!(sent_texts(&s), ["hello"]);
 }
 
+#[test]
+fn a_click_that_brings_the_window_back_sends_nothing_however_long_it_is_held() {
+    let (mut s, b) = ready("hello");
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += Duration::from_millis(10);
+    mouse(&mut s, DOWN, on(b), NONE);
+    s.d.now += Duration::from_millis(200);
+    mouse(&mut s, UP, on(b), NONE);
+    s.pump();
+    assert!(posts(&s).is_empty(), "pressed 10 ms after the focus came back, let go 200 ms after");
+    s.d.now += LATER;
+    click(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello"], "a click well after the focus came back sends");
+}
+
 /// Without focus events, the first press after 2 s with no input brought the window forward; a
 /// second click within a double click's time is dropped; the next one sends. Each press went
 /// into the composer, as any press there.

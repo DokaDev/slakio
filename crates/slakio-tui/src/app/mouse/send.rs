@@ -6,11 +6,11 @@
 //!
 //! What may not be what was aimed at sends nothing, as on a reaction chip ([`super::chips`]): a
 //! release within [`LINK_SETTLE`] of the button coming or moving, or within [`STRIP_SETTLE`] of it
-//! coming before the press (or since it); just after the terminal got the focus back or while it
-//! is away; the first press after a long idle where the terminal says nothing of the focus; and a
-//! second release within a double click's time. A key, a paste, the focus going or coming, or a
-//! question coming up ends the press: a click while a question is up answers nothing, and a press
-//! made before one never sends after it.
+//! coming before the press (or since it); a press or a release just after the terminal got the
+//! focus back or while it is away; the first press after a long idle where the terminal says
+//! nothing of the focus; and a second release within a double click's time. A key, a paste, the
+//! focus going or coming, or a question coming up ends the press: a click while a question is up
+//! answers nothing, and a press made before one never sends after it.
 
 use super::LINK_SETTLE;
 use super::strip::STRIP_SETTLE;
@@ -56,7 +56,8 @@ impl App {
     pub(super) fn send_follow(&mut self, kind: MouseEventKind, mods: KeyModifiers, on: Option<PaneId>, now: Instant) {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = on.is_some_and(|id| self.pointer.clicks.fresh(now) && self.send_settled(id, now));
+                let c = &self.pointer.clicks;
+                let armed = on.is_some_and(|id| c.fresh(now) && c.focused(now) && self.send_settled(id, now));
                 let press = on.filter(|_| mods.is_empty()).map(|pane| Press { pane, at: now, armed });
                 self.pointer.send.press = press;
             }

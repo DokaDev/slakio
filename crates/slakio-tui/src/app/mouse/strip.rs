@@ -77,7 +77,8 @@ impl App {
     pub(super) fn strip_follow(&mut self, kind: MouseEventKind, mods: KeyModifiers, item: Option<&Item>, now: Instant) {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = item.is_some_and(|i| self.pointer.clicks.fresh(now) && self.strip_settled(i.pane, now));
+                let c = &self.pointer.clicks;
+                let armed = item.is_some_and(|i| c.fresh(now) && c.focused(now) && self.strip_settled(i.pane, now));
                 let press = item.filter(|_| mods.is_empty()).map(|i| Press { item: i.clone(), at: now, armed });
                 self.pointer.strip.press = press;
             }

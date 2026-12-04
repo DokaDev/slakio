@@ -345,6 +345,24 @@ fn chips_back_after_the_terminal_was_too_small_count_as_just_moved() {
 }
 
 #[test]
+fn a_press_right_after_focus_gained_only_selects_however_late_the_release() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += Duration::from_millis(10);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    s.d.now += Duration::from_millis(200);
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    assert_eq!(writes(&s), [], "pressed 10 ms after the focus came back, let go 200 ms after");
+    assert_eq!(selected(&s), Some(1));
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "a click well after the focus came back writes");
+}
+
+#[test]
 fn without_focus_events_the_first_press_after_2s_idle_only_selects() {
     let mut s = ready(true);
     let tada = chip(&s, 0);

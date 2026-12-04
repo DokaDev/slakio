@@ -9,11 +9,11 @@
 //! when the pane's chips have not changed since the press (an emoji, their order or their number),
 //! nor whether the user's own reaction is on the emoji pressed.
 //! What may not be what was aimed at only selects too: a release within [`LINK_SETTLE`] of the
-//! pane's chips moving (a chip came or went, a count grew wider, the view moved), within
-//! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away (until it says it
-//! got it back, or a key or a paste comes: only the window with the focus gets those); and where
-//! the terminal never says when it gets or loses the focus, the first press after [`IDLE`]
-//! without any input (the click that brought the window forward).
+//! pane's chips moving (a chip came or went, a count grew wider, the view moved), a press or a
+//! release within [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away
+//! (until it says it got it back, or a key or a paste comes: only the window with the focus gets
+//! those); and where the terminal never says when it gets or loses the focus, the first press
+//! after [`IDLE`] without any input (the click that brought the window forward).
 
 use super::LINK_SETTLE;
 use crate::app::pane::Tip;
@@ -24,7 +24,7 @@ use slakio_core::layout::PaneId;
 use slakio_core::model::Ts;
 use std::time::{Duration, Instant};
 
-/// How long after the terminal got the focus back a release on a chip only selects.
+/// How long after the terminal got the focus back a press or a release on a chip only selects.
 pub const FOCUS_SETTLE: Duration = Duration::from_millis(150);
 /// Where the terminal says nothing of the focus: a press after this long with no input only
 /// selects.
@@ -109,7 +109,7 @@ impl App {
         let c = &mut self.pointer.clicks;
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = c.fresh(now) && settled;
+                let armed = c.fresh(now) && c.focused(now) && settled;
                 c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine });
             }
             MouseEventKind::Up(MouseButton::Left) => {}

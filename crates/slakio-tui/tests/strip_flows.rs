@@ -520,6 +520,21 @@ fn a_strip_back_after_the_terminal_was_too_small_counts_as_just_come() {
 }
 
 #[test]
+fn a_press_on_a_quick_reaction_right_after_focus_gained_writes_nothing_however_late_the_release() {
+    let mut s = ready();
+    let q1 = item(&s, Q1);
+    focus(&mut s, true);
+    s.d.now += Duration::from_millis(10);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (q1.x0, q1.y));
+    s.d.now += Duration::from_millis(200);
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), (q1.x0, q1.y));
+    assert!(writes(&s).is_empty(), "pressed 10 ms after the focus came back, let go 200 ms after");
+    settle(&mut s);
+    click(&mut s, (q1.x0, q1.y));
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "a click well after the focus came back writes");
+}
+
+#[test]
 fn thread_pane_strip_has_no_thread_item() {
     let mut s = ready();
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();
