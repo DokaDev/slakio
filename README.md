@@ -178,8 +178,9 @@ images, and settings. This README only lists what works; it will grow with each 
     until a key moves it back into view; up at the top it loads older messages too; the message
     and the list row under the mouse are drawn with a quiet wash, a thin bar in the gutter
     without colours, apart from the selection: the hover follows the pointer and is cleared
-    when it leaves the pane or the terminal loses focus), `Enter` opens the selected message's thread in a panel on the right (another
-    thread replaces it; with no message selected it writes), `Ctrl+W` closes the panel, then
+    when it leaves the pane or the terminal loses focus), `Enter` opens the selected message's thread in a panel on the right (on a
+    reply also sent to the conversation, the thread it is in; another thread replaces it; with no
+    message selected it writes), `Ctrl+W` closes the panel, then
     the conversation; `Ctrl+O` / `Space [` and `Space ]` go back and forward between the
     conversations a pane showed;
   - tabs: `t` opens the conversation under the list's cursor, or the selected message's thread,
