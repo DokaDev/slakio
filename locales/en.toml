@@ -940,6 +940,7 @@
 "dialog.broadcast_yes" = "Send and notify"
 "dialog.send_again_title" = "Send it again?"
 "dialog.send_again_text" = "Slack may already have this message. Send it again?"
+"dialog.send_again_text_also" = "Slack may already have this message. Send it again? It also goes to the conversation."
 "dialog.send_again_no" = "Keep it"
 "dialog.send_again_yes" = "Send again"
 # What a send says in the status line.
@@ -977,6 +978,8 @@
 "echo.unreached" = "could not reach Slack"
 "echo.busy" = "slakio was busy"
 "echo.slow_down" = "Slack asked to slow down"
+"echo.also_to" = "also to {name}"
+"echo.also_to_conversation" = "also to the conversation"
 "echo.more" = { one = "{count} more not shown", other = "{count} more not shown" }
 "action.pane.send_again" = "Send again"
 "action.pane.edit_unsent" = "Edit"

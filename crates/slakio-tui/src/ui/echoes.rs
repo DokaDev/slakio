@@ -24,6 +24,9 @@
 //! | not there | as any message | `Not sent, as far as Slack shows`, in the warning colour |
 //! | refused | as any message | `Not sent:` and why, in the warning colour |
 //!
+//! A reply sent to its conversation too says so after those last two (`· also to #general`):
+//! sent again, it goes there too.
+//!
 //! What is muted goes after the text on its last row, where it fits (else on a row of its own):
 //! those are what may turn into a message in place. What says it is not sent takes a row of its
 //! own under the text.
@@ -170,11 +173,22 @@ struct Mark {
 }
 
 /// What row `e` says of its message: the style of its text, and the words of what is known of
-/// it (with how they are drawn), if any.
+/// it (with how they are drawn), if any. A reply sent to its conversation too, not sent, says so
+/// after them (`m s` sends it there too), in the words of the row under its composer.
 fn look(app: &App, e: &Echo) -> (Style, Option<(String, Mark)>) {
     let t = &app.theme;
     let muted = |l: Label| Some((app.i18n.label(l).to_string(), Mark { style: t.muted(), muted: true }));
-    let warning = |words: String| Some((words, Mark { style: t.warning(), muted: false }));
+    let also = e.also_channel.then(|| match app.also_to(&e.target) {
+        Some(name) => app.i18n.msg(&Msg::EchoAlsoTo { name }).to_string(),
+        None => app.i18n.label(Label::EchoAlsoToConversation).to_string(),
+    });
+    let warning = |words: String| {
+        let words = match &also {
+            Some(also) => format!("{words} \u{B7} {also}"),
+            None => words,
+        };
+        Some((words, Mark { style: t.warning(), muted: false }))
+    };
     match &e.state {
         EchoState::Sending => (t.muted(), muted(Label::EchoSending)),
         EchoState::Sent { .. } => (t.text(), None),

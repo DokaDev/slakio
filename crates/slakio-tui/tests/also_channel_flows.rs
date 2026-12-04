@@ -197,6 +197,82 @@ fn send_again_of_a_failed_broadcast_reply_keeps_it_and_edit_does_not() {
     assert!(!sent[2].also_channel && sent[2].client != client, "{:?}", sent[2]);
 }
 
+/// `text` in a reply to `thread` (written in), `Ctrl+T` first when `also`, sent and answered
+/// `outcome`.
+fn reply_answered(s: &mut Scripted, text: &str, also: bool, outcome: WriteOutcome) {
+    if also {
+        s.keys("ctrl+t");
+    }
+    s.type_text(text);
+    s.keys("enter");
+    answer_post(s, outcome, None);
+}
+
+#[test]
+fn an_unsent_reply_also_sent_to_the_conversation_says_so_on_its_row_and_in_the_send_again_question() {
+    for lang in [Lang::En, Lang::Ko] {
+        let i18n = I18n::new(lang);
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        let thread = replying(&mut s);
+        // Refused: one sent to the conversation too, one to the thread only.
+        reply_answered(&mut s, "both ways", true, not_in());
+        reply_answered(&mut s, "thread only", false, not_in());
+        // Not there as far as Slack shows: one sent to the conversation too.
+        reply_answered(&mut s, "maybe both", true, unknown());
+        wait(&mut s, Duration::from_secs(5));
+        answer_recheck(&mut s, Vec::new(), true);
+        assert_eq!(s.d.app.echoes(&thread)[2].state, EchoState::Absent);
+        // The thread pane zoomed, wide enough for the whole rows.
+        s.keys("esc z");
+        s.d.now += HOLD;
+        s.d.app.resize(160, 40);
+        let screen = s.d.screen();
+        let mark = i18n.msg(&Msg::EchoAlsoTo { name: "#long-threads".to_string() }).to_string();
+        let failed = i18n.msg(&Msg::EchoFailed { reason: i18n.label(Label::EchoNotIn).to_string() }).to_string();
+        let absent = i18n.label(Label::EchoAbsent).to_string();
+        let shows = |words: &str| screen.matches(words).count();
+        let (marked, absent_marked) = (format!("{failed} \u{B7} {mark}"), format!("{absent} \u{B7} {mark}"));
+        let masked = demo::mask_hangul(&screen);
+        assert_eq!((shows(&failed), shows(&marked), shows(&absent_marked)), (2, 1, 1), "{lang:?}:\n{masked}");
+        if lang == Lang::En {
+            assert!(screen.contains("Not sent: you are not in this conversation \u{B7} also to #long-threads"));
+            assert!(screen.contains("Not sent, as far as Slack shows \u{B7} also to #long-threads"));
+        }
+        // `m s` on the one not there asks first, and says it goes to the conversation too.
+        let maybe = s.d.app.echoes(&thread)[2].client;
+        select_sent(&mut s);
+        for _ in 0..2 {
+            if s.d.app.selected_echo() != Some(maybe) {
+                s.keys("j");
+            }
+        }
+        assert_eq!(s.d.app.selected_echo(), Some(maybe), "{masked}");
+        s.d.now += HOLD;
+        s.keys("m s");
+        assert_eq!(s.d.app.question(), Some(Question::SendAgain));
+        let asked = s.d.screen();
+        let text = i18n.label(Label::DialogSendAgainTextAlso).to_string();
+        for line in slakio_tui::text::wrap(&text, 56, 6).0 {
+            assert!(asked.contains(line.trim_end()), "{lang:?}: {line:?} in\n{}", demo::mask_hangul(&asked));
+        }
+        if lang == Lang::En {
+            assert_eq!(text, "Slack may already have this message. Send it again? It also goes to the conversation.");
+        }
+        s.d.now += HOLD;
+        s.keys("enter");
+        assert!(posts(&s)[3].also_channel, "sent again as it was sent");
+    }
+    // A group DM's thread: to the conversation, as its row under the composer says.
+    let mut s = group_dm();
+    replying(&mut s);
+    reply_answered(&mut s, "both ways", true, not_in());
+    s.keys("esc z");
+    s.d.app.resize(160, 40);
+    let screen = s.d.screen();
+    assert!(screen.contains("you are not in this conversation \u{B7} also to the conversation"), "{screen}");
+}
+
 #[test]
 fn the_first_send_question_says_a_reply_goes_to_the_conversation_too_and_no_keeps_it_on() {
     let mut s = Scripted::asking();

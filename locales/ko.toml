@@ -888,6 +888,7 @@
 "dialog.broadcast_yes" = "보내고 알리기"
 "dialog.send_again_title" = "다시 보낼까요?"
 "dialog.send_again_text" = "Slack에 이미 이 메시지가 있을 수 있습니다. 다시 보낼까요?"
+"dialog.send_again_text_also" = "Slack에 이미 이 메시지가 있을 수 있습니다. 다시 보낼까요? 대화에도 보냅니다."
 "dialog.send_again_no" = "그대로 두기"
 "dialog.send_again_yes" = "다시 보내기"
 # What a send says in the status line.
@@ -925,6 +926,8 @@
 "echo.unreached" = "Slack에 연결하지 못했습니다"
 "echo.busy" = "처리 중이었습니다"
 "echo.slow_down" = "Slack이 속도를 늦춰 달라고 했습니다"
+"echo.also_to" = "{name}에도"
+"echo.also_to_conversation" = "대화에도"
 "echo.more" = "표시되지 않은 메시지 {count}개"
 "action.pane.send_again" = "다시 보내기"
 "action.pane.edit_unsent" = "고치기"
