@@ -14,15 +14,15 @@ expression: d.snap()
 │   # incidents           3  │├─ Message #backend ·…──┼─ Message #incidents…───┤
 │                            ││ › Press i to write    │ › Press i to write     │
 │ ▾ Ops                      │├ ▌#deploys ────────────┼ ▌⤷ Thread · #incid…─ × ┤
-│▎  # deploys                ││ ⤷ 7 replies · last 0… │ ───── 2026-01-05 ───── │
-│   # alerts                 ││                       │ Tom Ko  13:14          │
-│   ⌗ partner-shared         ││ Ava Shin  07:37       │ On can meeting today   │
-│   # hostile-strings        ││ The ticket merge      │ please we still design │
-│   # big-history            ││                       │ review retry tomorrow  │
-│   # long-threads           ││ Deploy Bot app  07:50 │ a rollback             │
-│                            ││ Again is after broken │                        │
-│ ▾ Channels                 ││ index                 │ No replies yet         │
-│   # announcements          │├─ Message #deploys ·…──┼─ Reply in thread · #…──┤
-│   # design-review          ││ › Press i to write    │ › Press i to reply     │
+│▎  # deploys                ││ ⤷ 7 replies · last 0… │ Tom Ko  13:14          │
+│   # alerts                 ││                       │ On can meeting today   │
+│   ⌗ partner-shared         ││ Ava Shin  07:37       │ please we still design │
+│   # hostile-strings        ││ The ticket merge      │ review retry tomorrow  │
+│   # big-history            ││                       │ a rollback             │
+│   # long-threads           ││ Deploy Bot app  07:50 │                        │
+│                            ││ Again is after broken │ No replies yet         │
+│ ▾ Channels                 ││ index                 ├─ Reply in thread · #…──┤
+│   # announcements          │├─ Message #deploys ·…──┤ › Press i to reply     │
+│   # design-review          ││ › Press i to write    │   [ ] Also send to #i… │
 ╰────────────────────────────╯╰───────────────────────┴────────────────────────╯
  NORMAL  ▌A compa… › #deploys │ i write · Esc list · ? help · Space more │ demo

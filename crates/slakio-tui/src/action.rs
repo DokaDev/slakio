@@ -276,6 +276,9 @@ pub enum ComposerAction {
     DeleteWord,
     DeleteLine,
     DeleteToEnd,
+    /// A thread's reply goes to its conversation too, or no longer (`Ctrl+T`): only in a thread
+    /// pane, until the reply is sent.
+    AlsoChannel,
 }
 
 /// Actions of the keyboard help.

@@ -245,6 +245,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `Ctrl+W` | Delete the word before the cursor | `composer.delete_word` |
 | `Ctrl+U` | Delete to the start of the line | `composer.delete_line` |
 | `Ctrl+K` | Delete to the end of the line | `composer.delete_to_end` |
+| `Ctrl+T` | Also send a thread reply to its conversation (on or off) | `composer.also_channel` |
 
 ## Keyboard help (`help`) **[modal]**
 

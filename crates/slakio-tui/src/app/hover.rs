@@ -26,6 +26,8 @@ pub(super) struct Pointer {
     pub clicks: super::mouse::chips::Clicks,
     /// A press on an item of a strip of actions ([`super::mouse::strip`]).
     pub strip: super::mouse::strip::Presses,
+    /// A press on the row under a thread's composer: its pane, until the button is let go.
+    pub also: Option<PaneId>,
 }
 
 /// What is under the pointer: a row of the list (the row of an item, for its second line), a

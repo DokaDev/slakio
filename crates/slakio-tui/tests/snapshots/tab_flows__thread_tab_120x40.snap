@@ -37,8 +37,8 @@ expression: "demo::mask_hangul(&d.screen())"
 │   # feed-design-34         ││                                                                                        │
 │   # feed-design-83         ││                                                                                        │
 │   # feed-draft-142         ││                                                                                        │
-│   # feed-draft-58          ││                                                                                        │
-│   # feed-draft-84          │├─ Reply in thread · #long-threads · A company ──────────────────────────────────────────┤
-│   # feed-index-199      2  ││ › Press i to reply                                                                     │
+│   # feed-draft-58          │├─ Reply in thread · #long-threads · A company ──────────────────────────────────────────┤
+│   # feed-draft-84          ││ › Press i to reply                                                                     │
+│   # feed-index-199      2  ││   [ ] Also send to #long-threads                                                       │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #long-threads › ⤷ Thread         │ i reply · k messages · Esc list · Ctrl+W close · ? help │ demo

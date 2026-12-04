@@ -191,6 +191,17 @@ impl App {
         self.frame().pane(handle.0).map(|l| l.parts.messages)
     }
 
+    /// Where the row under pane `handle`'s composer is drawn (`[ ] Also send to #general`), while
+    /// it is.
+    pub fn also_row(&self, handle: PaneHandle) -> Option<Rect> {
+        self.frame().pane(handle.0).and_then(|l| l.parts.also)
+    }
+
+    /// The reply written to `target` goes to its conversation too.
+    pub fn also_channel(&self, target: &Target) -> bool {
+        self.work.drafts.also_channel(target)
+    }
+
     /// The open pane that shows `target`.
     pub fn pane_showing(&self, target: &Target) -> Option<PaneRef<'_>> {
         self.open_panes().into_iter().find(|p| p.target() == target)

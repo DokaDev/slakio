@@ -48,6 +48,8 @@ pub struct Echo {
     pub changed: Instant,
     /// When the last request that sent it ended.
     pub ended: Option<Instant>,
+    /// A thread's reply sent to its conversation too: so it is sent again.
+    pub also_channel: bool,
 }
 
 /// What is known of a message sent.

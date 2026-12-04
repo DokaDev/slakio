@@ -59,14 +59,32 @@ fn a_narrow_screen_gives_the_list_room_to_the_thread_panel() {
 #[test]
 fn a_pane_has_its_messages_a_divider_and_the_composer() {
     let pane = Rect::new(10, 0, 40, 20);
-    let p = pane_parts(pane, 1);
+    let p = pane_parts(pane, 1, false);
     assert_eq!(p.input, Rect::new(11, 18, 38, 1));
     assert_eq!(p.divider, Some(17));
     assert_eq!(p.messages, Rect::new(11, 1, 38, 16));
-    assert_eq!(pane_parts(pane, 9).input.height, COMPOSER_MAX_LINES);
-    let low = pane_parts(Rect::new(0, 0, 40, 4), 1);
+    assert_eq!(p.also, None);
+    assert_eq!(pane_parts(pane, 9, false).input.height, COMPOSER_MAX_LINES);
+    let low = pane_parts(Rect::new(0, 0, 40, 4), 1, false);
     assert_eq!(low.divider, None);
     assert_eq!(composer_width(pane), 34);
+}
+
+#[test]
+fn a_thread_composer_has_the_also_row_under_it_which_goes_first_in_a_low_pane() {
+    let pane = Rect::new(10, 0, 40, 20);
+    let p = pane_parts(pane, 1, true);
+    assert_eq!(p.also, Some(Rect::new(11, 18, 38, 1)), "the last row inside the border");
+    assert_eq!(p.input, Rect::new(11, 17, 38, 1), "the composer one row up");
+    assert_eq!(p.divider, Some(16));
+    assert_eq!(p.messages, Rect::new(11, 1, 38, 15));
+    // As low as a composer of two lines just fits: the row goes, the composer stays.
+    let low = Rect::new(0, 0, 40, 7);
+    let p = pane_parts(low, 2, true);
+    assert_eq!((p.also, p.divider, p.input.height), (None, Some(3), 2));
+    // One row higher: both.
+    let p = pane_parts(Rect { height: 8, ..low }, 2, true);
+    assert_eq!((p.also, p.input), (Some(Rect::new(1, 6, 38, 1)), Rect::new(1, 4, 38, 2)));
 }
 
 #[test]
@@ -89,7 +107,7 @@ fn small_screens_are_too_small_and_never_panic() {
     for (w, h) in [(0, 0), (1, 1), (3, 2)] {
         let a = areas(Rect::new(0, 0, w, h), Shape { tabs: true, thread: true, ..plain() });
         let _ = work_panes(a.work, &beside(), Some(THREAD));
-        let _ = pane_parts(a.work, 3);
+        let _ = pane_parts(a.work, 3, true);
     }
 }
 
@@ -101,9 +119,10 @@ fn beside() -> Node {
     Node::split(slakio_core::layout::Dir::Row, THREAD_SHARE, Node::Leaf(MAIN), Node::Leaf(THREAD))
 }
 
-/// One line in the conversation's composer, `thread_lines` in the thread panel's.
-fn lines(thread_lines: usize) -> impl Fn(PaneId, usize) -> usize {
-    move |id, _| if id == THREAD { thread_lines } else { 1 }
+/// One line in the conversation's composer, `thread_lines` in the thread panel's, with the row
+/// under it.
+fn lines(thread_lines: usize) -> impl Fn(PaneId, usize) -> (usize, bool) {
+    move |id, _| if id == THREAD { (thread_lines, true) } else { (1, false) }
 }
 
 /// The split of the work area as it was worked out before the layout tree, kept to check the
@@ -141,8 +160,9 @@ fn the_frame_lays_out_each_open_pane_with_its_composer() {
         let m = f.pane(MAIN).unwrap();
         let t = f.pane(THREAD).unwrap();
         assert_eq!(vec![(MAIN, m.rect), (THREAD, t.rect)], work_panes(f.areas.work, &beside(), None), "{w}x{h}");
-        assert_eq!(m.parts, pane_parts(m.rect, 1), "{w}x{h}");
-        assert_eq!(t.parts, pane_parts(t.rect, 3), "{w}x{h}");
+        assert_eq!(m.parts, pane_parts(m.rect, 1, false), "{w}x{h}");
+        assert_eq!(t.parts, pane_parts(t.rect, 3, true), "{w}x{h}");
+        assert!(m.parts.also.is_none() && t.parts.also.is_some(), "{w}x{h}");
         // The panes tile the work area side by side, sharing the border between them.
         assert_eq!((m.rect.x, m.rect.right(), t.rect.right()), (f.areas.work.x, t.rect.x + 1, f.areas.work.right()));
         let inside = Position { x: t.rect.x + 1, y: t.rect.y + 1 };

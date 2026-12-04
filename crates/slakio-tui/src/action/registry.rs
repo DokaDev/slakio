@@ -182,6 +182,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     composer(ComposerAction::DeleteWord, "composer.delete_word", Label::ActionComposerDeleteWord),
     composer(ComposerAction::DeleteLine, "composer.delete_line", Label::ActionComposerDeleteLine),
     composer(ComposerAction::DeleteToEnd, "composer.delete_to_end", Label::ActionComposerDeleteToEnd),
+    composer(ComposerAction::AlsoChannel, "composer.also_channel", Label::ActionComposerAlsoChannel),
     help(HelpAction::Close, "help.close", Label::ActionHelpClose, &[]),
     help(HelpAction::Next, "help.next", Label::ActionHelpNext, &[]),
     help(HelpAction::Prev, "help.prev", Label::ActionHelpPrev, &[]),

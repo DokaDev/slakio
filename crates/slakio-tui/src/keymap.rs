@@ -338,6 +338,9 @@ pub const DEFAULTS: &[Binding] = &[
     composer("ctrl+w", ComposerAction::DeleteWord),
     composer("ctrl+u", ComposerAction::DeleteLine),
     composer("ctrl+k", ComposerAction::DeleteToEnd),
+    // In a thread pane: the reply goes to its conversation too (a `Ctrl` key, as the input
+    // method passes it on).
+    composer("ctrl+t", ComposerAction::AlsoChannel),
     cmdline(Ctx::CommandLine, "enter", CommandLineAction::Run),
     cmdline(Ctx::CommandLine, "esc", CommandLineAction::Cancel),
     cmdline(Ctx::CommandLine, "ctrl+c", CommandLineAction::Cancel),

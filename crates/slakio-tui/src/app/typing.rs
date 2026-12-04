@@ -78,6 +78,12 @@ impl App {
             ComposerAction::DeleteToEnd => self.work.with_draft(|c| {
                 c.delete_to_end();
             }),
+            // Only a thread's reply has a conversation to go to as well; elsewhere nothing.
+            ComposerAction::AlsoChannel => {
+                if let Some(target) = self.work.focused().map(|p| p.target.clone()) {
+                    self.work.drafts.toggle_also_channel(&target);
+                }
+            }
         }
     }
 

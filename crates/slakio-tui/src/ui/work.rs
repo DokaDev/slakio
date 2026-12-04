@@ -4,7 +4,9 @@
 //! ([`super::timeline`]) and, below a divider joined to its border, its own composer: a prompt
 //! and the text, no box of its own. A pane that holds its view while messages come live below
 //! it says how many at its bottom edge (`↓ 3 new`), until the view reaches the newest. A thread
-//! pane has a close button on its top border, before the corner ([`crate::screen::close_button`]).
+//! pane has a close button on its top border, before the corner ([`crate::screen::close_button`]),
+//! and where its composer may be written in, a row under it: whether the reply goes to the
+//! conversation too (`[ ] Also send to #backend`, `[x]` when it does; [`draw_also`]).
 //!
 //! ```text
 //! ╭ ▌#backend ─────────────────────╮╭ ▌⤷ Thread · #backe…─ × ╮   a DM: ▌MK @Minsu Kim ● active
@@ -232,7 +234,29 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         return title_w;
     }
     draw_composer(f, app, pane, (layout.parts.input, view), insert);
+    if let Some(row) = layout.parts.also {
+        draw_also(f, app, pane, row);
+    }
     title_w
+}
+
+/// The row under a thread's composer, under its text: `[ ] Also send to #general`, or in a DM's
+/// or a group DM's thread `[ ] Also send to the conversation`, the conversation named as the
+/// divider names it; `[x]` in the accent colour while the reply goes there too. Cut with `…`
+/// where it does not fit.
+fn draw_also(f: &mut Frame, app: &App, pane: &Pane, row: Rect) {
+    let on = app.work.drafts.also_channel(&pane.target);
+    let words = match app.model.target(&pane.target).filter(|c| !c.is_dm()) {
+        Some(_) => {
+            let name = app.model.destination(&app.i18n, &pane.target).name;
+            app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string()
+        }
+        None => app.i18n.label(Label::ComposerAlsoConversation).to_string(),
+    };
+    let text = format!("[{}] {words}", if on { 'x' } else { ' ' });
+    let style = if on { app.theme.accent() } else { app.theme.muted() };
+    let area = Rect { x: row.x + 3, width: row.width.saturating_sub(4), ..row };
+    f.render_widget(Paragraph::new(clip(&text, usize::from(area.width))).style(style), area);
 }
 
 /// `pane`'s composer in `input`: the prompt, then what is written (the cursor in it while it is

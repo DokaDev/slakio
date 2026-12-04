@@ -19,11 +19,13 @@ pub(super) mod strip;
 pub const LINK_SETTLE: Duration = Duration::from_millis(400);
 
 impl App {
-    /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list row
-    /// opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice: its
-    /// thread; a right-click: its menu of actions), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
-    /// what is under it. A move or a drag moves the pointer, and what is under it is drawn
-    /// apart ([`super::hover`]). `true` when the screen changed.
+    /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list
+    /// row opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice:
+    /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
+    /// composer writes in it, on the row under a thread's composer (let go there) sends the reply
+    /// to the conversation too, or no longer; the wheel scrolls what is under it. A move or a drag
+    /// moves the pointer, and what is under it is drawn apart ([`super::hover`]). `true` when the
+    /// screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
         let at = Position { x: m.column, y: m.row };
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
@@ -79,16 +81,13 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
-        let (open, sending) = (self.write_gates(), self.messages_allowed());
-        if let Some(h) = self.help.as_mut() {
-            let by = match m.kind {
-                MouseEventKind::ScrollDown => 1,
-                MouseEventKind::ScrollUp => -1,
-                _ => return false,
-            };
-            let n = h.rows(&self.keymap, &self.i18n, &open, sending).len();
-            h.step(by, n);
-            return true;
+        if self.help.is_some() {
+            return self.help_wheel(m.kind);
+        }
+        // A press on the row under a thread's composer lasts until the button is let go; any
+        // other press ends it.
+        if matches!(m.kind, MouseEventKind::Down(_)) {
+            self.pointer.also = None;
         }
         let a = self.areas();
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
@@ -106,6 +105,7 @@ impl App {
                     | self.seam_release()
                     | self.chip_release(m.modifiers, chip, now)
                     | self.strip_release(m.modifiers, item.as_ref(), now)
+                    | self.also_release(at)
             }
             // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
             MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
@@ -164,6 +164,30 @@ impl App {
         }
     }
 
+    /// The mouse over the keyboard help: the wheel scrolls it, nothing else reaches the screen.
+    fn help_wheel(&mut self, kind: MouseEventKind) -> bool {
+        let (open, sending) = (self.write_gates(), self.messages_allowed());
+        let Some(h) = self.help.as_mut() else { return false };
+        let by = match kind {
+            MouseEventKind::ScrollDown => 1,
+            MouseEventKind::ScrollUp => -1,
+            _ => return false,
+        };
+        let n = h.rows(&self.keymap, &self.i18n, &open, sending).len();
+        h.step(by, n);
+        true
+    }
+
+    /// The left button let go at `at`: over the row under a thread's composer it was pressed on,
+    /// the reply goes to the conversation too, or no longer (it sends nothing). `false` anywhere
+    /// else.
+    fn also_release(&mut self, at: Position) -> bool {
+        let Some(id) = self.pointer.also.take() else { return false };
+        let over = self.frame().pane(id).and_then(|p| p.parts.also).is_some_and(|r| r.contains(at));
+        let Some(target) = self.work.pane(id).map(|p| p.target.clone()).filter(|_| over) else { return false };
+        self.work.drafts.toggle_also_channel(&target)
+    }
+
     /// A press at `at` on a pane's close button: the pane gets the keyboard and closes as with
     /// `Ctrl+W`, which says where the keyboard goes then. `false` off every close button.
     fn close_press(&mut self, at: Position, now: Instant) -> bool {
@@ -217,13 +241,18 @@ impl App {
         let link = pane.links.borrow().iter().find(|l| l.y == at.y && (l.x0..l.x1).contains(&at.x)).cloned();
         // Just after the links moved, what is under the pointer may not be what was aimed at.
         let settled = pane.links_moved.get().is_none_or(|t| now.duration_since(t) >= LINK_SETTLE);
-        // Into the composer only where it may be written in (else why not); anywhere else, out.
+        // The row under a thread's composer: the release over it decides (`App::also_release`).
+        let also = parts.also.is_some_and(|r| r.contains(at));
+        self.pointer.also = also.then_some(layout.id);
+        // Into the composer only where it may be written in (else why not); on the row under it,
+        // as it was; anywhere else, out.
         match parts.input.contains(at).then(|| self.can_compose(&target)) {
             Some(Ok(())) => self.work.set_insert(true),
             Some(Err(why)) => {
                 self.work.set_insert(false);
                 self.info(why, now);
             }
+            None if also => {}
             None => self.work.set_insert(false),
         }
         if let Some(client) = echo {
