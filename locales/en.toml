@@ -948,6 +948,7 @@
 "send.archived" = "This channel is archived: nothing was sent"
 "send.thread_locked" = "This thread is locked: nothing was sent"
 "send.not_allowed" = "Slack does not allow posting here"
+"send.not_allowed_also" = "Slack does not allow posting here: try without Also send"
 "send.read_again" = "slakio had to read this conversation again: send it again now"
 "send.too_long" = "Too long by {over} characters"
 "send.refused" = "Slack refused the message ({code})"

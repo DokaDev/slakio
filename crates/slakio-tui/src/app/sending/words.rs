@@ -73,6 +73,16 @@ pub(super) fn refused(kind: &FailKind, detail: &str, env: bool) -> Msg {
     Msg::Label(label)
 }
 
+/// [`refused`] for a message sent with `also` (a thread reply sent to its conversation too):
+/// where Slack does not allow posting, that may be the conversation's part only (a channel where
+/// only some may post, whose threads anyone may reply in), so the words say to try without it.
+pub(super) fn refused_as_sent(kind: &FailKind, detail: &str, env: bool, also: bool) -> Msg {
+    match kind {
+        FailKind::Api { code } if also && NOT_ALLOWED.contains(&code.as_str()) => Msg::Label(Label::SendNotAllowedAlso),
+        _ => refused(kind, detail, env),
+    }
+}
+
 /// A refusal's `detail` says the backend has not read the conversation, or the thread, since it
 /// signed in (a sign-in again starts afresh): once read, the message may be sent there.
 pub(super) fn unread(detail: &str) -> bool {

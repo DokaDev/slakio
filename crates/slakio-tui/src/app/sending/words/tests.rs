@@ -69,3 +69,14 @@ fn a_code_is_sanitised_and_cut() {
     assert!(!code.chars().any(|c| c.is_control() || c == '\u{202E}'), "{code:?}");
     assert!(crate::text::width(&code) <= CODE_MAX, "{code:?}");
 }
+
+#[test]
+fn a_reply_also_sent_refused_where_posting_is_not_allowed_says_to_try_without_it() {
+    let also = |kind: &FailKind| refused_as_sent(kind, "", false, true);
+    assert_eq!(also(&api("restricted_action")), label(Label::SendNotAllowedAlso));
+    assert_eq!(also(&api("no_permission")), label(Label::SendNotAllowedAlso));
+    // Any other reason, and a refusal of the backend's own, as for any message.
+    assert_eq!(also(&FailKind::ReadOnly), label(Label::SendNotAllowed));
+    assert_eq!(also(&api("not_in_channel")), label(Label::SendNotIn));
+    assert_eq!(refused_as_sent(&api("restricted_action"), "", false, false), label(Label::SendNotAllowed));
+}

@@ -274,6 +274,35 @@ fn an_unsent_reply_also_sent_to_the_conversation_says_so_on_its_row_and_in_the_s
 }
 
 #[test]
+fn a_reply_also_sent_refused_where_posting_is_not_allowed_says_to_try_without_also_send() {
+    let not_allowed = || refused(FailKind::Api { code: "restricted_action".to_string() });
+    for lang in [Lang::En, Lang::Ko] {
+        let i18n = I18n::new(lang);
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        s.d.app.resize(200, 40);
+        let thread = replying(&mut s);
+        let (plain, without) = (Label::SendNotAllowed, Label::SendNotAllowedAlso);
+        let said = |s: &Scripted, l: Label| s.d.status_line().contains(i18n.label(l).as_str());
+        // To the thread only: posting is not allowed, as for any message.
+        reply_answered(&mut s, "thread only", false, not_allowed());
+        assert!(said(&s, plain) && !said(&s, without), "{lang:?}: {}", demo::mask_hangul(&s.d.status_line()));
+        // Also sent to the conversation: maybe that part only; the status line and the row say
+        // to try without it.
+        reply_answered(&mut s, "both ways", true, not_allowed());
+        assert!(said(&s, without), "{lang:?}: {}", demo::mask_hangul(&s.d.status_line()));
+        let why = Msg::Label(without);
+        assert_eq!(s.d.app.echoes(&thread)[1].state, EchoState::Failed { why });
+        s.keys("esc z");
+        let row = i18n.msg(&Msg::EchoFailed { reason: i18n.label(without).to_string() }).to_string();
+        let screen = s.d.screen();
+        assert!(screen.contains(&row), "{lang:?}: {row:?} in\n{}", demo::mask_hangul(&screen));
+    }
+    let en = I18n::new(Lang::En);
+    assert_eq!(en.label(Label::SendNotAllowedAlso), "Slack does not allow posting here: try without Also send");
+}
+
+#[test]
 fn the_first_send_question_says_a_reply_goes_to_the_conversation_too_and_no_keeps_it_on() {
     let mut s = Scripted::asking();
     let thread = replying(&mut s);

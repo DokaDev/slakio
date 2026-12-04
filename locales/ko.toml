@@ -896,6 +896,7 @@
 "send.archived" = "보관된 채널이라 보내지 않았습니다"
 "send.thread_locked" = "잠긴 스레드라 보내지 않았습니다"
 "send.not_allowed" = "Slack이 여기에 쓰는 것을 허용하지 않습니다"
+"send.not_allowed_also" = "Slack이 여기에 쓰기를 막았습니다: 함께 보내기를 끄세요"
 "send.read_again" = "이 대화를 다시 읽어야 했습니다: 이제 다시 보낼 수 있습니다"
 "send.too_long" = "{over}자 초과입니다"
 "send.refused" = "Slack이 메시지를 거부했습니다 ({code})"
