@@ -393,3 +393,43 @@ fn an_edited_or_replied_frame_keeps_the_inner_client_msg_id() {
         "client_msg_id": {"x": 1}});
     assert_eq!(of_id(bad).0, None, "read, with no id");
 }
+
+/// A live message names its thread's own message as its parent, as its frame's thread: a reply,
+/// a reply also sent to the channel and an edit of one; a new message, a thread's own message, a
+/// thread whose replies changed and a reply whose `thread_ts` cannot be read have none.
+#[test]
+fn a_live_reply_names_its_thread_as_parent_and_others_none() {
+    let root = Some(Ts(1_000_001));
+    let of_parent = |v: serde_json::Value| match of(&v) {
+        Frame::Message { message, thread, .. } => {
+            assert_eq!(message.parent, thread, "the frame's thread and the message's parent agree: {v}");
+            message.parent
+        }
+        other => panic!("{other:?}"),
+    };
+    let new = json!({"type": "message", "channel": "C1", "user": "U2", "text": "hi", "ts": "1.000001"});
+    assert_eq!(of_parent(new), None);
+    let own = json!({"type": "message", "channel": "C1", "user": "U2", "text": "parent", "ts": "1.000001",
+        "thread_ts": "1.000001"});
+    assert_eq!(of_parent(own), None, "a thread's own message");
+    let reply = json!({"type": "message", "channel": "C1", "user": "U2", "text": "re", "ts": "2.000000",
+        "thread_ts": "1.000001"});
+    assert_eq!(of_parent(reply), root);
+    let broadcast = json!({"type": "message", "subtype": "thread_broadcast", "channel": "C1", "user": "U2",
+        "text": "also", "ts": "3.000000", "thread_ts": "1.000001",
+        "root": {"type": "message", "ts": "1.000001", "user": "U2", "text": "root", "thread_ts": "1.000001"}});
+    assert_eq!(of_parent(broadcast), root);
+    let edit = json!({"type": "message", "subtype": "message_changed", "channel": "C1", "hidden": true,
+        "ts": "9.000000", "message": {"subtype": "thread_broadcast", "user": "U2", "text": "fixed",
+            "ts": "3.000000", "thread_ts": "1.000001", "edited": {"user": "U2", "ts": "9.000000"}}});
+    assert_eq!(of_parent(edit), root, "an edit of a reply also sent to the channel");
+    let replied = json!({"type": "message", "subtype": "message_replied", "channel": "C1", "hidden": true,
+        "ts": "3.000000", "thread_ts": "1.000001", "message": {"user": "U2", "text": "parent", "ts": "1.000001",
+            "thread_ts": "1.000001", "reply_count": 2, "latest_reply": "3.000000"}});
+    assert_eq!(of_parent(replied), None, "the thread's own message, whose replies changed");
+    for bad in [json!(1), json!("soon"), json!({"ts": "1.000001"})] {
+        let v = json!({"type": "message", "channel": "C1", "user": "U2", "text": "odd", "ts": "4.000000",
+            "thread_ts": bad});
+        assert_eq!(of_parent(v), None, "read, with no parent");
+    }
+}

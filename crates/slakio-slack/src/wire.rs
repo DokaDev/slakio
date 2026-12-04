@@ -428,6 +428,9 @@ pub struct Message {
     /// read, a valid one kept ([`slakio_core::model::ClientMsgId::parse`]).
     #[serde(default, deserialize_with = "loose")]
     pub client_msg_id: Option<String>,
+    /// Its thread's own message's ts: another's for a reply, its own for that message itself.
+    #[serde(default, deserialize_with = "loose")]
+    pub thread_ts: Option<String>,
 }
 
 /// A file shared with a message: what its card shows, and where it is downloaded from.

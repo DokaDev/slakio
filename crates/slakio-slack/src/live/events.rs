@@ -120,7 +120,8 @@ fn message(v: &Value, me: Option<&UserId>) -> Option<Frame> {
     let mention = mentions(raw.text.as_deref().unwrap_or_default(), me);
     let (mut messages, bots) = read(vec![raw], me);
     let message = messages.pop()?;
-    let thread = ts_of(inner, "thread_ts").filter(|t| *t != message.ts);
+    // Its thread, as the message read names it (a thread's own message is no reply).
+    let thread = message.parent;
     let broadcast = inner.get("subtype").and_then(Value::as_str) == Some("thread_broadcast");
     Some(Frame::Message { conversation, thread, broadcast, changed, mention, message, bots })
 }
