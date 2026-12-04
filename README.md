@@ -151,8 +151,11 @@ images, and settings. This README only lists what works; it will grow with each 
     reacts (or takes yours back) and closes it. `m` starts the actions on the selected message,
     and a moment later a guide lists what may follow: `m 1`, `m 2` and `m 3` react with the
     three emoji you use most (bare digits never react), `m e` opens the picker, `m Enter` the
-    thread, `m c` copies a link to the message when slakio knows the workspace's address (`c`
-    alone too), `m y` copies the message, `m w` lists who reacted when it has reactions (`w`
+    thread, `m r` opens the thread (or goes to it where it is open) and puts you in its composer
+    to reply, sending nothing (not in a thread pane, not on Slack's notices, and hidden while
+    messages may not be sent or where you cannot post), `m c` copies a link to the message
+    when slakio knows the workspace's address (`c` alone too), `m y` copies the message,
+    `m w` lists who reacted when it has reactions (`w`
     alone does what `K` does), `m o` opens its link, `m f` downloads its file and `m u` undoes the last
     reaction, each offered only where it applies; `m m`, or a right-click on a message (which
     also selects it and never reacts), opens a small menu of the same actions at the message
