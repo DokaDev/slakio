@@ -13,7 +13,9 @@
 //! release within [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away
 //! (until it says it got it back, or a key or a paste comes: only the window with the focus gets
 //! those); and where the terminal never says when it gets or loses the focus, the first press
-//! after [`IDLE`] without any input (the click that brought the window forward).
+//! after [`IDLE`] without any input (the click that brought the window forward). So does what a
+//! hand never does: a press in pasted input, or a release read in pasted input or together with
+//! its press ([`App::released_apart`]).
 
 use super::LINK_SETTLE;
 use crate::app::pane::Tip;
@@ -41,13 +43,15 @@ pub(in crate::app) struct Chip {
 }
 
 /// A left-button press on a chip at `at`, not let go yet: `armed` when it may write on its
-/// release; `mine` whether the user's own reaction was on its emoji then.
+/// release; `mine` whether the user's own reaction was on its emoji then; `burst` the input it
+/// was read in.
 #[derive(Clone, Debug)]
 struct Press {
     chip: Chip,
     at: Instant,
     armed: bool,
     mine: Option<bool>,
+    burst: u64,
 }
 
 /// The presses on chips, the terminal's focus and when the last input came.
@@ -106,11 +110,12 @@ impl App {
         let settled = chip.as_ref().is_some_and(|c| self.chips_settled(c.pane, now));
         let down = kind == MouseEventKind::Down(MouseButton::Left);
         let mine = chip.as_ref().filter(|_| down).and_then(|c| self.chip_mine(c));
+        let (pasted, burst) = (self.pasted_input(), self.burst.id);
         let c = &mut self.pointer.clicks;
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = c.fresh(now) && c.focused(now) && settled;
-                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine });
+                let armed = !pasted && c.fresh(now) && c.focused(now) && settled;
+                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine, burst });
             }
             MouseEventKind::Up(MouseButton::Left) => {}
             MouseEventKind::Moved if c.press.as_ref().is_some_and(|p| Some(&p.chip) == chip.as_ref()) => {}
@@ -128,15 +133,14 @@ impl App {
         }
         let last = self.pointer.clicks.released.replace((now, press.chip.clone()));
         let repeat = last.is_some_and(|(t, c)| c == press.chip && now.duration_since(t) <= DOUBLE_CLICK);
-        let focused = self.pointer.clicks.focused(now);
+        let hand = self.pointer.clicks.focused(now) && self.released_apart(press.burst);
         // The user's own reaction on it came or went since the press (an echo, an answer).
         let flipped = self.chip_mine(&press.chip) != press.mine;
         let Chip { pane, ts, index, name } = press.chip;
         // Drawn at the same moment as the press or later: the press was not armed then, or the
         // chips changed under it.
         let moved = self.work.pane(pane).and_then(|p| p.chips_moved.get()).is_some_and(|t| t >= press.at);
-        if !press.armed || repeat || !mods.is_empty() || !focused || moved || flipped || !self.chips_settled(pane, now)
-        {
+        if !press.armed || repeat || !mods.is_empty() || !hand || moved || flipped || !self.chips_settled(pane, now) {
             return false;
         }
         // With reactions off a click on a chip only selects, as it always did.

@@ -14,7 +14,7 @@ mod pictures;
 mod scripted;
 
 use pictures::{booted, cells, drawn, frame, reactions, text_at};
-use ratatui::crossterm::event::{Event as Term, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Event, Request};
 use slakio_core::emoji_name::EmojiName;
@@ -532,6 +532,47 @@ fn a_press_on_a_quick_reaction_right_after_focus_gained_writes_nothing_however_l
     settle(&mut s);
     click(&mut s, (q1.x0, q1.y));
     assert_eq!(writes(&s), [("eyes".to_string(), true)], "a click well after the focus came back writes");
+}
+
+/// A click no hand makes: what it is, the read with its press, and the read with its release when
+/// it comes apart.
+type Case = (&'static str, Vec<Term>, Option<Vec<Term>>);
+
+/// `events` read in one burst, run as the binary's loop runs them: taken whole, then an event a
+/// turn, the backend's turn and a frame between, all at the time they were read.
+fn read_together(s: &mut Scripted, events: Vec<Term>) {
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+#[test]
+fn a_quick_reaction_pressed_and_let_go_in_one_read_or_with_a_paste_writes_nothing() {
+    let q1 = item(&ready(), Q1);
+    let left = |kind| Term::Mouse(MouseEvent { kind, column: q1.x0, row: q1.y, modifiers: KeyModifiers::NONE });
+    let (down, up) = (left(MouseEventKind::Down(MouseButton::Left)), left(MouseEventKind::Up(MouseButton::Left)));
+    let paste = Term::Paste(" pasted".into());
+    // What a hand never does: typed or pasted bytes, read together; the press, then the release
+    // in a read of its own 300 ms later, where there is one.
+    let cases: [Case; 3] = [
+        ("a press and its release read together", vec![down.clone(), up.clone()], None),
+        ("a bracketed paste and a click", vec![paste.clone(), down.clone(), up.clone()], None),
+        ("a press read with a bracketed paste", vec![paste, down], Some(vec![up])),
+    ];
+    for (case, press, release) in cases {
+        let mut s = ready();
+        read_together(&mut s, press);
+        if let Some(release) = release {
+            s.d.now += Duration::from_millis(300);
+            read_together(&mut s, release);
+        }
+        assert!(writes(&s).is_empty(), "{case}: {:?}", writes(&s));
+        settle(&mut s);
+        click(&mut s, (q1.x0, q1.y));
+        assert_eq!(writes(&s), [("eyes".to_string(), true)], "{case}: then a click writes");
+    }
 }
 
 #[test]

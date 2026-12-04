@@ -8,9 +8,11 @@
 //! release within [`LINK_SETTLE`] of the button coming or moving, or within [`STRIP_SETTLE`] of it
 //! coming before the press (or since it); a press or a release just after the terminal got the
 //! focus back or while it is away; the first press after a long idle where the terminal says
-//! nothing of the focus; and a second release within a double click's time. A key, a paste, the
-//! focus going or coming, or a question coming up ends the press: a click while a question is up
-//! answers nothing, and a press made before one never sends after it.
+//! nothing of the focus; and a second release within a double click's time. Nor does what a hand
+//! never does: a press in pasted input, or a release read in pasted input or together with its
+//! press ([`App::released_apart`]). A key, a paste, the focus going or coming, or a question
+//! coming up ends the press: a click while a question is up answers nothing, and a press made
+//! before one never sends after it.
 
 use super::LINK_SETTLE;
 use super::strip::STRIP_SETTLE;
@@ -20,12 +22,14 @@ use ratatui::layout::Position;
 use slakio_core::layout::PaneId;
 use std::time::Instant;
 
-/// A left press on a pane's Send button, not let go yet: `armed` when it may send on its release.
+/// A left press on a pane's Send button, not let go yet: `armed` when it may send on its release;
+/// `burst` the input it was read in.
 #[derive(Clone, Copy, Debug)]
 struct Press {
     pane: PaneId,
     at: Instant,
     armed: bool,
+    burst: u64,
 }
 
 /// The press on a Send button, and the last release on the button pressed: when, and whose.
@@ -57,8 +61,10 @@ impl App {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let c = &self.pointer.clicks;
-                let armed = on.is_some_and(|id| c.fresh(now) && c.focused(now) && self.send_settled(id, now));
-                let press = on.filter(|_| mods.is_empty()).map(|pane| Press { pane, at: now, armed });
+                let hand = !self.pasted_input() && c.fresh(now) && c.focused(now);
+                let armed = on.is_some_and(|id| hand && self.send_settled(id, now));
+                let burst = self.burst.id;
+                let press = on.filter(|_| mods.is_empty()).map(|pane| Press { pane, at: now, armed, burst });
                 self.pointer.send.press = press;
             }
             MouseEventKind::Up(MouseButton::Left) => {}
@@ -83,8 +89,8 @@ impl App {
             t >= press.at || press.at.duration_since(t) < STRIP_SETTLE || now.duration_since(t) < STRIP_SETTLE
         });
         let moved = p.send_moved.get().is_some_and(|t| t >= press.at);
-        let focused = self.pointer.clicks.focused(now);
-        if !press.armed || repeat || came || moved || !focused || !self.send_settled(press.pane, now) {
+        let hand = self.pointer.clicks.focused(now) && self.released_apart(press.burst);
+        if !press.armed || repeat || came || moved || !hand || !self.send_settled(press.pane, now) {
             return false;
         }
         self.set_focus(Focus::on(press.pane));

@@ -1,12 +1,13 @@
 //! A click on a composer's Send button (`↵ Send`) with the real binary in a pseudo terminal,
 //! against the tests' fake Slack: it sends as `Enter` does, so the first send in the workspace
 //! asks first; a click on the button while that question is up sends nothing; the question's
-//! `Enter` then sends the text once. Unix only.
+//! `Enter` then sends the text once. Text and a click written together, as pasted bytes bring
+//! them, send nothing and ask nothing. Unix only.
 //!
 //! Input is written as a person types it: at most three keys a write (a longer burst reads as
-//! pasted), each piece waited for on screen; a click is a press and a release in one write. When
-//! `script` cannot start, the test prints a visible `SKIPPED` line and passes; with
-//! `SLAKIO_REQUIRE_PTY=1` it fails instead.
+//! pasted), each piece waited for on screen; a click is a press, then its release in a later
+//! write, as a hand lets go. When `script` cannot start, the test prints a visible `SKIPPED`
+//! line and passes; with `SLAKIO_REQUIRE_PTY=1` it fails instead.
 #![cfg(unix)]
 
 #[path = "support/pty.rs"]
@@ -88,10 +89,13 @@ fn holds_for_a_while(what: &str, still: impl Fn() -> bool) {
     }
 }
 
-/// A left click at cell `(x, y)` (from 0), as the terminal reports it.
+/// A left click at cell `(x, y)` (from 0), as the terminal reports a hand's: the press, then the
+/// release in a later write.
 fn click(run: &mut Run, (x, y): (usize, usize)) {
     let (x, y) = (x + 1, y + 1);
-    run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
+    run.type_bytes(format!("\x1b[<0;{x};{y}M").as_bytes());
+    std::thread::sleep(Duration::from_millis(100));
+    run.type_bytes(format!("\x1b[<0;{x};{y}m").as_bytes());
 }
 
 /// The pointer moved onto cell `(x, y)` (from 0), as the terminal reports it: input, so a click
@@ -121,23 +125,29 @@ fn type_text(run: &mut Run, text: &str) {
     }
 }
 
+/// `#deploys` opened from the list, `text` typed in its composer, its Send button settled: the
+/// button's cell.
+fn written(run: &mut Run, text: &str) -> (usize, usize) {
+    run.wait_for("the list", |t| t.contains("deploys"));
+    let screen = run.output();
+    let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains("deploys")).expect("the row");
+    click(run, (line[..line.find("deploys").unwrap()].chars().count() + 1, row));
+    run.wait_for("its first page", |t| t.contains("Message #deploys") && !t.contains("Loading"));
+    run.type_bytes(b"i");
+    run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY) && !t.contains(SEND));
+    type_text(run, text);
+    run.wait_for("the Send button", |t| t.lines().any(|l| l.contains(text) && l.contains(SEND)));
+    // Past the button's settle.
+    std::thread::sleep(Duration::from_millis(600));
+    button(run, text)
+}
+
 #[test]
 fn a_click_on_send_asks_the_first_send_question_and_a_click_while_it_is_up_sends_nothing() {
     let m = Machine::new("first");
     let Some(mut run) = m.start() else { return };
-    // `#deploys` opened from the list, written in.
-    run.wait_for("the list", |t| t.contains("deploys"));
-    let screen = run.output();
-    let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains("deploys")).expect("the row");
-    click(&mut run, (line[..line.find("deploys").unwrap()].chars().count() + 1, row));
-    run.wait_for("its first page", |t| t.contains("Message #deploys") && !t.contains("Loading"));
-    run.type_bytes(b"i");
-    run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY) && !t.contains(SEND));
-    type_text(&mut run, "zq clicked");
-    run.wait_for("the Send button", |t| t.lines().any(|l| l.contains("zq clicked") && l.contains(SEND)));
-    // Past the button's settle; the pointer onto it, then the click.
-    std::thread::sleep(Duration::from_millis(600));
-    let at = button(&run, "zq clicked");
+    // The pointer onto the button, then the click.
+    let at = written(&mut run, "zq clicked");
     point(&mut run, at);
     click(&mut run, at);
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
@@ -154,6 +164,31 @@ fn a_click_on_send_asks_the_first_send_question_and_a_click_while_it_is_up_sends
     run.wait_for("sent, the composer empty", |t| {
         t.contains("zq clicked") && !t.contains("Sending\u{2026}") && !t.contains(SEND) && !t.contains(FIRST_SEND)
     });
+    holds_for_a_while("sent once", || m.posts() == 1);
+    run.type_bytes(b"\x1b");
+    run.wait_for("Normal mode", |t| t.contains("NORMAL"));
+    run.quit();
+}
+
+#[test]
+fn text_and_a_click_on_send_written_together_send_nothing_and_ask_nothing() {
+    let m = Machine::new("together");
+    let Some(mut run) = m.start() else { return };
+    let at = written(&mut run, "zq typed");
+    point(&mut run, at);
+    // Text, a press and its release on the button in one write, as pasted bytes bring them.
+    let (x, y) = (at.0 + 1, at.1 + 1);
+    run.type_bytes(format!(" evil\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
+    run.wait_for("the text in the composer", |t| t.contains("zq typed evil"));
+    holds_for_a_while("nothing sent, nothing asked", || m.posts() == 0 && !run.output().contains(FIRST_SEND));
+    // A click: the first send's question; its yes sends the text, once.
+    point(&mut run, at);
+    click(&mut run, at);
+    run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
+    std::thread::sleep(Duration::from_millis(400));
+    run.type_bytes(b"\r");
+    wait_until("posted", || m.posts() == 1);
+    assert_eq!(m.fake.posts()[0].1["text"].as_str(), Some("zq typed evil"));
     holds_for_a_while("sent once", || m.posts() == 1);
     run.type_bytes(b"\x1b");
     run.wait_for("Normal mode", |t| t.contains("NORMAL"));

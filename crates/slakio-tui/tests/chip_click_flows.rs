@@ -362,6 +362,50 @@ fn a_press_right_after_focus_gained_only_selects_however_late_the_release() {
     assert_eq!(writes(&s), [("tada".to_string(), true)], "a click well after the focus came back writes");
 }
 
+/// A click no hand makes: what it is, the read with its press, and the read with its release when
+/// it comes apart.
+type Case = (&'static str, Vec<Term>, Option<Vec<Term>>);
+
+/// `events` read in one burst, run as the binary's loop runs them: taken whole, then an event a
+/// turn, the backend's turn and a frame between, all at the time they were read.
+fn read_together(s: &mut Scripted, events: Vec<Term>) {
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+#[test]
+fn a_press_and_its_release_read_together_or_with_a_paste_write_nothing() {
+    let tada = chip(&ready(true), 0);
+    let left = |b| {
+        let kind = MouseEventKind::Down(MouseButton::Left);
+        let kind = if b { kind } else { MouseEventKind::Up(MouseButton::Left) };
+        Term::Mouse(MouseEvent { kind, column: tada.x0 + 1, row: tada.y, modifiers: KeyModifiers::NONE })
+    };
+    let (down, up, paste) = (left(true), left(false), Term::Paste(" pasted".into()));
+    // What a hand never does: typed or pasted bytes, read together; the press, then the release
+    // in a read of its own 300 ms later, where there is one.
+    let cases: [Case; 3] = [
+        ("a press and its release read together", vec![down.clone(), up.clone()], None),
+        ("a bracketed paste and a click", vec![paste.clone(), down.clone(), up.clone()], None),
+        ("a press read with a bracketed paste", vec![paste, down], Some(vec![up])),
+    ];
+    for (case, press, release) in cases {
+        let mut s = ready(true);
+        read_together(&mut s, press);
+        if let Some(release) = release {
+            s.d.now += Duration::from_millis(300);
+            read_together(&mut s, release);
+        }
+        assert_eq!(writes(&s), [], "{case}");
+        wait(&mut s, LATER);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s), [("tada".to_string(), true)], "{case}: then a click writes");
+    }
+}
+
 #[test]
 fn without_focus_events_the_first_press_after_2s_idle_only_selects() {
     let mut s = ready(true);

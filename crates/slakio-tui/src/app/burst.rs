@@ -57,6 +57,8 @@ pub(crate) struct Burst {
     pub(crate) id: u64,
     /// It reads as pasted text.
     pub(crate) paste: bool,
+    /// It holds a bracketed paste.
+    pub(crate) bracketed: bool,
     /// When the last pasted burst was read, then when its last event ran.
     pub(crate) paste_at: Option<Instant>,
     /// The key being handled is not the first of the keys one Hangul jamo or syllable stands
@@ -166,6 +168,7 @@ impl App {
         debug_assert!(self.burst.left.events.is_empty(), "the burst before ran whole");
         let read = read(&events);
         self.begin_burst(read, now);
+        self.burst.bracketed = events.iter().any(|ev| matches!(ev, Event::Paste(_)));
         let send_at = match read {
             Read::SendAt(e) if !self.burst.paste => Some(e),
             _ => None,
@@ -197,7 +200,7 @@ impl App {
             if self.burst.paste {
                 self.burst.paste_at = Some(now);
             }
-            (self.burst.paste, self.burst.typed_on) = (false, false);
+            (self.burst.paste, self.burst.bracketed, self.burst.typed_on) = (false, false, false);
         }
         changed
     }
@@ -207,6 +210,21 @@ impl App {
     pub(super) fn enter_is_pasted(&self) -> bool {
         let from = self.burst.left.from.as_ref();
         self.burst.paste || from.is_some_and(|t| self.work.focused().map(|p| &p.target) != Some(t))
+    }
+
+    /// The input of the burst being handled is pasted: it reads as pasted, or it holds a
+    /// bracketed paste. A press on what writes (a Send button, a reaction chip, a quick
+    /// reaction) in it is never armed.
+    pub(super) fn pasted_input(&self) -> bool {
+        self.burst.paste || self.burst.bracketed
+    }
+
+    /// A release now of a press read in burst `pressed` is a hand's: read in a later burst than
+    /// the press, in no pasted input. Bytes typed or pasted bring a press and its release in one
+    /// read; a hand lets go in a later one (one a busy loop read together with its press does
+    /// nothing, and is clicked again).
+    pub(super) fn released_apart(&self, pressed: u64) -> bool {
+        !self.pasted_input() && self.burst.id != pressed
     }
 
     /// A new burst that reads `read`, at `now`.

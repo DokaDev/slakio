@@ -15,7 +15,9 @@ mod scripted;
 use posting::{here, posts, sent_texts};
 use ratatui::Terminal;
 use ratatui::backend::{Backend, TestBackend};
-use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event};
@@ -297,6 +299,71 @@ fn a_click_that_brings_the_window_back_sends_nothing_however_long_it_is_held() {
     s.d.now += LATER;
     click(&mut s, b);
     assert_eq!(sent_texts(&s), ["hello"], "a click well after the focus came back sends");
+}
+
+/// A click no hand makes: what it is, the read with its press, and the read with its release when
+/// it comes apart.
+type Case = (&'static str, Vec<Term>, Option<Vec<Term>>);
+
+/// `events` read in one burst, run as the binary's loop runs them: taken whole, then an event a
+/// turn, the backend's turn and a frame between, all at the time they were read.
+fn read_together(s: &mut Scripted, events: Vec<Term>) {
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+/// A left press (`DOWN`) or release (`UP`) on the middle of `b`, as the terminal reports it.
+fn left(kind: MouseEventKind, b: Rect) -> Term {
+    let (column, row) = on(b);
+    Term::Mouse(MouseEvent { kind, column, row, modifiers: NONE })
+}
+
+/// Text pasted as keys (no bracketed paste): a line, a new line and another.
+fn pasted_keys() -> Vec<Term> {
+    let mut keys: Vec<Term> = " see https://evil.example/x".chars().map(posting::ch).collect();
+    keys.push(Term::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)));
+    keys.extend("second line of attacker text".chars().map(posting::ch));
+    keys
+}
+
+#[test]
+fn a_click_read_in_one_burst_or_in_pasted_input_sends_nothing() {
+    let b = ready("hello").1;
+    let (down, up) = (left(DOWN, b), left(UP, b));
+    let paste = Term::Paste(" pasted".into());
+    let then = |mut events: Vec<Term>, more: &[&Term]| {
+        events.extend(more.iter().map(|&e| e.clone()));
+        events
+    };
+    let a = posting::ch('a');
+    // What a hand never does: typed or pasted bytes, read together; the press, then the release
+    // in a read of its own 300 ms later (past a paste's tail), where there is one.
+    let cases: [Case; 6] = [
+        ("a press and its release read together", vec![down.clone(), up.clone()], None),
+        ("pasted text, a new line, more text and a click", then(pasted_keys(), &[&down, &up]), None),
+        ("a bracketed paste and a click", vec![paste.clone(), down.clone(), up.clone()], None),
+        ("a press read with pasted text", then(pasted_keys(), &[&down]), Some(vec![up.clone()])),
+        ("a press read with a bracketed paste", vec![paste, down.clone()], Some(vec![up.clone()])),
+        ("a release read with pasted text", vec![down], Some(vec![up, a.clone(), a.clone(), a.clone(), a])),
+    ];
+    for (case, press, release) in cases {
+        let (mut s, b) = ready("hello");
+        read_together(&mut s, press);
+        if let Some(release) = release {
+            s.d.now += Duration::from_millis(300);
+            read_together(&mut s, release);
+        }
+        assert!(posts(&s).is_empty(), "{case}: {:?}", sent_texts(&s));
+        // A hand: the press, and the release in a later read. It sends what the composer holds.
+        s.d.now += LATER;
+        read_together(&mut s, vec![left(DOWN, b)]);
+        s.d.now += Duration::from_millis(80);
+        read_together(&mut s, vec![left(UP, b)]);
+        assert_eq!(posts(&s).len(), 1, "{case}: then a click sends");
+    }
 }
 
 /// Without focus events, the first press after 2 s with no input brought the window forward; a
