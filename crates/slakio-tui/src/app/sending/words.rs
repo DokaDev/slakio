@@ -21,6 +21,10 @@ const SLOW_DOWN: u64 = 30;
 /// Slack's codes that say the user is not in the conversation, or it is not there.
 const NOT_IN: &[&str] = &["not_in_channel", "channel_not_found", "duplicate_channel_not_found"];
 
+/// Slack's code that says the thread is locked: no reply may be posted in it (`thread_locked`
+/// alone is no code Slack documents for a post: such a post is not known to be refused).
+const THREAD_LOCKED: &str = "restricted_action_thread_locked";
+
 /// Slack's codes that say posting is not allowed there (or not for this user).
 const NOT_ALLOWED: &[&str] = &[
     "access_denied",
@@ -33,7 +37,6 @@ const NOT_ALLOWED: &[&str] = &[
     "restricted_action",
     "restricted_action_non_threadable_channel",
     "restricted_action_read_only_channel",
-    "restricted_action_thread_locked",
     "restricted_action_thread_only_channel",
     "team_access_not_granted",
 ];
@@ -59,6 +62,7 @@ pub(super) fn refused(kind: &FailKind, detail: &str, env: bool) -> Msg {
         FailKind::ReadOnly => Label::SendNotAllowed,
         FailKind::Api { code } if NOT_IN.contains(&code.as_str()) => Label::SendNotIn,
         FailKind::Api { code } if code == "is_archived" => Label::SendArchived,
+        FailKind::Api { code } if code == THREAD_LOCKED => Label::SendThreadLocked,
         FailKind::Api { code } if NOT_ALLOWED.contains(&code.as_str()) => Label::SendNotAllowed,
         FailKind::Api { code } => {
             let code = crate::text::clip(Remote::new(code).line().as_str(), CODE_MAX);

@@ -1,4 +1,5 @@
 use super::*;
+use slakio_core::i18n::{I18n, Lang};
 use std::time::Duration;
 
 fn api(code: &str) -> FailKind {
@@ -33,7 +34,8 @@ fn each_refusal_is_said_by_its_family() {
         (api("channel_not_found"), "", false, label(Label::SendNotIn)),
         (api("is_archived"), "", false, label(Label::SendArchived)),
         (api("restricted_action_read_only_channel"), "", false, label(Label::SendNotAllowed)),
-        (api("restricted_action_thread_locked"), "", false, label(Label::SendNotAllowed)),
+        (api("restricted_action_thread_locked"), "", false, label(Label::SendThreadLocked)),
+        (api("restricted_action_thread_only_channel"), "", false, label(Label::SendNotAllowed)),
         (api("msg_too_long"), "", false, Msg::SendRefused { code: "msg_too_long".to_string() }),
         (FailKind::Auth, "", false, label(Label::FailAuth)),
     ];
@@ -44,6 +46,17 @@ fn each_refusal_is_said_by_its_family() {
     assert_eq!(refused(&slow, "", false), Msg::SendSlowDown { secs: "12".to_string() });
     let slow = FailKind::RateLimited { retry_after: None };
     assert_eq!(refused(&slow, "", false), Msg::SendSlowDown { secs: "30".to_string() });
+    // A locked thread says so in its own words, in each language, never as posting not allowed.
+    let locked = refused(&api("restricted_action_thread_locked"), "", false);
+    let en = I18n::new(Lang::En);
+    assert_eq!(en.msg(&locked), "This thread is locked: nothing was sent");
+    for lang in [Lang::En, Lang::Ko] {
+        let i18n = I18n::new(lang);
+        let says = i18n.msg(&locked);
+        assert_eq!(says, i18n.label(Label::SendThreadLocked), "{lang:?}");
+        assert_ne!(says, i18n.label(Label::SendNotAllowed), "{lang:?}");
+        assert!(lang == Lang::En || says != en.msg(&locked), "{lang:?} has words of its own");
+    }
 }
 
 #[test]

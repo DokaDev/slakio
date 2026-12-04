@@ -196,6 +196,7 @@ fn row_reason(why: &Msg) -> Msg {
         Msg::SendSlowDown { .. } => Label::EchoSlowDown,
         Msg::Label(Label::SendNotIn) => Label::EchoNotIn,
         Msg::Label(Label::SendArchived) => Label::EchoArchived,
+        Msg::Label(Label::SendThreadLocked) => Label::EchoThreadLocked,
         Msg::Label(Label::SendNetOff) => Label::EchoNetOff,
         Msg::Label(Label::SendUnreached) => Label::EchoUnreached,
         Msg::Label(Label::FailBusy) => Label::EchoBusy,
