@@ -387,7 +387,7 @@ fn with_slakio_writes_off_nothing_is_posted() {
 }
 
 #[test]
-fn the_first_send_asks_once_per_workspace_and_logout_forgets_it() {
+fn the_first_send_asks_once_per_account_and_logout_forgets_it() {
     let m = Machine::new("first-send");
     let Some(mut run) = m.start_with(1, CONFIG, &[]) else { return };
     m.write_in_deploys(&mut run);

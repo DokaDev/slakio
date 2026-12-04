@@ -268,7 +268,7 @@ fn jamo(s: &mut Scripted, text: &str) {
 }
 
 #[test]
-fn the_jamo_for_m_r_reply_in_the_pane_and_in_the_menu() {
+fn the_jamo_for_m_r_run_it_in_the_pane_and_in_the_menu() {
     let mut s = ready();
     let root = selected_ts(&s);
     // The dubeolsik jamo of m and r.
