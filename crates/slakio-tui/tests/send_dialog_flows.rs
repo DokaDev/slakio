@@ -50,7 +50,8 @@ fn the_first_send_in_a_workspace_asks_once_and_esc_sends_nothing_and_asks_again(
     assert_eq!(s.d.app.question(), None);
     assert_eq!(sent_texts(&s), ["first"]);
     assert!(s.d.app.first_send.accepted(&ws), "kept for the workspace");
-    assert_eq!(s.d.app.first_send.take_accepted(), std::slice::from_ref(&ws), "for the binary to write");
+    let me = s.d.app.model.me(&ws).expect("signed in").clone();
+    assert_eq!(s.d.app.first_send.take_accepted(), [(ws.clone(), me)], "for the binary to write, the user's");
     // Asked once: the next one goes.
     s.type_text("second");
     s.keys("enter");

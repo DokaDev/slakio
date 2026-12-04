@@ -29,11 +29,12 @@ impl Scripted {
         s
     }
 
-    /// The first send in every workspace accepted, as in an earlier run.
+    /// The first send in every workspace accepted by the user signed in to it, as in an earlier
+    /// run.
     pub fn accept_first_sends(&mut self) {
-        let ids: Vec<_> = self.d.app.model.workspaces().iter().map(|w| w.id.clone()).collect();
-        for ws in ids {
-            self.d.app.first_send.read(&ws, true);
+        let ids: Vec<_> = self.d.app.model.workspaces().iter().map(|w| (w.id.clone(), w.me.clone())).collect();
+        for (ws, me) in ids {
+            self.d.app.first_send.read(&ws, &me, true);
         }
     }
 

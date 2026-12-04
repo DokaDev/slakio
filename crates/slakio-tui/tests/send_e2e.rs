@@ -2,7 +2,7 @@
 //! text typed in the composer reaches the fake once, escaped, as typed (Korean committed with the
 //! Enter too), a reply under its thread; a post whose answer is lost is read back and never sent
 //! twice; `SLAKIO_WRITES=off` and the setting send nothing; the first send asks once per
-//! workspace until a logout; a paste never sends and never carries a control character; a
+//! account in each workspace until a logout; a paste never sends and never carries a control character; a
 //! broadcast goes only once confirmed; nothing typed or sent is written to disk. Unix only.
 //!
 //! Input is written as a person types it: a burst of more than three keys reads as pasted, so
@@ -111,9 +111,15 @@ impl Machine {
         c.expect("#deploys").id.as_str().to_string()
     }
 
-    /// The flag of the first send in the fake's workspace.
+    /// The flag of the first send of the user signed in to the fake's workspace.
     fn flag(&self) -> PathBuf {
-        self.dir.join("state").join("slakio").join("first-send").join(self.team())
+        let me = &self.world.snapshot().workspaces[0].me;
+        self.flags().join(format!("{}.{me}", self.team()))
+    }
+
+    /// The folder of the first-send flags.
+    fn flags(&self) -> PathBuf {
+        self.dir.join("state").join("slakio").join("first-send")
     }
 
     /// `#deploys` opened from the list, its first page in, the keyboard in its composer.
@@ -391,6 +397,7 @@ fn the_first_send_asks_once_per_workspace_and_logout_forgets_it() {
     normal(&mut run);
     run.quit();
     assert_eq!(std::fs::read(m.flag()).unwrap(), b"accepted\n", "the yes kept, and nothing else");
+    assert!(!m.flags().join(m.team()).exists(), "kept for the user, not the whole workspace");
     // The next run sends at once: nothing asked.
     let Some(mut run) = m.start_with(2, CONFIG, &[]) else { return };
     m.write_in_deploys(&mut run);
@@ -404,6 +411,12 @@ fn the_first_send_asks_once_per_workspace_and_logout_forgets_it() {
     // Signed out: the yes goes with the sign-in; signed in again, the first send asks again.
     assert!(m.logout().contains("Signed out"));
     assert!(!m.flag().exists(), "the flag is removed");
+    // A flag an earlier slakio kept for the whole workspace (in a folder of the user's own) does
+    // not say who said yes: it asks.
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(m.flags())
+        .unwrap();
+    std::fs::write(m.flags().join(m.team()), b"accepted\n").unwrap();
     m.sign_in();
     let Some(mut run) = m.start_with(3, CONFIG, &[]) else { return };
     m.write_in_deploys(&mut run);
