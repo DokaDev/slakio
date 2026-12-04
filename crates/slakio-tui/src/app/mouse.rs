@@ -8,7 +8,7 @@ use super::model::Row;
 use super::{App, DOUBLE_CLICK, Focus, Guide, Overlay, WHEEL_ROWS};
 use crate::action::ShellAction;
 use crate::screen;
-use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 
@@ -24,9 +24,9 @@ impl App {
     /// row opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice:
     /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
     /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
-    /// composer (let go there) sends the reply to the conversation too, or no longer; the wheel
-    /// scrolls what is under it. A move or a drag moves the pointer, and what is under it is
-    /// drawn apart ([`super::hover`]). `true` when the screen changed.
+    /// composer (a plain click by hand, let go there) sends the reply to the conversation too, or
+    /// no longer; the wheel scrolls what is under it. A move or a drag moves the pointer, and what
+    /// is under it is drawn apart ([`super::hover`]). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
         let at = Position { x: m.column, y: m.row };
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
@@ -116,7 +116,7 @@ impl App {
                     | self.chip_release(m.modifiers, chip, now)
                     | self.strip_release(m.modifiers, item.as_ref(), now)
                     | self.send_release(m.modifiers, send, now)
-                    | self.also_release(at, now)
+                    | self.also_release(at, m.modifiers, now)
             }
             // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
             MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
@@ -169,8 +169,10 @@ impl App {
                     self.tab_bar_mouse(m, double);
                 } else if a.work.contains(at) {
                     self.click_work(at, double, now);
-                    // Nor the row under a thread's composer.
-                    self.pointer.also = self.pointer.also.filter(|_| !covered);
+                    // Nor the row under a thread's composer; there only a plain press by hand: no
+                    // modifier, the focus settled, no pasted input.
+                    let hand = m.modifiers.is_empty() && self.pointer.clicks.focused(now) && !self.pasted_input();
+                    self.pointer.also = self.pointer.also.filter(|_| !covered && hand);
                 }
                 true
             }
@@ -192,11 +194,15 @@ impl App {
         true
     }
 
-    /// The left button let go at `at` (at `now`): over the row under a thread's composer it was
-    /// pressed on, the reply goes to the conversation too, or no longer, as the status line says
-    /// (it sends nothing). `false` anywhere else.
-    fn also_release(&mut self, at: Position, now: Instant) -> bool {
-        let Some(id) = self.pointer.also.take() else { return false };
+    /// The left button let go at `at` (`mods` held, at `now`): over the row under a thread's
+    /// composer it was pressed on, with no modifier, in a later read than the press and in no
+    /// pasted input ([`App::released_apart`]), the reply goes to the conversation too, or no
+    /// longer, as the status line says (it sends nothing). `false` anywhere else.
+    fn also_release(&mut self, at: Position, mods: KeyModifiers, now: Instant) -> bool {
+        let Some((id, burst)) = self.pointer.also.take() else { return false };
+        if !mods.is_empty() || !self.released_apart(burst) {
+            return false;
+        }
         let over = self.frame().pane(id).and_then(|p| p.parts.also).is_some_and(|r| r.contains(at));
         let Some(target) = self.work.pane(id).map(|p| p.target.clone()).filter(|_| over) else { return false };
         self.toggle_also_channel(&target, now)
@@ -257,7 +263,7 @@ impl App {
         let settled = pane.links_moved.get().is_none_or(|t| now.duration_since(t) >= LINK_SETTLE);
         // The row under a thread's composer: the release over it decides (`App::also_release`).
         let also = parts.also.is_some_and(|r| r.contains(at));
-        self.pointer.also = also.then_some(layout.id);
+        self.pointer.also = also.then_some((layout.id, self.burst.id));
         // Into the composer only where it may be written in (else why not); on the row under it,
         // as it was; anywhere else, out.
         match parts.input.contains(at).then(|| self.can_compose(&target)) {

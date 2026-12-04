@@ -536,8 +536,9 @@ remembered (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`). That is de
 typed and deleted, typing on over a dialog undone, one of two texts taken back deleted) asks
 again. The marks go only with the text sent (`DraftStore::take`) or with the draft, and the
 message settling as sent keeps them. A thread's draft may also be marked to go to its
-conversation too ("Also send to #general": `Ctrl+T` in its composer or a click on the row under
-it, `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
+conversation too ("Also send to #general": `Ctrl+T` in its composer or a plain click on the row
+under it, as on the Send button: no modifier, the focus settled, no pasted input, the release in
+a later read than the press; `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
 ask about, it goes with the text sent (`DraftStore::take`), and an Edit of a message sent never
 brings it back. Each change says in the status line where the reply goes, in the row's words
 (`App::toggle_also_channel`); a `Ctrl+T` in pasted text changes nothing (`App::enter_is_pasted`);

@@ -1,9 +1,10 @@
 //! What keeps a thread reply's "Also send to #general" from going anywhere the user did not turn
 //! it on for, over a scripted backend: it goes with a sign-in as someone else, and with a thread
 //! pane closed while its reply is empty (a reply with text is kept whole, where it goes too); a
-//! `Ctrl+T` inside pasted text turns nothing on; a press on the row ends with any other press,
-//! one a popup takes too; and while a send question is up, neither `Ctrl+T` nor the row changes
-//! what it sends.
+//! `Ctrl+T` inside pasted text turns nothing on; only a plain click by hand on the row turns it
+//! on or off (none with a modifier, from the click that brings the window back, read with pasted
+//! text or with its release); a press on the row ends with any other press, one a popup takes
+//! too; and while a send question is up, neither `Ctrl+T` nor the row changes what it sends.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -13,7 +14,9 @@ mod posting;
 mod scripted;
 
 use posting::{ch, here, key, posts};
-use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{
+    Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::i18n::Lang;
@@ -173,6 +176,55 @@ fn a_ctrl_t_inside_pasted_text_turns_nothing_on_and_the_next_enter_replies_to_th
     // Typed, it still turns it on.
     s.d.now += HOLD;
     s.keys("ctrl+t");
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn only_a_plain_click_by_hand_turns_the_row_on() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let (x, y) = on(also_row(&s));
+    let left = |kind, modifiers| Term::Mouse(MouseEvent { kind, column: x, row: y, modifiers });
+    let none = KeyModifiers::NONE;
+    // Pasted text and a click on the row read together (more than three characters: pasted).
+    let mut pasted: Vec<Term> = "abcdef".chars().map(ch).collect();
+    pasted.extend([left(DOWN, none), left(UP, none)]);
+    s.burst(pasted);
+    assert!(!s.d.app.also_channel(&thread), "pasted text and a click: {}", s.d.screen());
+    // A press and its release read together, as typed bytes come.
+    s.d.now += HOLD;
+    s.burst(vec![left(DOWN, none), left(UP, none)]);
+    assert!(!s.d.app.also_channel(&thread), "a press and its release read together");
+    // A press read with pasted text, its release in a read of its own past the paste's tail.
+    s.d.now += HOLD;
+    let mut pasted: Vec<Term> = "ghijkl".chars().map(ch).collect();
+    pasted.push(left(DOWN, none));
+    s.burst(pasted);
+    s.d.now += HOLD;
+    s.burst(vec![left(UP, none)]);
+    assert!(!s.d.app.also_channel(&thread), "a press read with pasted text");
+    // A modifier held on the press, or on the release.
+    for m in [KeyModifiers::CONTROL, KeyModifiers::ALT, KeyModifiers::SHIFT] {
+        for (down, up) in [(m, none), (none, m)] {
+            s.d.now += HOLD;
+            s.d.app.handle_event(left(DOWN, down), s.d.now);
+            s.d.app.handle_event(left(UP, up), s.d.now);
+            s.pump();
+            assert!(!s.d.app.also_channel(&thread), "{down:?} on the press, {up:?} on the release");
+        }
+    }
+    // The click that brings the window back: pressed 10 ms after the focus came back.
+    s.d.now += HOLD;
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += Duration::from_millis(10);
+    s.d.app.handle_event(left(DOWN, none), s.d.now);
+    s.d.now += Duration::from_millis(200);
+    s.d.app.handle_event(left(UP, none), s.d.now);
+    s.pump();
+    assert!(!s.d.app.also_channel(&thread), "the click that brought the window back");
+    // A plain click by hand: on.
+    s.d.now += HOLD;
+    click(&mut s, (x, y));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
 }
 
