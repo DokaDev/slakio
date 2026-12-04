@@ -500,12 +500,20 @@ against `slakio-fake` (one fake per workspace, `FakeSlack::start_team`). The HTT
 
 ### Posting
 
-A message or thread reply goes to Slack only from `Enter` in a composer (`App::send_composer`,
-`app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
+A message or thread reply goes to Slack only from `Enter` in a composer or a click on its Send
+button (`App::send_composer`, `app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
 bracketed paste, more than 3 characters on either side of it in one read, a key before it in that
 read that types no character (`Esc`, an arrow, `Tab`, a `Ctrl` or `Alt` chord) or a click, or a
 read within 200 ms of the end of a paste) is a new line, as is one whose read began in another pane than
-the one that has the keyboard when it runs. The app checks, in order, that the composer may be written in
+the one that has the keyboard when it runs. The Send button (`↵ Send`) ends a composer's last row
+while it holds text that may be sent there (`App::may_send`); the text wraps a blank short of it,
+and a composer that would keep fewer than 16 cells of text has none (`screen::beside_send`). A
+click on it (`app/mouse/send.rs`) gives its pane the keyboard and sends as `Enter` does there,
+with the reaction chips' guards: a left press and release on the same button with no modifier,
+not within 400 ms of the button coming or moving nor 150 ms of it coming before the press, not
+just after the terminal got the focus back, not the first press after 2 s with no input where the
+terminal says nothing of the focus, not twice within a double click's time. A key, a paste, the
+focus changing or a question ends a press, and the mouse is ignored while a dialog is up. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as
