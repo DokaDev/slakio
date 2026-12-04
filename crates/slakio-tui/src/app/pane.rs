@@ -101,6 +101,8 @@ pub struct Shown {
     /// The text read as Slack's markup, once, when the message arrives.
     pub body: Vec<Block>,
     pub thread: Option<ThreadSummary>,
+    /// For a reply, its thread's own message ([`Message::parent`]).
+    pub parent: Option<Ts>,
     pub reactions: Vec<ShownReaction>,
     pub edited: bool,
     /// The files it shares (their names sanitised where drawn).
@@ -124,6 +126,7 @@ impl Shown {
             body: crate::mrkdwn::parse(text.as_str()),
             text,
             thread: m.thread,
+            parent: m.parent,
             reactions: m
                 .reactions
                 .iter()

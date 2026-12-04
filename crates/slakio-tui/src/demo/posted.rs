@@ -1,8 +1,9 @@
 //! The demo's posts: each kept in memory the moment it is asked (nothing is sent anywhere) and
 //! answered as applied, with its place, at once; then its copy comes as Slack's live copy of a
 //! message posted would, so it stands in place like in a real workspace. Every page read after
-//! it shows it, and its thread's own message counts a reply. A reply sent to its conversation too
-//! shows there as well (as a message of its own, never a thread's), as Slack shows one.
+//! it shows it, and its thread's own message counts a reply. A reply names its thread; one sent to
+//! its conversation too shows there as well (as a message of its own, never a thread's), as Slack
+//! shows one.
 
 use slakio_core::backend::{
     Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked,
@@ -49,6 +50,10 @@ impl Kept {
             return Posted { request, target, client, outcome, ts: None };
         };
         let ts = Ts(self.newest(world, &target).0 + SECOND);
+        let parent = match &target {
+            Target::Thread { thread, .. } => Some(*thread),
+            Target::Conversation { .. } => None,
+        };
         let message = Message {
             ts,
             user: me,
@@ -60,7 +65,7 @@ impl Kept {
             emoji_pictures: Vec::new(),
             system: None,
             client_msg_id: Some(client),
-            parent: None,
+            parent,
         };
         self.fresh = Some(self.messages.len());
         self.messages.push((target.clone(), message, also_channel));

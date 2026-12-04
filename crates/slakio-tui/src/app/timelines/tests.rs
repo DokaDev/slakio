@@ -77,6 +77,19 @@ fn a_live_message_goes_in_its_place_among_what_is_loaded_only() {
 }
 
 #[test]
+fn a_new_copy_that_does_not_name_its_thread_keeps_the_one_a_reply_is_in() {
+    let mut tl = Timeline::default();
+    tl.add_page(&page("T", false), (50..60).map(msg).collect());
+    tl.items[5].parent = Some(Ts(40));
+    assert!(tl.put_live(msg(55), true));
+    assert_eq!(tl.items[5].parent, Some(Ts(40)), "a reply stays in its thread");
+    let mut moved = msg(55);
+    moved.parent = Some(Ts(41));
+    assert!(tl.put_live(moved, true));
+    assert_eq!(tl.items[5].parent, Some(Ts(41)), "the copy's own word wins");
+}
+
+#[test]
 fn a_reply_counts_once_and_a_deleted_one_comes_off() {
     let mut tl = Timeline::default();
     tl.add_page(&page("T", true), (1..3).map(msg).collect());

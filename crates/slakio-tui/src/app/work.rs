@@ -340,12 +340,13 @@ impl Work {
     }
 
     /// The thread of the active pane's selected message (a conversation's; a thread has no
-    /// threads of its own).
+    /// threads of its own): for a reply shown in the conversation too, the thread it replies in,
+    /// never one under it.
     pub fn selected_thread(&self) -> Option<Target> {
         let pane = self.focused().filter(|p| !p.is_thread())?;
         let tl = self.timeline(pane);
         let m = pane.selected_index(tl).and_then(|i| tl.items.get(i))?;
-        Some(pane.thread_target(m.ts))
+        Some(pane.thread_target(m.parent.unwrap_or(m.ts)))
     }
 
     /// Show `target` in the thread panel of the pane what the list opens goes to (what the panel

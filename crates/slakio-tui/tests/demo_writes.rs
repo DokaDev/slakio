@@ -128,6 +128,7 @@ fn posted(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -
     assert_eq!((&workspace, &conversation, thread), (p.target.workspace(), p.target.conversation(), at));
     assert!(broadcast == also && !changed && !mention);
     assert_eq!((message.ts, message.client_msg_id), (ts, Some(p.client)), "the message kept");
+    assert_eq!(message.parent, at, "a reply names its thread");
     p
 }
 
@@ -240,7 +241,8 @@ fn a_reply_sent_to_its_conversation_too_in_demo_is_read_there_and_in_its_thread_
         let got = page(&mut demo, id, &ws, read);
         let copies: Vec<_> = got.messages.iter().filter(|m| m.ts == ts).collect();
         assert_eq!(copies.len(), 1, "once in the conversation");
-        assert_eq!((copies[0].thread, copies[0].client_msg_id), (None, Some(p.client)), "not a thread's own message");
+        let copy = (copies[0].thread, copies[0].client_msg_id, copies[0].parent);
+        assert_eq!(copy, (None, Some(p.client), Some(root.ts)), "not a thread's own message, it names its thread");
     }
     let main = page(&mut demo, 5, &ws, Command::Around { target: here.clone(), at: root.ts, limit: 28 });
     let counted = main.messages.iter().find(|m| m.ts == root.ts).and_then(|m| m.thread).expect("the root");
