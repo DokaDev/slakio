@@ -165,6 +165,7 @@ impl App {
         let was_away = c.away;
         (c.focus_seen, c.away, c.press) = (true, !gained, None);
         self.pointer.strip.end();
+        self.pointer.send.end();
         let menu = !gained && self.menu.take().is_some();
         if gained {
             self.pointer.clicks.gained = Some(now);
@@ -176,7 +177,7 @@ impl App {
     }
 
     /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
-    /// but the mouse ends a press on a chip, and says the terminal has the focus (one that never
+    /// but the mouse ends a press on a chip (an item of a strip, a Send button), and says the terminal has the focus (one that never
     /// says it got it back would else keep chip clicks from writing for the rest of the run).
     pub(in crate::app) fn input_seen(&mut self, mouse: bool, now: Instant) {
         let c = &mut self.pointer.clicks;
@@ -184,6 +185,7 @@ impl App {
         if !mouse {
             (c.press, c.away) = (None, false);
             self.pointer.strip.end();
+            self.pointer.send.end();
         }
     }
 }

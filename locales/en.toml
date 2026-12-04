@@ -994,6 +994,7 @@
 "composer.shared" = "shared with another organisation"
 "composer.also_channel" = "Also send to {name}"
 "composer.also_conversation" = "Also send to the conversation"
+"composer.send_button" = "↵ Send"
 "help.send_final" = "A sent message cannot be taken back from slakio yet."
 "help.send_keys" = "Enter sends; {newline} adds a new line; a paste never sends."
 "help.send_keys_shift_enter" = "Enter and Shift+Enter send here; {newline} adds a new line; a paste never sends."

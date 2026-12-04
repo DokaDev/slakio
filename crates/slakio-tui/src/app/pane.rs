@@ -259,6 +259,12 @@ pub struct Pane {
     /// were not before, by drawing: a release on one just after only selects its message.
     pub strip_came: Cell<Option<std::time::Instant>>,
     pub strip_moved: Cell<Option<std::time::Instant>>,
+    /// Where its composer's Send button was drawn last (`None`: not drawn), by drawing; when it
+    /// last came, and when it was last drawn where it was not before (coming or going too): a
+    /// release on it just after sends nothing.
+    pub send_spot: Cell<Option<ratatui::layout::Rect>>,
+    pub send_came: Cell<Option<std::time::Instant>>,
+    pub send_moved: Cell<Option<std::time::Instant>>,
     /// When the keyboard last came to it, as a count of its moves (`0`: never): a move by place
     /// prefers the pane it came from.
     pub focused_at: u64,
@@ -307,6 +313,9 @@ impl Pane {
             strip_on: Cell::new(None),
             strip_came: Cell::new(None),
             strip_moved: Cell::new(None),
+            send_spot: Cell::new(None),
+            send_came: Cell::new(None),
+            send_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
             by_date: false,

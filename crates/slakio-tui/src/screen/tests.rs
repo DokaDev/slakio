@@ -88,6 +88,22 @@ fn a_thread_composer_has_the_also_row_under_it_which_goes_first_in_a_low_pane() 
 }
 
 #[test]
+fn the_send_button_ends_the_composers_last_row_and_leaves_its_text_room_or_is_left_out() {
+    // A composer of two lines, 38 cells inside the border: its text 34 cells from x 14.
+    let input = pane_parts(Rect::new(10, 0, 40, 20), 2, false).input;
+    let b = send_button(input, 6).expect("a button");
+    assert_eq!(b, Rect::new(42, 18, 6, 1), "the last row, before the blank at the border");
+    assert_eq!(b.right() + 1, input.right());
+    // The text wraps a blank short of it, while at least 16 cells are left.
+    assert_eq!(beside_send(34, 6), Some(27));
+    assert_eq!((14 + 27, b.x), (41, 42), "a blank between");
+    assert_eq!((beside_send(23, 6), beside_send(22, 6)), (Some(16), None));
+    assert_eq!((beside_send(25, 8), beside_send(24, 8)), (Some(16), None));
+    // No composer, no button.
+    assert_eq!(send_button(pane_parts(Rect::new(0, 0, 40, 4), 1, false).input, 6), None);
+}
+
+#[test]
 fn the_switcher_sits_under_the_chip_inside_the_screen() {
     assert_eq!(switcher(SIZE, 1, 2), Rect::new(1, 1, SWITCHER_WIDTH, 4));
     assert_eq!(switcher(Rect::new(0, 0, 50, 10), 40, 2).right(), 50, "kept on screen");

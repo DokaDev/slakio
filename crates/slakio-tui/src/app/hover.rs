@@ -28,16 +28,20 @@ pub(super) struct Pointer {
     pub strip: super::mouse::strip::Presses,
     /// A press on the row under a thread's composer: its pane, until the button is let go.
     pub also: Option<PaneId>,
+    /// A press on a composer's Send button ([`super::mouse::send`]).
+    pub send: super::mouse::send::Presses,
 }
 
 /// What is under the pointer: a row of the list (the row of an item, for its second line), a
-/// pane's close button, or a message of a pane (whether on its "Show more" row, on its "N replies" link, and the reaction chip
-/// under it, by its number, or the item of its strip of actions, by where it starts: all are
-/// drawn apart). A change of it is what draws the screen again.
+/// pane's close button or its composer's Send button, or a message of a pane (whether on its
+/// "Show more" row, on its "N replies" link, and the reaction chip under it, by its number, or
+/// the item of its strip of actions, by where it starts: all are drawn apart). A change of it is
+/// what draws the screen again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HoverKey {
     List(usize),
     Close(PaneId),
+    Send(PaneId),
     Message(PaneId, usize, bool, bool, Option<usize>, Option<u16>),
 }
 
@@ -90,6 +94,12 @@ impl App {
         self.frame().panes.iter().find(|p| p.close.is_some_and(|c| c.contains(at))).map(|p| p.id)
     }
 
+    /// The pane whose composer's Send button is under the pointer.
+    pub(crate) fn hovered_send(&self) -> Option<PaneId> {
+        let at = self.hover_at()?;
+        self.frame().panes.iter().find(|p| p.parts.send.is_some_and(|b| b.contains(at))).map(|p| p.id)
+    }
+
     /// The message of a pane under the pointer, as last drawn; whether on its "Show more" row,
     /// on its "N replies" link; the reaction chip under it.
     fn hovered_message(&self) -> Option<HoverKey> {
@@ -111,6 +121,7 @@ impl App {
     pub(super) fn hover_key(&self) -> Option<HoverKey> {
         (self.hovered_list_row().map(HoverKey::List))
             .or_else(|| self.hovered_close().map(HoverKey::Close))
+            .or_else(|| self.hovered_send().map(HoverKey::Send))
             .or_else(|| self.hovered_message())
     }
 

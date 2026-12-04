@@ -1,5 +1,6 @@
 //! The styles of the tab bar (the work area's first row): on the background, the tab shown
-//! raised; and the close button of a pane, the tab bar's `×` on a pane's border.
+//! raised; the close button of a pane, the tab bar's `×` on a pane's border; and a composer's
+//! Send button.
 
 use super::{Kind, Theme};
 use ratatui::style::{Color, Modifier, Style};
@@ -53,6 +54,16 @@ impl Theme {
             (_, false) => self.border(focused),
             (true, true) => self.border(focused).add_modifier(Modifier::REVERSED),
             (false, true) => Style::new().fg(self.error).add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// A composer's Send button: muted, as other secondary marks are; under the pointer, in the
+    /// accent colour (reversed without colours).
+    pub fn send_button(&self, hovered: bool) -> Style {
+        match (self.plain(), hovered) {
+            (_, false) => self.muted(),
+            (true, true) => self.muted().add_modifier(Modifier::REVERSED),
+            (false, true) => self.accent(),
         }
     }
 

@@ -197,6 +197,11 @@ impl App {
         self.frame().pane(handle.0).and_then(|l| l.parts.also)
     }
 
+    /// Where pane `handle`'s composer has its Send button (`↵ Send`), while it does.
+    pub fn send_button(&self, handle: PaneHandle) -> Option<Rect> {
+        self.frame().pane(handle.0).and_then(|l| l.parts.send)
+    }
+
     /// The reply written to `target` goes to its conversation too.
     pub fn also_channel(&self, target: &Target) -> bool {
         self.work.drafts.also_channel(target)
