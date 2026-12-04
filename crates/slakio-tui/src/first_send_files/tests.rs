@@ -184,7 +184,12 @@ fn logout_removes_every_users_flag_of_the_team_and_no_other_teams() {
     let dir = s.0.join(DIR);
     assert!(own_private_dir(&dir).unwrap());
     let ours = ["T1", "T1.U1", "T1.U2", "T1.UABC123"];
-    let others = ["T10", "T10.U1", "T2.U1", "XT1.U1", "T1x.U1", "T1.", "T1..U1", "T1.U1.x", ".T1.U1.tmp-1-0"];
+    let mut others = vec!["T10", "T10.U1", "T2.U1", "XT1.U1", "T1x.U1", "T1..U1", "T1.U1.x", ".T1.U1.tmp-1-0"];
+    // Windows drops a trailing dot from a file name (`T1.` is the file `T1` there), so only
+    // elsewhere is it a name of its own.
+    if !cfg!(windows) {
+        others.push("T1.");
+    }
     for name in ours.iter().chain(&others) {
         std::fs::write(dir.join(name), MARK).unwrap();
     }
