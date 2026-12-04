@@ -403,9 +403,16 @@ fn which_key_and_help_list_the_split_keys() {
     d.keys("?");
     // The help's list, scrolled or not (its first screen ends before them at this height).
     let rows = d.app.help_rows();
-    for l in [Label::ActionPaneSplitRight, Label::ActionPaneSplitBelow, Label::ActionPaneZoom] {
+    let keys = [Label::ActionPaneSplitRight, Label::ActionPaneSplitBelow, Label::ActionPaneZoom];
+    for l in keys {
         let listed = rows.iter().any(|r| matches!(r, Row::Entry { label, .. } if *label == l));
         assert!(listed, "{l:?}: {rows:?}");
+    }
+    // And drawn: on a screen tall enough, the help's first screen shows them.
+    d.app.resize(120, 60);
+    let help = d.screen();
+    for l in keys {
+        assert!(help.contains(&label(&d, l)), "{l:?}: {help}");
     }
 }
 
