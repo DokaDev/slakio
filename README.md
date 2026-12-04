@@ -253,8 +253,8 @@ images, and settings. This README only lists what works; it will grow with each 
     when Slack does not show it, never while it is not known; `@here`, `@channel` or
     `@everyone` in it asks first again), `m i` puts it back in the
     composer (sending that text asks first while Slack may have it, whenever what `Enter` would
-    send is that text: changed, it is a message of its own; changed back, it asks again), `m d`
-    discards it and `m l`
+    send is that text, or the whole draft as it was right after: changed, it is a message of its
+    own; changed back, it asks again), `m d` discards it and `m l`
     checks again. A sent message cannot be taken back
     from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
     composer still takes text, and `Enter` keeps it and says why; a conversation you are not

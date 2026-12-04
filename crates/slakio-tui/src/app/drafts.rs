@@ -3,14 +3,14 @@
 //! target is opened again (for as long as the app runs). A draft with text is never dropped.
 //!
 //! A draft that took back the text of a message Slack may have already (one sent whose arrival
-//! is not known, or one Slack did not show) is marked: it remembers which, and its own whole
-//! text right after it took the last of them. Sending it asks first when it sends as that text,
-//! trimmed as sent, decided at the `Enter` ([`DraftStore::taken`]): changed, it is a message of
-//! its own; changed back (a letter typed and deleted), it asks again. One whose message turned
-//! out sent since still asks (Slack has it then). The mark goes only with the text sent
-//! ([`DraftStore::take`]) or with the draft; a later Edit of such a message marks it anew, with
-//! what it holds then. Its `Debug` print says how many drafts there are, never what they hold or
-//! where they go.
+//! is not known, or one Slack did not show) is marked: at each such Edit it remembers that text
+//! and its own whole text right after, each with the messages it came from. Sending it asks
+//! first when it sends as any of them, trimmed as sent, decided at the `Enter`
+//! ([`DraftStore::taken`]): changed, it is a message of its own; changed back (a letter typed and
+//! deleted, one of two texts taken back deleted), it asks again. One whose message turned out
+//! sent since still asks (Slack has it then). The marks go only with the text sent
+//! ([`DraftStore::take`]) or with the draft. Its `Debug` print says how many drafts there are,
+//! never what they hold or where they go.
 
 use super::composer::Composer;
 use slakio_core::model::{ClientMsgId, Target};
@@ -21,8 +21,9 @@ use std::fmt;
 #[derive(Clone, Default)]
 pub struct DraftStore {
     drafts: HashMap<Target, Composer>,
-    /// The drafts that took back text Slack may have, and the text each held right after.
-    marks: HashMap<Target, Mark>,
+    /// The drafts that took back text Slack may have: each text taken and the whole draft right
+    /// after each Edit, with what it came from.
+    marks: HashMap<Target, Vec<Mark>>,
 }
 
 /// What a draft took back from messages sent before that Slack may have.
@@ -41,7 +42,7 @@ impl Taken {
     }
 }
 
-/// What a draft took back, and its whole text right after it did.
+/// A text a draft may send that Slack may have already, and the messages it came from.
 #[derive(Clone)]
 struct Mark {
     taken: Taken,
@@ -71,25 +72,33 @@ impl DraftStore {
         self.entry(target).take()
     }
 
-    /// `target`'s draft took back text of messages sent before that Slack may have: `taken` (with
-    /// what it took before, while that still held) is remembered with the draft's whole text now,
-    /// in place of the mark before. Nothing taken: the mark before (if any) stays.
-    pub fn took(&mut self, target: &Target, taken: Taken) {
-        if taken.is_empty() {
-            return;
+    /// `target`'s draft took back `text` from a message sent before (`own`: its id while Slack may
+    /// have it, or that Slack did not show it), and its whole text now holds `all` (`own` and what
+    /// it took before and still holds as taken). Both are remembered beside the texts before; one
+    /// with nothing taken is not.
+    pub fn took(&mut self, target: &Target, text: &str, own: Taken, all: Taken) {
+        let whole = Typed::new(self.entry(target).text());
+        for (text, taken) in [(Typed::new(text), own), (whole, all)] {
+            if !taken.is_empty() {
+                self.marks.entry(target.clone()).or_default().push(Mark { taken, text });
+            }
         }
-        let text = Typed::new(self.entry(target).text());
-        self.marks.insert(target.clone(), Mark { taken, text });
     }
 
-    /// What `target`'s draft took back from messages Slack may have, when it sends now as the text
-    /// it held right after it took the last of them (again too, after a change undone); nothing
-    /// while it does not.
+    /// What `target`'s draft took back from messages Slack may have, for every text remembered
+    /// that it sends as now (again too, after a change undone); nothing when it is none of them.
     pub fn taken(&self, target: &Target) -> Taken {
-        match (self.marks.get(target), self.drafts.get(target)) {
-            (Some(m), Some(c)) if m.text.sends_as(c.text()) => m.taken.clone(),
-            _ => Taken::default(),
+        let mut out = Taken::default();
+        let (Some(marks), Some(c)) = (self.marks.get(target), self.drafts.get(target)) else { return out };
+        for m in marks.iter().filter(|m| m.text.sends_as(c.text())) {
+            for id in &m.taken.unknown {
+                if !out.unknown.contains(id) {
+                    out.unknown.push(*id);
+                }
+            }
+            out.absent |= m.taken.absent;
         }
+        out
     }
 
     /// Keep only the drafts `keep` says yes to.

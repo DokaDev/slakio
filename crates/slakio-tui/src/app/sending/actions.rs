@@ -5,7 +5,7 @@
 //! | Action | Key | Offered on |
 //! |---|---|---|
 //! | send again | `m s` | refused (at once), not there (asked first: Slack may have it after all); only while messages may be sent; a word that notifies everyone asks first again |
-//! | edit | `m i` | refused, not there (the row goes), not known (the row stays); sending that text as taken asks first while Slack may have it, also once changed back |
+//! | edit | `m i` | refused, not there (the row goes), not known (the row stays); sending that text, or the draft as it was right after, asks first while Slack may have it, also once changed back |
 //! | discard | `m d` | refused, not there |
 //! | check again | `m l` | not known or not placed, while no read is on its way |
 //! | copy | `m y` | any but one on its way |
@@ -24,6 +24,7 @@ use super::{Ask, Pending};
 use crate::action::{Action, PaneAction};
 use crate::app::actions::{ActionCtx, MENU, MessageAction, offered};
 use crate::app::dialog::Question;
+use crate::app::drafts::Taken;
 use crate::app::{App, Effect};
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::ClientMsgId;
@@ -154,10 +155,11 @@ impl App {
     /// The text of message `client` back in its composer, as it was typed: in place of nothing,
     /// else after what is written there and a blank line. One not in Slack leaves its row; one
     /// not known stays. Text taken from one not known, or not there (that is only what a read
-    /// showed), marks the draft with its whole text now and every such message it took before
-    /// that it still holds as taken: sending it asks first when it sends as that text. Where the
-    /// composer may not be written in, the text goes to the clipboard and the reason is said;
-    /// where the draft has no room for it whole, nothing moves and that is said.
+    /// showed), marks the draft with that text, and with its whole text now and every such
+    /// message it took before that it still holds as taken: sending it asks first when it sends
+    /// as either (or as a text marked before). Where the composer may not be written in, the
+    /// text goes to the clipboard and the reason is said; where the draft has no room for it
+    /// whole, nothing moves and that is said.
     fn edit_unsent(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed) = (e.target.clone(), e.typed.text().to_string());
@@ -166,7 +168,7 @@ impl App {
             self.effects.push(Effect::Copy(typed));
             return self.info(why, now);
         }
-        // What the draft took back before, when it holds that text now (as taken, or changed back).
+        // What the draft took back before, for the text it holds now (as taken, or changed back).
         let mut taken = self.work.drafts.taken(&target);
         let draft = self.work.drafts.entry(&target);
         // After what is written there and a blank line, it must fit whole: else nothing moves.
@@ -181,11 +183,12 @@ impl App {
             draft.append("\n\n");
             draft.append(&typed);
         }
+        let own = Taken { unknown: unknown.then_some(client).into_iter().collect(), absent };
         if unknown && !taken.unknown.contains(&client) {
             taken.unknown.push(client);
         }
         taken.absent |= absent;
-        self.work.drafts.took(&target, taken);
+        self.work.drafts.took(&target, &typed, own, taken);
         if !unknown {
             self.sending.echoes.remove(client);
         }

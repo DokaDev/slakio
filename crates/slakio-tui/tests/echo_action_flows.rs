@@ -617,6 +617,51 @@ fn typing_on_and_deleting_it_still_asks_before_resending_the_taken_back_text() {
     assert_eq!(posts(&s).len(), 3);
 }
 
+/// Two rows not known edited back into one draft: `A one?`, a blank line, `B two?`.
+fn two_taken_back(s: &mut Scripted) {
+    sent(s, "A one?", unknown());
+    s.keys("i");
+    sent(s, "B two?", unknown());
+    s.keys("j j m i esc j m i");
+    assert_eq!(composer(s), "A one?\n\nB two?");
+}
+
+#[test]
+fn deleting_the_later_text_after_two_edits_still_asks_before_resending_the_first() {
+    let mut s = Scripted::posting();
+    two_taken_back(&mut s);
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the draft right after both: asked");
+    s.d.now += HOLD;
+    s.keys("esc");
+    // The later text's line deleted: the first text is left, so asked.
+    s.keys("ctrl+u");
+    assert_eq!(composer(&s), "A one?\n\n");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the first text: asked");
+    assert_eq!(posts(&s).len(), 2, "nothing more sent");
+    // Changed for real: a message of its own, sent at once.
+    s.d.now += HOLD;
+    s.keys("esc backspace backspace");
+    s.type_text("!");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), None, "another text: not asked");
+    assert_eq!(sent_texts(&s), ["A one?", "B two?", "A one?!"]);
+}
+
+#[test]
+fn deleting_the_earlier_text_after_two_edits_still_asks_before_resending_the_second() {
+    let mut s = Scripted::posting();
+    two_taken_back(&mut s);
+    // The first text's line deleted: the second text is left (blank lines before it are not
+    // sent), so asked.
+    s.keys("up up home ctrl+k");
+    assert_eq!(composer(&s), "\n\nB two?");
+    s.keys("enter");
+    assert_eq!(s.d.app.question(), Some(Question::SendAgain), "the second text: asked");
+    assert_eq!(posts(&s).len(), 2, "nothing more sent");
+}
+
 #[test]
 fn an_edit_of_a_refused_row_into_a_changed_draft_keeps_what_it_took_back() {
     let mut s = Scripted::posting();
