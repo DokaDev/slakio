@@ -1,8 +1,8 @@
 //! A thread reply sent to its conversation too, with the real binary in a pseudo terminal
 //! against the tests' fake Slack: `Ctrl+T` in the thread's composer, and the reply reaches the
 //! fake with `reply_broadcast=true` (kept there as a `thread_broadcast`), shows in the thread and
-//! in the conversation from Slack's own copy, and the next reply goes to the thread only. Unix
-//! only.
+//! in the conversation from Slack's own copy, and the next reply goes to the thread only; `m r` on
+//! that copy in the conversation replies in its thread. Unix only.
 //!
 //! Input is written as a person types it: at most three keys a write (a longer burst reads as
 //! pasted), each piece waited for on screen. When `script` cannot start, the test prints a
@@ -74,6 +74,13 @@ impl Machine {
         let sent = log.iter().filter(|l| l.method() == "chat.postMessage");
         sent.map(|l| l.fields().into_iter().find(|(k, _)| *k == "reply_broadcast").map(|(_, v)| v.to_string()))
             .collect()
+    }
+
+    /// Each post's `thread_ts` field as sent, in order.
+    fn thread_ts(&self) -> Vec<Option<String>> {
+        let log = self.fake.log();
+        let sent = log.iter().filter(|l| l.method() == "chat.postMessage");
+        sent.map(|l| l.fields().into_iter().find(|(k, _)| *k == "thread_ts").map(|(_, v)| v.to_string())).collect()
     }
 
     /// `#deploys`'s id.
@@ -161,6 +168,54 @@ fn a_broadcast_reply_sends_reply_broadcast_true_and_the_channel_shows_it_from_th
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(run.output().matches("zq only").count(), 1, "{}", run.output());
     assert_eq!(m.posts(), 2, "nothing sent twice");
+    run.type_bytes(b"\x1b");
+    run.wait_for("Normal mode", |t| t.contains("NORMAL"));
+    run.quit();
+}
+
+/// The reply's copy in the conversation, selected there: `m r` goes to the thread it replies in
+/// (open beside it), never to a thread under the copy, and a reply typed there reaches the fake
+/// with that thread's own message as its `thread_ts`.
+#[test]
+fn m_r_on_the_copy_in_the_conversation_replies_in_its_thread() {
+    let m = Machine::new("copy");
+    let Some(mut run) = m.start() else { return };
+    run.wait_for("the list", |t| t.contains("deploys"));
+    let screen = run.output();
+    let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains("deploys")).expect("the row");
+    let (x, y) = (line[..line.find("deploys").unwrap()].chars().count() + 2, row + 1);
+    run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
+    run.wait_for("its first page", |t| t.contains("Message #deploys") && !t.contains("Loading"));
+    run.type_bytes(b"k\r");
+    run.wait_for("its thread", |t| t.contains("Reply in thread") && t.contains("[ ] Also send to #deploys"));
+    run.type_bytes(b"i");
+    run.wait_for("writing the reply", |t| t.contains("INSERT") && t.contains(EMPTY));
+    run.type_bytes(b"\x14");
+    run.wait_for("on", |t| t.contains("[x] Also send to #deploys"));
+    type_text(&mut run, "zq both");
+    run.type_bytes(b"\r");
+    run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
+    std::thread::sleep(Duration::from_millis(400));
+    run.type_bytes(b"\r");
+    wait_until("posted", || m.posts() == 1);
+    run.wait_for("in the thread", |t| t.contains("zq both") && !t.contains("Sending\u{2026}"));
+    // In the conversation, its copy is the newest message: `G` selects it.
+    run.type_bytes(b"\x1b");
+    run.wait_for("Normal mode", |t| t.contains("NORMAL"));
+    run.type_bytes(b"\x08");
+    run.wait_for("the conversation", |t| t.contains("NORMAL"));
+    run.type_bytes(b"G");
+    run.wait_for("in both panes", |t| t.matches("zq both").count() == 2);
+    run.type_bytes(b"m");
+    run.type_bytes(b"r");
+    run.wait_for("writing in its thread", |t| t.contains("INSERT") && t.contains(EMPTY));
+    type_text(&mut run, "zq again");
+    run.type_bytes(b"\r");
+    wait_until("posted again", || m.posts() == 2);
+    let root = m.world.history(&m.deploys(), None, 1).0[0].ts.to_string();
+    assert_eq!(m.thread_ts(), [Some(root.clone()), Some(root)], "both replies in the thread");
+    assert_eq!(m.reply_broadcast(), [Some("true".to_string()), None]);
+    run.wait_for("applied in the thread", |t| t.contains("zq again") && !t.contains("Sending\u{2026}"));
     run.type_bytes(b"\x1b");
     run.wait_for("Normal mode", |t| t.contains("NORMAL"));
     run.quit();
