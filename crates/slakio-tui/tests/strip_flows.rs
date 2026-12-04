@@ -477,6 +477,24 @@ fn a_press_within_150ms_of_the_strip_appearing_only_selects_however_late_the_rel
 }
 
 #[test]
+fn a_strip_back_after_the_terminal_was_too_small_counts_as_just_come() {
+    // Too small for the panes and drawn so, then the size it had: the strip is where it was,
+    // but it was not on screen in between. 100 ms after: nothing; 500 ms after: it writes.
+    for (after, wrote) in [(100, 0), (500, 1)] {
+        let mut s = ready();
+        let q1 = item(&s, Q1);
+        s.d.app.resize(40, 10);
+        s.d.screen();
+        s.d.app.resize(120, 40);
+        s.d.screen();
+        assert_eq!(item(&s, Q1), q1, "where it was");
+        s.d.now += Duration::from_millis(after);
+        click(&mut s, (q1.x0, q1.y));
+        assert_eq!(writes(&s).len(), wrote, "{after} ms after it came back");
+    }
+}
+
+#[test]
 fn thread_pane_strip_has_no_thread_item() {
     let mut s = ready();
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();

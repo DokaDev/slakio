@@ -57,7 +57,8 @@ use slakio_core::i18n::{Label, Localized, Msg};
 use slakio_core::model::{Presence, UserId, WorkspaceId};
 use std::time::Instant;
 
-/// Draw the whole screen at `now` (notices that ran out are not drawn).
+/// Draw the whole screen at `now` (notices that ran out are not drawn). Where the work area is
+/// not drawn, its panes' things are forgotten as drawn ([`forget_drawn`]).
 pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     let area = f.area();
     f.buffer_mut().set_style(area, app.theme.base());
@@ -65,10 +66,13 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     let [body, status] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
     // Before the first sign-in, or over the app (`:login`).
     if let Some(state) = app.sign_in() {
+        forget_drawn(app);
         signin::draw(f, app, body, state);
     } else if app.backend.is_none() {
+        forget_drawn(app);
         draw_welcome(f, app, body);
     } else if screen::too_small(area) {
+        forget_drawn(app);
         draw_too_small(f, app, area);
         return;
     } else {
@@ -136,6 +140,15 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             Layer::Reactions => tips::draw_detail(f, app, body),
             Layer::WhichKey | Layer::Palette | Layer::EmojiPick | Layer::Search | Layer::Switcher => {}
         }
+    }
+}
+
+/// Nothing of the work area is on screen: where its panes' Send buttons, chips and strips were
+/// is forgotten, so the frame that shows them again counts them as just come or moved (a click
+/// on one just after does nothing).
+fn forget_drawn(app: &App) {
+    for pane in app.work.ids().into_iter().filter_map(|id| app.work.pane(id)) {
+        pane.forget_drawn();
     }
 }
 

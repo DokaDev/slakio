@@ -304,6 +304,24 @@ fn a_release_right_after_focus_gained_only_selects() {
 }
 
 #[test]
+fn chips_back_after_the_terminal_was_too_small_count_as_just_moved() {
+    // Too small for the panes and drawn so, then the size it had: the chips are where they were,
+    // but they were not on screen in between. 100 ms after: nothing; 500 ms after: it writes.
+    for (after, wrote) in [(100, 0), (500, 1)] {
+        let mut s = ready(true);
+        let tada = chip(&s, 0);
+        s.d.app.resize(40, 10);
+        s.d.screen();
+        s.d.app.resize(120, 40);
+        s.d.screen();
+        assert_eq!(chip(&s, 0), tada, "where it was");
+        s.d.now += Duration::from_millis(after);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s).len(), wrote, "{after} ms after they came back");
+    }
+}
+
+#[test]
 fn without_focus_events_the_first_press_after_2s_idle_only_selects() {
     let mut s = ready(true);
     let tada = chip(&s, 0);

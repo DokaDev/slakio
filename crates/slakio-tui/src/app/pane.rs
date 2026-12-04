@@ -333,6 +333,15 @@ impl Pane {
         *self = Self { history, ..Self::new(target) };
     }
 
+    /// Nothing of it is on screen: where drawing put its Send button, its chips and its strip of
+    /// actions is forgotten, so the frame that draws them again counts them as just come (a
+    /// click on one just after does nothing).
+    pub fn forget_drawn(&self) {
+        self.send_spot.set(None);
+        self.tips.borrow_mut().clear();
+        self.strip_on.set(None);
+    }
+
     /// The thread under `ts` in this pane's conversation.
     pub fn thread_target(&self, ts: Ts) -> Target {
         Target::Thread {

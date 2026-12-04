@@ -222,6 +222,23 @@ fn nothing_within_400ms_of_the_button_coming_or_moving() {
     assert_eq!(sent_texts(&s), ["hello"]);
 }
 
+#[test]
+fn the_button_back_after_the_terminal_was_too_small_counts_as_just_come() {
+    // Too small for the panes and drawn so, then the size it had: the button is where it was,
+    // but it was not on screen in between. 100 ms after: nothing; 500 ms after: it sends.
+    for (after, sends) in [(100, false), (500, true)] {
+        let (mut s, b) = ready("hello");
+        s.d.app.resize(40, 10);
+        s.d.screen();
+        s.d.app.resize(120, 40);
+        s.d.screen();
+        assert_eq!(button(&s), Some(b), "where it was");
+        s.d.now += Duration::from_millis(after);
+        click(&mut s, b);
+        assert_eq!(posts(&s).len(), usize::from(sends), "{after} ms after it came back");
+    }
+}
+
 /// The focus just back (100 ms), then away: nothing; back 200 ms ago: it sends.
 fn nothing_just_after_the_focus_came_back_or_while_away() {
     let (mut s, b) = ready("hello");
