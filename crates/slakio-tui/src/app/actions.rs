@@ -8,7 +8,9 @@
 //! Quick reactions (`m 1` to `m 3`, never bare digits) are the three emoji the user reacts with
 //! most in the message's workspace; they react as a chip click does ([`App::react_to`]). Copy
 //! link (`c`) builds the message's link from its workspace's address
-//! ([`crate::permalink::build`]), with no request, and copies it as `y` copies text.
+//! ([`crate::permalink::build`]), with no request, and copies it as `y` copies text. Reply in
+//! thread (`m r`) sends nothing either, but is offered only where a reply could be sent
+//! ([`App::may_send`]), as send again is.
 //!
 //! The row of a message sent from here and not settled yet offers its own table instead
 //! ([`super::sending::actions::ECHO_ACTIONS`]), by the same rules (its sending one only while
@@ -57,6 +59,8 @@ pub struct ActionCtx {
     /// It is the row of a message sent from here, not settled yet: what is known of it (its
     /// `writes`: a message may be sent now).
     pub echo: Option<EchoKind>,
+    /// A message may be sent to its conversation now ([`App::may_send`]): a reply could be.
+    pub post: bool,
 }
 
 /// One action on a message.
@@ -132,6 +136,12 @@ fn reactable(c: &ActionCtx) -> bool {
     !c.notice
 }
 
+/// A reply could be sent to its thread: a message of the main pane (a thread has no threads of
+/// its own), not one of Slack's notices, where a message may be sent now.
+fn replyable(c: &ActionCtx) -> bool {
+    c.post && !c.notice && !c.thread_pane
+}
+
 /// The menu itself (`m m`).
 pub const MENU: Action = Action::Pane(PaneAction::MessageMenu);
 
@@ -142,6 +152,7 @@ pub const MESSAGE_ACTIONS: &[MessageAction] = &[
     MessageAction::read(PaneAction::QuickReact(3), "3", None).writes().strip("", "").when(reactable),
     MessageAction::read(PaneAction::EmojiPick, "e", Some("e")).writes().strip("[+]", "[+]").when(reactable),
     MessageAction::read(PaneAction::OpenThread, "enter", Some("enter")).strip("\u{21B3}", ">").when(main_pane),
+    MessageAction::read(PaneAction::ReplyInThread, "r", None).when(replyable),
     MessageAction::read(PaneAction::CopyLink, "c", Some("c")).when(has_host),
     MessageAction::read(PaneAction::Copy, "y", Some("y")),
     MessageAction::read(PaneAction::Reactions, "w", Some("w")).when(has_reactions),
@@ -192,6 +203,7 @@ impl App {
             undo: self.undo_offered(),
             notice: m.system.is_some(),
             echo: None,
+            post: self.may_send(&p.target).is_ok(),
         })
     }
 
@@ -213,7 +225,8 @@ impl App {
 
     /// The palette and the help offer `action`: one that writes only while writes of its kind
     /// are allowed ([`App::write_open`]), the undo only while there is one, copy link only where
-    /// the address of the active pane's workspace is known.
+    /// the address of the active pane's workspace is known, reply in thread only where the
+    /// selected message offers it.
     pub(crate) fn action_offered(&self, action: Action) -> bool {
         if !self.write_open(action) {
             return false;
@@ -224,7 +237,28 @@ impl App {
                 let ws = self.work.active().and_then(|id| self.work.pane(id)).map(|p| p.target.workspace());
                 ws.is_some_and(|ws| self.host_of(ws).is_some())
             }
+            Action::Pane(PaneAction::ReplyInThread) => self.reply_offered(),
             _ => true,
+        }
+    }
+
+    /// The selected message of the active pane offers reply in thread ([`offered`]).
+    fn reply_offered(&self) -> bool {
+        let reply = Action::Pane(PaneAction::ReplyInThread);
+        self.action_ctx().is_some_and(|c| offered(c).any(|a| a.action == reply))
+    }
+
+    /// `m r`: the selected message's thread opened, or the pane that shows it focused (in any
+    /// tab), and its composer written in; nothing is sent. Only where it is offered, else
+    /// nothing: on the row of a message not settled yet, writing would take the main pane's
+    /// composer.
+    pub(in crate::app) fn reply_in_thread(&mut self, now: Instant) {
+        if !self.reply_offered() {
+            return;
+        }
+        if let Some(id) = self.work.open_thread() {
+            self.set_focus(super::Focus::on(id));
+            self.write(now);
         }
     }
 

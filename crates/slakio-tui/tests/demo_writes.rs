@@ -1,7 +1,8 @@
 //! The demo writes in memory only: a reaction changes its invented world (the user's own, once
 //! by `mine`), is answered as applied (a `Reacted`, never `Failed`); a message posted is kept and
 //! answered as applied with its place (a `Posted`), then comes as Slack's live copy of it would,
-//! and every read after holds it; nothing is sent.
+//! and every read after holds it (a reply sent to its conversation too, there as well); nothing
+//! is sent.
 
 use slakio_core::backend::{
     Backend, Command, Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, Request, WriteOutcome,
@@ -88,13 +89,20 @@ fn ask(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> E
 
 /// A post of `text` to `target`, sent as the id of `n`.
 fn post(target: Target, text: &str, n: u8) -> Command {
+    post_also(target, text, n, false)
+}
+
+/// [`post`], to its conversation too when `also_channel`.
+fn post_also(target: Target, text: &str, n: u8, also_channel: bool) -> Command {
     let text = OutgoingText::from_typed(&Typed::new(text), Broadcast::Plain).unwrap();
-    Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]) }))
+    Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]), also_channel }))
 }
 
 /// How post `command` ended: it must be answered as `Posted`, of request `id`; one applied is
-/// followed by its live copy (no request's), as Slack pushes a message posted, once.
+/// followed by its live copy (no request's), as Slack pushes a message posted, once (a reply sent
+/// to its conversation too says so).
 fn posted(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> Posted {
+    let also = matches!(&command, Command::Post(p) if p.also_channel);
     demo.send(Request { id: Generation(id), workspace: Some(ws.clone()), command });
     let answer = demo.poll().expect("answered");
     let p = match answer.event {
@@ -118,8 +126,9 @@ fn posted(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -
         slakio_core::model::Target::Conversation { .. } => None,
     };
     assert_eq!((&workspace, &conversation, thread), (p.target.workspace(), p.target.conversation(), at));
-    assert!(!broadcast && !changed && !mention);
+    assert!(broadcast == also && !changed && !mention);
     assert_eq!((message.ts, message.client_msg_id), (ts, Some(p.client)), "the message kept");
+    assert_eq!(message.parent, at, "a reply names its thread");
     p
 }
 
@@ -202,4 +211,49 @@ fn posting_in_demo_answers_applied_with_a_ts_and_the_next_read_holds_it() {
         assert_eq!(p.ts, None);
     }
     assert!(demo.poll().is_none(), "nothing pending: nothing on its way anywhere");
+}
+
+#[test]
+fn a_reply_sent_to_its_conversation_too_in_demo_is_read_there_and_in_its_thread_never_as_a_root() {
+    let world = World::demo();
+    let ws = world.snapshot().workspaces[0].id.clone();
+    let (c, root) = (world.snapshot().conversations.iter().filter(|c| c.workspace == ws))
+        .find_map(|c| {
+            let m =
+                (0..world.message_count(&c.id)).filter_map(|i| world.message(&c.id, i)).find(|m| m.thread.is_some())?;
+            Some((c.id.clone(), m))
+        })
+        .unwrap();
+    let mut demo = DemoBackend::new(world);
+    let here = Target::Conversation { workspace: ws.clone(), conversation: c.clone() };
+    let thread = Target::Thread { workspace: ws.clone(), conversation: c.clone(), thread: root.ts };
+    // Its live copy says it goes to the conversation too (checked by `posted`).
+    let p = posted(&mut demo, 1, &ws, post_also(thread.clone(), "to both", 1, true));
+    let ts = p.ts.expect("placed");
+    // In its thread, and in the conversation's pages as a message of its own (no thread of its
+    // own), once each; the thread's own message counts it once.
+    let replies = page(&mut demo, 2, &ws, Command::History { target: thread.clone(), before: None, limit: 50 });
+    assert_eq!(replies.messages.iter().filter(|m| m.ts == ts).count(), 1);
+    for (id, read) in [
+        (3, Command::Catchup { target: here.clone(), limit: 28 }),
+        (4, Command::History { target: here.clone(), before: None, limit: 28 }),
+    ] {
+        let got = page(&mut demo, id, &ws, read);
+        let copies: Vec<_> = got.messages.iter().filter(|m| m.ts == ts).collect();
+        assert_eq!(copies.len(), 1, "once in the conversation");
+        let copy = (copies[0].thread, copies[0].client_msg_id, copies[0].parent);
+        assert_eq!(copy, (None, Some(p.client), Some(root.ts)), "not a thread's own message, it names its thread");
+    }
+    let main = page(&mut demo, 5, &ws, Command::Around { target: here.clone(), at: root.ts, limit: 28 });
+    let counted = main.messages.iter().find(|m| m.ts == root.ts).and_then(|m| m.thread).expect("the root");
+    assert_eq!(counted.replies, root.thread.unwrap().replies + 1, "counted once");
+    // A reply under it is refused: it is no thread's own message.
+    let under = Target::Thread { workspace: ws.clone(), conversation: c.clone(), thread: ts };
+    let refused = posted(&mut demo, 6, &ws, post(under, "under it", 2));
+    assert!(matches!(refused.outcome, WriteOutcome::Refused { .. }), "{refused:?}");
+    // A conversation's message asked to go to the conversation too: refused, nothing kept.
+    let odd = posted(&mut demo, 7, &ws, post_also(here.clone(), "odd", 3, true));
+    assert!(matches!(odd.outcome, WriteOutcome::Refused { .. }) && odd.ts.is_none(), "{odd:?}");
+    let got = page(&mut demo, 8, &ws, Command::Catchup { target: here, limit: 28 });
+    assert!(got.messages.iter().all(|m| m.client_msg_id != Some(odd.client)));
 }

@@ -1,30 +1,39 @@
-//! The mouse over the main screen: the list panel's chip and views (click), the list
-//! (click, wheel), the tab
-//! bar ([`super::tabs`]) and the panes (click, double click, the reply link, the composer,
-//! wheel), the borders between panes (drag). Popups take the mouse first ([`super::overlay`]). Where things are comes from the
-//! frame's one layout ([`crate::screen`]), as drawn.
+//! The mouse over the main screen: the list panel's chip and views (click), the list (click,
+//! wheel), the tab bar ([`super::tabs`]) and the panes (click, double click, the reply link, the
+//! composer, wheel), the borders between panes (drag). Popups take the mouse first
+//! ([`super::overlay`]). Where things are comes from the frame's one layout ([`crate::screen`]),
+//! as drawn. A button pressed or let go in pasted input ([`App::pasted_input`]) is no hand's and
+//! reaches nothing.
 
 use super::model::Row;
 use super::{App, DOUBLE_CLICK, Focus, Guide, Overlay, WHEEL_ROWS};
 use crate::action::ShellAction;
 use crate::screen;
-use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 
 pub(super) mod chips;
+pub(super) mod send;
 pub(super) mod strip;
 
 /// How long after a pane's links moved a click on one only selects its message.
 pub const LINK_SETTLE: Duration = Duration::from_millis(400);
 
 impl App {
-    /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list row
-    /// opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice: its
-    /// thread; a right-click: its menu of actions), on a reply link opens the thread, on a composer writes in it; the wheel scrolls
-    /// what is under it. A move or a drag moves the pointer, and what is under it is drawn
-    /// apart ([`super::hover`]). `true` when the screen changed.
+    /// The mouse: a click on a view shows it, on the workspace chip opens the switcher, on a list
+    /// row opens it, on the tab bar goes there ([`super::tabs`]), on a message selects it (twice:
+    /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
+    /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
+    /// composer (a plain click by hand, let go there) sends the reply to the conversation too, or
+    /// no longer; the wheel scrolls what is under it. A move or a drag moves the pointer, and what
+    /// is under it is drawn apart ([`super::hover`]). A button pressed or let go in pasted input
+    /// does nothing: no menu opens, nothing is pressed or selected, the composer keeps the keys
+    /// (the bytes after it stay text). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
+        if matches!(m.kind, MouseEventKind::Down(_) | MouseEventKind::Up(_)) && self.pasted_input() {
+            return false;
+        }
         let at = Position { x: m.column, y: m.row };
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         // A terminal reports many motions within one cell: nothing new is under the pointer, so
@@ -45,9 +54,18 @@ impl App {
 
     /// The mouse, to the popup that takes it or to the screen.
     fn route(&mut self, m: MouseEvent, now: Instant) -> bool {
+        // A press on the row under a thread's composer lasts until the button is let go; any
+        // other press ends it, one a popup takes too, so no later release turns the row on or off.
+        if matches!(m.kind, MouseEventKind::Down(_)) {
+            self.pointer.also = None;
+        }
         match self.overlay() {
-            // The settings screen takes keys only.
-            Some(Overlay::Dialog(_) | Overlay::Settings) => return false,
+            // The settings screen takes keys only. A press on a Send button made before a question
+            // came up never sends after it.
+            Some(Overlay::Dialog(_) | Overlay::Settings) => {
+                self.pointer.send.end();
+                return false;
+            }
             Some(Overlay::Palette) => return self.palette_mouse(m, now),
             Some(Overlay::EmojiPick) => return self.emoji_pick_mouse(m, now),
             Some(Overlay::Search) => return self.search_mouse(m, now),
@@ -79,23 +97,20 @@ impl App {
             return false;
         }
         let at = Position { x: m.column, y: m.row };
-        let (open, sending) = (self.write_gates(), self.messages_allowed());
-        if let Some(h) = self.help.as_mut() {
-            let by = match m.kind {
-                MouseEventKind::ScrollDown => 1,
-                MouseEventKind::ScrollUp => -1,
-                _ => return false,
-            };
-            let n = h.rows(&self.keymap, &self.i18n, &open, sending).len();
-            h.step(by, n);
-            return true;
+        if self.help.is_some() {
+            return self.help_wheel(m.kind);
         }
         let a = self.areas();
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
-        let chip = self.chip_at(at);
+        // A popup drawn over the screen that takes no mouse (the which-key popup): what is under
+        // it is not pressed. A press there only closes it, as anywhere.
+        let covered = !self.layers(Some(now)).is_empty();
+        let chip = self.chip_at(at).filter(|_| !covered);
         self.chip_follow(m.kind, m.modifiers, chip.clone(), now);
-        let item = self.strip_at(at);
+        let item = self.strip_at(at).filter(|_| !covered);
         self.strip_follow(m.kind, m.modifiers, item.as_ref(), now);
+        let send = self.send_at(at).filter(|_| !covered);
+        self.send_follow(m.kind, m.modifiers, send, now);
         match m.kind {
             // A tab pressed follows the mouse along the bar until the button is let go.
             MouseEventKind::Drag(MouseButton::Left) if self.tab_drag.is_some() => self.tab_bar_mouse(m, false),
@@ -106,6 +121,8 @@ impl App {
                     | self.seam_release()
                     | self.chip_release(m.modifiers, chip, now)
                     | self.strip_release(m.modifiers, item.as_ref(), now)
+                    | self.send_release(m.modifiers, send, now)
+                    | self.also_release(at, m.modifiers, now)
             }
             // A pane's `×` (on its top border, maybe a seam too): the pane closes, as `Ctrl+W`.
             MouseEventKind::Down(MouseButton::Left) if self.close_press(at, now) => {
@@ -140,8 +157,9 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.keys.clear();
                 self.guide = Guide::default();
-                // A press on a chip or a strip's item never starts nor ends a double click.
-                let plain = chip.is_none() && item.is_none();
+                // A press on a chip, a strip's item or a Send button never starts nor ends a
+                // double click.
+                let plain = chip.is_none() && item.is_none() && send.is_none();
                 let last = self.pointer.last_click;
                 let double = plain && last.is_some_and(|(t, p)| p == at && now.duration_since(t) <= DOUBLE_CLICK);
                 self.pointer.last_click = plain.then_some((now, at));
@@ -157,11 +175,43 @@ impl App {
                     self.tab_bar_mouse(m, double);
                 } else if a.work.contains(at) {
                     self.click_work(at, double, now);
+                    // Nor the row under a thread's composer; there only a plain press by hand: no
+                    // modifier, the focus settled, no pasted input.
+                    let hand = m.modifiers.is_empty() && self.pointer.clicks.focused(now) && !self.pasted_input();
+                    self.pointer.also = self.pointer.also.filter(|_| !covered && hand);
                 }
                 true
             }
             _ => false,
         }
+    }
+
+    /// The mouse over the keyboard help: the wheel scrolls it, nothing else reaches the screen.
+    fn help_wheel(&mut self, kind: MouseEventKind) -> bool {
+        let (open, sending) = (self.write_gates(), self.messages_allowed());
+        let Some(h) = self.help.as_mut() else { return false };
+        let by = match kind {
+            MouseEventKind::ScrollDown => 1,
+            MouseEventKind::ScrollUp => -1,
+            _ => return false,
+        };
+        let n = h.rows(&self.keymap, &self.i18n, &open, sending).len();
+        h.step(by, n);
+        true
+    }
+
+    /// The left button let go at `at` (`mods` held, at `now`): over the row under a thread's
+    /// composer it was pressed on, with no modifier, in a later read than the press and in no
+    /// pasted input ([`App::released_apart`]), the reply goes to the conversation too, or no
+    /// longer, as the status line says (it sends nothing). `false` anywhere else.
+    fn also_release(&mut self, at: Position, mods: KeyModifiers, now: Instant) -> bool {
+        let Some((id, burst)) = self.pointer.also.take() else { return false };
+        if !mods.is_empty() || !self.released_apart(burst) {
+            return false;
+        }
+        let over = self.frame().pane(id).and_then(|p| p.parts.also).is_some_and(|r| r.contains(at));
+        let Some(target) = self.work.pane(id).map(|p| p.target.clone()).filter(|_| over) else { return false };
+        self.toggle_also_channel(&target, now)
     }
 
     /// A press at `at` on a pane's close button: the pane gets the keyboard and closes as with
@@ -217,13 +267,18 @@ impl App {
         let link = pane.links.borrow().iter().find(|l| l.y == at.y && (l.x0..l.x1).contains(&at.x)).cloned();
         // Just after the links moved, what is under the pointer may not be what was aimed at.
         let settled = pane.links_moved.get().is_none_or(|t| now.duration_since(t) >= LINK_SETTLE);
-        // Into the composer only where it may be written in (else why not); anywhere else, out.
+        // The row under a thread's composer: the release over it decides (`App::also_release`).
+        let also = parts.also.is_some_and(|r| r.contains(at));
+        self.pointer.also = also.then_some((layout.id, self.burst.id));
+        // Into the composer only where it may be written in (else why not); on the row under it,
+        // as it was; anywhere else, out.
         match parts.input.contains(at).then(|| self.can_compose(&target)) {
             Some(Ok(())) => self.work.set_insert(true),
             Some(Err(why)) => {
                 self.work.set_insert(false);
                 self.info(why, now);
             }
+            None if also => {}
             None => self.work.set_insert(false),
         }
         if let Some(client) = echo {

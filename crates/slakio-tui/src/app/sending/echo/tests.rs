@@ -29,7 +29,8 @@ fn echo(client: ClientMsgId, target: Target, state: EchoState) -> Echo {
     let text = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
     let at = Instant::now();
     let request = Generation(5);
-    Echo { client, target, typed, text, request, state, anchor: None, at: Ts(0), changed: at, ended: None }
+    let (anchor, ended, also_channel) = (None, None, false);
+    Echo { client, target, typed, text, request, state, anchor, at: Ts(0), changed: at, ended, also_channel }
 }
 
 fn me() -> UserId {
@@ -48,6 +49,7 @@ fn message(user: &UserId, ts: u64, client: Option<ClientMsgId>) -> Message {
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: client,
+        parent: None,
     }
 }
 

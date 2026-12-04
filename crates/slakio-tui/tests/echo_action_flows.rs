@@ -173,6 +173,76 @@ fn an_unsent_row_says_why_once_and_never_a_countdown() {
 }
 
 #[test]
+fn a_reply_refused_for_a_locked_thread_says_so_keeps_its_text_and_offers_send_again() {
+    use slakio_core::i18n::{I18n, Label, Lang, Msg};
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = Scripted::posting();
+        s.d.app.i18n = I18n::new(lang);
+        s.writing("long-threads");
+        s.keys("esc g g enter");
+        s.answer_reads();
+        s.keys("i");
+        let thread = here(&s);
+        assert!(matches!(thread, Target::Thread { .. }), "{thread:?}");
+        s.type_text("zq locked reply");
+        s.keys("enter");
+        let locked = refused(FailKind::Api { code: "restricted_action_thread_locked".to_string() });
+        answer_post(&mut s, locked, None);
+        let client = last_client(&s);
+        // The status line and the row say the thread is locked, not that posting is not allowed.
+        let i18n = I18n::new(lang);
+        let line = s.d.status_line();
+        assert!(line.contains(i18n.label(Label::SendThreadLocked).as_str()), "{lang:?}: {line}");
+        assert!(!line.contains(i18n.label(Label::SendNotAllowed).as_str()), "{lang:?}: {line}");
+        let why = Msg::Label(Label::SendThreadLocked);
+        assert_eq!(state_of(&s, &thread, client), Some(EchoState::Failed { why }));
+        s.keys("esc");
+        s.d.now += HOLD;
+        // Wide enough for the thread pane to show the whole row.
+        s.d.app.resize(240, 40);
+        let reason = i18n.label(Label::EchoThreadLocked).to_string();
+        let row = i18n.msg(&Msg::EchoFailed { reason }).to_string();
+        let screen = s.d.screen();
+        assert!(screen.contains(&row), "{row:?} in:\n{screen}");
+        if lang == Lang::En {
+            assert!(screen.contains("Not sent: this thread is locked"), "{screen}");
+            assert!(line.contains("This thread is locked: nothing was sent"), "{line}");
+        }
+        // Its text is kept, under the thread.
+        assert_eq!(s.d.app.echoes(&thread).len(), 1);
+        assert_eq!(s.d.app.echoes(&thread)[0].typed.text(), "zq locked reply");
+        assert!(screen.contains("zq locked reply"), "{screen}");
+        assert_eq!(sent_texts(&s), ["zq locked reply"], "nothing else posted");
+    }
+    // Send again stays offered on its row, and sends the same reply once more, to the thread.
+    let mut s = Scripted::posting();
+    s.writing("long-threads");
+    s.keys("esc g g enter");
+    s.answer_reads();
+    s.keys("i");
+    let thread = here(&s);
+    s.type_text("zq locked reply");
+    s.keys("enter");
+    answer_post(&mut s, refused(FailKind::Api { code: "restricted_action_thread_locked".to_string() }), None);
+    let client = last_client(&s);
+    s.keys("esc");
+    s.d.now += HOLD;
+    s.keys("G");
+    for _ in 0..3 {
+        if s.d.app.selected_echo() == Some(client) {
+            break;
+        }
+        s.keys("j");
+    }
+    assert_eq!(s.d.app.selected_echo(), Some(client), "{}", s.d.screen());
+    let menu: Vec<String> = menu(&mut s).into_iter().map(|(_, label)| label).collect();
+    assert!(menu.iter().any(|l| l == "Send again"), "{menu:?}");
+    s.keys("m s");
+    assert_eq!(sent_texts(&s), ["zq locked reply", "zq locked reply"]);
+    assert!(posts(&s).iter().all(|p| p.target == thread), "every post to the thread");
+}
+
+#[test]
 fn unknown_never_offers_send_again_until_absent_and_absent_asks_first() {
     let mut s = Scripted::posting();
     let target = sent(&mut s, "maybe", unknown());

@@ -187,6 +187,8 @@ fn message(r: &Row<'_>) -> rusqlite::Result<Message> {
         system: unsystem(&r.get::<_, String>("system")?).map(Box::new),
         // Kept before ids were (NULL), or not one: none.
         client_msg_id: r.get::<_, Option<String>>("client_msg_id")?.as_deref().and_then(ClientMsgId::parse),
+        // Kept before threads were (NULL): none.
+        parent: r.get::<_, Option<i64>>("parent")?.map(uint).transpose()?.map(Ts),
         files: unfiles(&r.get::<_, String>("files")?, &r.get::<_, String>("thumbs")?)?,
     })
 }
@@ -227,8 +229,8 @@ impl Store {
         for m in &page.messages {
             tx.execute(
                 "INSERT OR REPLACE INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited,
-                     files, thumbs, system, reaction_users, client_msg_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                     files, thumbs, system, reaction_users, client_msg_id, parent)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     ws,
                     conv,
@@ -243,7 +245,8 @@ impl Store {
                     thumbs(&m.files),
                     system(m.system.as_deref()),
                     reaction_users(&m.reactions),
-                    m.client_msg_id.as_ref().map(ClientMsgId::as_str)
+                    m.client_msg_id.as_ref().map(ClientMsgId::as_str),
+                    m.parent.map(|t| int(t.0)).transpose()?
                 ],
             )?;
         }

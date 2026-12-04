@@ -20,7 +20,8 @@ fn echo_at(state: EchoState, target: Target) -> Echo {
     let text = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
     let (client, changed) = (ClientMsgId::from_bytes([7; 16]), Instant::now());
     let request = Generation(3);
-    Echo { client, target, typed, text, request, state, anchor: None, at: Ts(0), changed, ended: None }
+    let (anchor, at, ended, also_channel) = (None, Ts(0), None, false);
+    Echo { client, target, typed, text, request, state, anchor, at, changed, ended, also_channel }
 }
 
 #[test]
@@ -53,8 +54,8 @@ fn a_message_asked_about_debug_prints_no_text_or_ids() {
     let typed = Typed::new("RECOGNISABLE @here");
     let id = ClientMsgId::from_bytes([9; 16]);
     let widest = slakio_core::outgoing::widest(typed.text());
-    let pending =
-        Pending { target, typed, widest, confirmed: Broadcast::Confirmed, again: Some(id), from_unknown: true };
+    let (confirmed, again, from_unknown, also_channel) = (Broadcast::Confirmed, Some(id), true, true);
+    let pending = Pending { target, typed, widest, confirmed, again, from_unknown, also_channel };
     let printed = format!("{:?}", Ask { pending, next: vec![Question::Broadcast] });
     for never in ["RECOGNISABLE", "@here", "TWORKSPACE", "CCHANNEL", "1700000000", id.as_str()] {
         assert!(!printed.contains(never), "{never} in {printed}");
@@ -94,6 +95,7 @@ fn a_send_question_sends_the_text_as_it_was_when_it_opened_or_nothing() {
             confirmed: Broadcast::Plain,
             again: None,
             from_unknown: false,
+            also_channel: false,
         };
         app.ask_next(Ask { pending, next: vec![Question::FirstSend] }, now);
         assert_eq!(app.question(), Some(Question::FirstSend));
@@ -121,8 +123,9 @@ fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
     let again = |app: &mut App| {
         let typed = Typed::new("hello");
         let confirmed = Broadcast::Plain;
+        let (again, from_unknown, also_channel) = (Some(id), false, false);
         let pending =
-            Pending { target: target.clone(), typed, widest: None, confirmed, again: Some(id), from_unknown: false };
+            Pending { target: target.clone(), typed, widest: None, confirmed, again, from_unknown, also_channel };
         app.post(pending, now);
         app.take_commands(now).into_iter().filter(|r| matches!(r.command, Command::Post(_))).collect::<Vec<_>>()
     };

@@ -106,9 +106,13 @@ impl App {
     /// something can be changed in the workspace shown ([`App::read_only`]), writing a message
     /// ([`Action::composes`]) only where the active pane's composer may be written in
     /// ([`App::can_compose`]), and sending it only while a message may be sent
-    /// ([`App::messages_allowed`]: else `Enter` keeps the text and says why); any other action
-    /// always.
+    /// ([`App::messages_allowed`]: else `Enter` keeps the text and says why); a reply also sent to
+    /// its conversation only in a thread pane whose reply may be sent ([`App::may_send`]); any
+    /// other action always.
     pub(crate) fn offers(&self, a: Action) -> bool {
+        if a == Action::Composer(ComposerAction::AlsoChannel) {
+            return self.work.focused().is_some_and(|p| p.is_thread() && self.may_send(&p.target).is_ok());
+        }
         if a.composes() {
             let sends = a == Action::Composer(ComposerAction::Send);
             return self.work.focused().is_some_and(|p| self.can_compose(&p.target).is_ok())

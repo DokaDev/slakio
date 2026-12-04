@@ -595,7 +595,7 @@ fn a_write_is_never_forgotten_by_the_asked_cap() {
 fn post_to(target: Target, n: u8) -> Command {
     let text = OutgoingText::from_typed(&Typed::new("POST-TEXT-RECOGNISABLE"), Broadcast::Plain).unwrap();
     let client = ClientMsgId::from_bytes([n; 16]);
-    Command::Post(Box::new(Post { target, text, client }))
+    Command::Post(Box::new(Post { target, text, client, also_channel: false }))
 }
 
 #[test]

@@ -120,6 +120,8 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
         .collect();
     let files: Vec<File> = m.files.unwrap_or_default().into_iter().filter_map(file).collect();
     let text = crate::blocks::text(m.text.as_deref().unwrap_or_default(), m.blocks.as_ref(), m.attachments.as_ref());
+    // A reply names its thread's own message, which names itself.
+    let parent = m.thread_ts.as_deref().and_then(wire::ts).map(Ts).filter(|t| *t != ts);
     Some(Message {
         ts,
         user: UserId::new(m.user.or(m.bot_id).unwrap_or_default()),
@@ -131,6 +133,7 @@ fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
         emoji_pictures,
         system,
         client_msg_id: m.client_msg_id.as_deref().and_then(ClientMsgId::parse),
+        parent,
     })
 }
 

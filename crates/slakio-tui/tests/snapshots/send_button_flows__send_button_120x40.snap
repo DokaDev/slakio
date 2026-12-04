@@ -1,0 +1,44 @@
+---
+source: crates/slakio-tui/tests/send_button_flows.rs
+expression: d.snap()
+---
+╭ ▌A company ▾ · B @9 ───────╮╭ ▌#long-threads ────────────────────────────────────┬ ▌⤷ Thread · #long-threads ───── × ╮
+│▎Home                   @24 ││ ─────────────────── 2026-01-06 ─────────────────── │ MJ  Mia Jang  03:17               │
+│ DMs                    ●11 ││▎JL  Jiyoung Lee  07:23         👀 ✅ 🙏 [+] > ...  │     Staging fine invoice release  │
+│ Activity               @36 ││▎    We waiting waiting now index a the a the       │     merge                         │
+│ Files                      ││▎    release                                        │                                   │
+│ To-dos                   6 ││▎    ⤷ 1,200 replies · last 03:23                   │ JH  Jiwon Han  03:18              │
+├─▾──────────────────────────┤│                                                    │     Budget should timeout timeout │
+│ ▾ Starred                  ││ DC  Dan Cho  07:30                                 │     after tomorrow budget meeting │
+│   # backend                ││     Still index lunch index                        │     someone production release    │
+│   # incidents           3  ││     ⤷ 6 replies · last 07:36                       │                                   │
+│                            ││                                                    │ TK  Tom Ko  03:19                 │
+│ ▾ Ops                      ││ OH  Owen Hwang  07:37                              │     Draft draft is is customer    │
+│   # deploys                ││     Queue a after cache invoice on customer        │     can retry dashboard           │
+│   # alerts                 ││     metrics on maybe sprint                        │                                   │
+│   ⌗ partner-shared         ││     ⤷ 12 replies · last 07:49                      │ NS  Nina Seo  03:20               │
+│   # hostile-strings        ││                                                    │     After ticket customer timeout │
+│   # big-history            ││ LJ  Lily Jeon  07:41                               │     queue again timeout check     │
+│▎  # long-threads           ││     Confirmed                                      │     sprint deploy review maybe is │
+│                            ││                                                    │     build tracing latency         │
+│ ▾ Channels                 ││ LJ  Lily Jeon  07:54                               │                                   │
+│   # announcements          ││     see https://docs.example.com/runbooks/latency  │ MB  Max Baek  03:21               │
+│   # design-review          ││                                                    │     Latency timeout should for    │
+│   # feed-alert-134         ││ OH  Owen Hwang  08:00                              │     invoice on index roadmap a    │
+│   # feed-alert-8           ││     Migration branch index queue should            │     budget tracing is queue index │
+│   # feed-budget-162        ││                                                    │     ticket                        │
+│   # feed-budget-33         ││ DY  Dana Yoon  08:05                               │                                   │
+│   # feed-build-50          ││     Tracing on we pager please looks budget        │ IM  Ivy Moon  03:22               │
+│   # feed-cache-119         ││     waiting merge budget queue still branch        │     Draft broken can looks        │
+│   # feed-customer-161      ││     metrics customer invoice                       │     staging done tracing now      │
+│   # feed-customer-167   1  ││                                                    │     lunch meeting invoice         │
+│   # feed-dashboard-22      ││ TK  Tom Ko  08:13                                  │     migration done customer       │
+│   # feed-dashboard-41      ││     ＊＊ ＊＊＊＊＊＊                              │     please                        │
+│   # feed-design-34         ││                                                    │                                   │
+│   # feed-design-83         ││ MK  Minsu Kim  08:21                               │ EB  Eve Bae  03:23                │
+│   # feed-draft-142         ││     Review lunch lunch design schema merge design  │     ＊＊＊＊＊                    │
+│   # feed-draft-58          ││     build the looks                                ├─ Reply in thread · #long-thread…──┤
+│   # feed-draft-84          │├─ Message #long-threads · A company ────────────────┤ › on it                    ↵ Send │
+│   # feed-index-199      2  ││ › deploying the fix now                     ↵ Send │   [ ] Also send to #long-threads  │
+╰────────────────────────────╯╰────────────────────────────────────────────────────┴───────────────────────────────────╯
+ INSERT  ▌A company › #long-threads › ⤷ Thread       │ Enter/Shift+Enter send · Ctrl+J newline · Esc stop typing │ demo

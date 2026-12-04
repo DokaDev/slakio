@@ -4,7 +4,9 @@
 //! ([`super::timeline`]) and, below a divider joined to its border, its own composer: a prompt
 //! and the text, no box of its own. A pane that holds its view while messages come live below
 //! it says how many at its bottom edge (`↓ 3 new`), until the view reaches the newest. A thread
-//! pane has a close button on its top border, before the corner ([`crate::screen::close_button`]).
+//! pane has a close button on its top border, before the corner ([`crate::screen::close_button`]),
+//! and where its composer may be written in, a row under it: whether the reply goes to the
+//! conversation too (`[ ] Also send to #backend`, `[x]` when it does; [`draw_also`]).
 //!
 //! ```text
 //! ╭ ▌#backend ─────────────────────╮╭ ▌⤷ Thread · #backe…─ × ╮   a DM: ▌MK @Minsu Kim ● active
@@ -17,6 +19,7 @@
 use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
 use crate::action::{Action, ComposerAction, PaneAction};
 use crate::app::composer::View;
+use crate::app::drafts::AlsoTo;
 use crate::app::pane::{Pane, Tip, TipSpot};
 use crate::app::shell::Region;
 use crate::app::{App, Focus, PaneHandle};
@@ -66,6 +69,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(Pan
             _ => {
                 pane.hits.borrow_mut().clear();
                 pane.echo_hits.borrow_mut().clear();
+                pane.send_spot.set(None);
             }
         }
     }
@@ -228,20 +232,67 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     let messages = layout.parts.messages;
     let sent = super::echoes::draw(f, app, pane, messages, focused);
     draw_messages(f, app, pane, (Rect { height: messages.height - sent, ..messages }, focused), now);
+    note_send(pane, layout.parts.send, now);
     if !draw_divider(f, app, pane, (area, layout.parts.divider), focused) {
         return title_w;
     }
-    draw_composer(f, app, pane, (layout.parts.input, view), insert);
+    draw_composer(f, app, pane, (layout.parts.input, view), insert, layout.parts.send);
+    if let Some(button) = layout.parts.send {
+        let style = app.theme.send_button(app.hovered_send() == Some(layout.id));
+        f.render_widget(Paragraph::new(app.i18n.label(Label::ComposerSendButton).to_string()).style(style), button);
+    }
+    if let Some(row) = layout.parts.also {
+        draw_also(f, app, pane, row);
+    }
     title_w
 }
 
+/// The row under a thread's composer, under its text: `[ ] Also send to #general`, the channel
+/// named as the divider names it, or in a DM's or a group DM's thread `[ ] Also send to the DM`
+/// (`the conversation` where its kind is not known); `[x]` in the accent colour while the reply
+/// goes there too. Cut with `…` where it does not fit.
+fn draw_also(f: &mut Frame, app: &App, pane: &Pane, row: Rect) {
+    let on = app.work.drafts.also_channel(&pane.target);
+    let words = match app.also_to(&pane.target) {
+        AlsoTo::Channel(name) => app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string(),
+        AlsoTo::Dm => app.i18n.label(Label::ComposerAlsoDm).to_string(),
+        AlsoTo::Conversation => app.i18n.label(Label::ComposerAlsoConversation).to_string(),
+    };
+    let text = format!("[{}] {words}", if on { 'x' } else { ' ' });
+    let style = if on { app.theme.accent() } else { app.theme.muted() };
+    let area = Rect { x: row.x + 3, width: row.width.saturating_sub(4), ..row };
+    f.render_widget(Paragraph::new(clip(&text, usize::from(area.width))).style(style), area);
+}
+
+/// Note `now` when `pane`'s Send button comes, or is drawn where it was not before (or goes): a
+/// release on it just after sends nothing.
+fn note_send(pane: &Pane, spot: Option<Rect>, now: Instant) {
+    let was = pane.send_spot.replace(spot);
+    if was != spot {
+        pane.send_moved.set(Some(now));
+    }
+    if was.is_none() && spot.is_some() {
+        pane.send_came.set(Some(now));
+    }
+}
+
 /// `pane`'s composer in `input`: the prompt, then what is written (the cursor in it while it is
-/// written in), or what the empty composer says.
-fn draw_composer(f: &mut Frame, app: &App, pane: &Pane, (input, view): (Rect, &View), insert: bool) {
+/// written in), or what the empty composer says; short of its Send button `send`, where it has
+/// one (drawn after it, at the end of its last row).
+fn draw_composer(
+    f: &mut Frame,
+    app: &App,
+    pane: &Pane,
+    (input, view): (Rect, &View),
+    insert: bool,
+    send: Option<Rect>,
+) {
     let t = &app.theme;
     let prompt = Rect { x: input.x + 1, width: 2.min(input.width), ..input };
     f.render_widget(Paragraph::new("›").style(if insert { t.accent() } else { t.faint() }), prompt);
     let text_area = Rect { x: input.x + 3, width: input.width.saturating_sub(4), ..input };
+    // Beside the Send button the text keeps a blank before it.
+    let text_area = send.map_or(text_area, |b| Rect { width: b.x.saturating_sub(text_area.x + 1), ..text_area });
     if app.work.draft(pane).is_empty() && !insert {
         let hint = composer_hint(app, pane);
         f.render_widget(Paragraph::new(clip(&hint, usize::from(text_area.width))).style(t.faint()), text_area);

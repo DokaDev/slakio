@@ -15,6 +15,7 @@ pub(crate) fn msg(ts: u64) -> Shown {
         text: Safe::default(),
         body: Vec::new(),
         thread: None,
+        parent: None,
         reactions: Vec::new(),
         edited: false,
         emoji_pictures: Vec::new(),

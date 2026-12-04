@@ -5,7 +5,8 @@
 //! coming onto that message, or a release after it came there since the press, only selects (it
 //! came where the user was aiming). A quick reaction follows the chip's guards too ([`super::chips`]): not within
 //! [`LINK_SETTLE`] of the strip's items moving, not just after the terminal got the focus back,
-//! not the first press after a long idle, not twice within a double click's time; and one
+//! not the first press after a long idle, not twice within a double click's time, not pressed in
+//! pasted input nor let go in it or in the read of the press ([`App::released_apart`]); and one
 //! reaction on its way per emoji ([`App::react_to`]). The menu's item opens the menu; nothing
 //! here sends anything else. A right-click on the strip is one on its message: the menu.
 
@@ -33,12 +34,14 @@ pub(in crate::app) struct Item {
     x0: u16,
 }
 
-/// A left press on an item, not let go yet: `armed` when it may run on its release.
+/// A left press on an item, not let go yet: `armed` when it may run on its release; `burst` the
+/// input it was read in.
 #[derive(Clone, Debug)]
 struct Press {
     item: Item,
     at: Instant,
     armed: bool,
+    burst: u64,
 }
 
 /// The press on an item, and the last release on the item pressed: when, and which.
@@ -77,8 +80,11 @@ impl App {
     pub(super) fn strip_follow(&mut self, kind: MouseEventKind, mods: KeyModifiers, item: Option<&Item>, now: Instant) {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = item.is_some_and(|i| self.pointer.clicks.fresh(now) && self.strip_settled(i.pane, now));
-                let press = item.filter(|_| mods.is_empty()).map(|i| Press { item: i.clone(), at: now, armed });
+                let c = &self.pointer.clicks;
+                let hand = !self.pasted_input() && c.fresh(now) && c.focused(now);
+                let armed = item.is_some_and(|i| hand && self.strip_settled(i.pane, now));
+                let burst = self.burst.id;
+                let press = item.filter(|_| mods.is_empty()).map(|i| Press { item: i.clone(), at: now, armed, burst });
                 self.pointer.strip.press = press;
             }
             MouseEventKind::Up(MouseButton::Left) => {}
@@ -109,8 +115,8 @@ impl App {
         let last = self.pointer.strip.released.replace((now, press.item.clone()));
         let repeat = last.is_some_and(|(t, i)| i == press.item && now.duration_since(t) <= DOUBLE_CLICK);
         let moved = p.strip_moved.get().is_some_and(|t| t >= press.at);
-        let focused = self.pointer.clicks.focused(now);
-        if !press.armed || repeat || moved || !focused || !self.strip_settled(pane, now) {
+        let hand = self.pointer.clicks.focused(now) && self.released_apart(press.burst);
+        if !press.armed || repeat || moved || !hand || !self.strip_settled(pane, now) {
             return false;
         }
         self.reactions_allowed() && {

@@ -130,12 +130,14 @@ impl App {
         true
     }
 
-    /// Send message `client` again, as it was sent and under its id: at once when Slack refused
-    /// it; when Slack does not show it, once asked (it may have it after all). A word in it that
-    /// notifies everyone asks first again, as for any message sent: without its yes nothing goes.
+    /// Send message `client` again, as it was sent and under its id (a reply sent to its
+    /// conversation too goes there too again): at once when Slack refused it; when Slack does
+    /// not show it, once asked (it may have it after all). A word in it that notifies everyone
+    /// asks first again, as for any message sent: without its yes nothing goes.
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed, absent) = (e.target.clone(), e.typed.clone(), e.state == EchoState::Absent);
+        let also_channel = e.also_channel;
         if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
         }
@@ -148,13 +150,14 @@ impl App {
             next.push(Question::SendAgain);
         }
         let (confirmed, again, from_unknown) = (Broadcast::Plain, Some(client), false);
-        let pending = Pending { target, typed, widest, confirmed, again, from_unknown };
+        let pending = Pending { target, typed, widest, confirmed, again, from_unknown, also_channel };
         self.ask_next(Ask { pending, next }, now);
     }
 
-    /// The text of message `client` back in its composer, as it was typed: in place of nothing,
-    /// else after what is written there and a blank line. One not in Slack leaves its row; one
-    /// not known stays. Text taken from one not known, or not there (that is only what a read
+    /// The text of message `client` back in its composer, as it was typed (the text only: a reply
+    /// sent to its conversation too comes back as a reply to the thread only), in place of
+    /// nothing, else after what is written there and a blank line. One not in Slack leaves its
+    /// row; one not known stays. Text taken from one not known, or not there (that is only what a read
     /// showed), marks the draft with that text, and with its whole text now and every such
     /// message it took before that it still holds as taken: sending it asks first when it sends
     /// as either (or as a text marked before). Where the composer may not be written in, the
@@ -189,6 +192,10 @@ impl App {
         }
         taken.absent |= absent;
         self.work.drafts.took(&target, &typed, own, taken);
+        // The safe side: what goes to the conversation too is chosen again for the text now.
+        if self.work.drafts.also_channel(&target) {
+            self.work.drafts.toggle_also_channel(&target);
+        }
         if !unknown {
             self.sending.echoes.remove(client);
         }

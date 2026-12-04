@@ -51,6 +51,7 @@ pub fn open(s: &mut Scripted, messages: Vec<(&str, Vec<Reaction>)>) -> Workspace
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })

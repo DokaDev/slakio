@@ -103,8 +103,9 @@ pub(crate) fn sign_out(
 }
 
 /// Sign out of `a` alone (others stay signed in): its credentials and line first, then its part
-/// of the cache, every picture kept on disk, its "Frequently used" emoji and its first-send flag. Not while a slakio
-/// runs and writes the cache: nothing is changed then, and the user is told to quit it first.
+/// of the cache, every picture kept on disk, its "Frequently used" emoji and its first-send
+/// flags. Not while a slakio runs and writes the cache: nothing is changed then, and the user is
+/// told to quit it first.
 fn sign_out_one(
     store: &dyn SecretStore,
     path: Option<&std::path::Path>,

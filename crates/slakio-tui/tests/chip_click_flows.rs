@@ -13,7 +13,7 @@ mod pictures;
 #[path = "support/scripted.rs"]
 mod scripted;
 
-use pictures::{booted, open, reactions};
+use pictures::{booted, open, reactions, text_at};
 use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, Reacted, Request, WriteOutcome};
@@ -21,9 +21,9 @@ use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{Reaction, UserId};
 use slakio_core::sanitize::Remote;
-use slakio_tui::app::PaneKind;
 use slakio_tui::app::pane::{Tip, TipSpot};
 use slakio_tui::app::tips::TIP_DELAY;
+use slakio_tui::app::{PaneKind, WHICH_KEY_DELAY};
 use std::time::Duration;
 
 /// Longer than every settle time (a double click, chips moving).
@@ -301,6 +301,134 @@ fn a_release_right_after_focus_gained_only_selects() {
     s.d.now += Duration::from_millis(200);
     click(&mut s, &tada);
     assert_eq!(writes(&s), [("tada".to_string(), true)]);
+}
+
+#[test]
+fn a_click_on_a_popup_over_a_chip_only_closes_it() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let drawn = |s: &Scripted| text_at(&s.d.buffer(), tada.y, tada.x0, tada.x1);
+    let was = drawn(&s);
+    // `Space` held past the which-key popup's wait: the popup is up, over the chip.
+    s.keys("space");
+    s.d.now += WHICH_KEY_DELAY;
+    assert!(s.d.app.which_key_visible(s.d.now));
+    assert_ne!(drawn(&s), was, "the popup over the chip\n{}", s.d.screen());
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "a click on the popup");
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    // The second click of a double click on it lands on the chip just shown again: nothing.
+    s.d.now += Duration::from_millis(200);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "the second click of a double click");
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "then a click on the chip writes");
+}
+
+#[test]
+fn chips_back_after_the_terminal_was_too_small_count_as_just_moved() {
+    // Too small for the panes and drawn so, then the size it had: the chips are where they were,
+    // but they were not on screen in between. 100 ms after: nothing; 500 ms after: it writes.
+    for (after, wrote) in [(100, 0), (500, 1)] {
+        let mut s = ready(true);
+        let tada = chip(&s, 0);
+        s.d.app.resize(40, 10);
+        s.d.screen();
+        s.d.app.resize(120, 40);
+        s.d.screen();
+        assert_eq!(chip(&s, 0), tada, "where it was");
+        s.d.now += Duration::from_millis(after);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s).len(), wrote, "{after} ms after they came back");
+    }
+}
+
+#[test]
+fn a_press_right_after_focus_gained_only_selects_however_late_the_release() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let at = (tada.x0 + 1, tada.y);
+    s.d.app.handle_event(Term::FocusGained, s.d.now);
+    s.d.now += Duration::from_millis(10);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at, KeyModifiers::NONE);
+    s.d.now += Duration::from_millis(200);
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at, KeyModifiers::NONE);
+    s.pump();
+    assert_eq!(writes(&s), [], "pressed 10 ms after the focus came back, let go 200 ms after");
+    assert_eq!(selected(&s), Some(1));
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "a click well after the focus came back writes");
+}
+
+/// A click no hand makes: what it is, the read with its press, and the read with its release when
+/// it comes apart.
+type Case = (&'static str, Vec<Term>, Option<Vec<Term>>);
+
+/// `events` read in one burst, run as the binary's loop runs them: taken whole, then an event a
+/// turn, the backend's turn and a frame between, all at the time they were read.
+fn read_together(s: &mut Scripted, events: Vec<Term>) {
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+#[test]
+fn a_press_and_its_release_read_together_or_with_a_paste_write_nothing() {
+    let tada = chip(&ready(true), 0);
+    let left = |b| {
+        let kind = MouseEventKind::Down(MouseButton::Left);
+        let kind = if b { kind } else { MouseEventKind::Up(MouseButton::Left) };
+        Term::Mouse(MouseEvent { kind, column: tada.x0 + 1, row: tada.y, modifiers: KeyModifiers::NONE })
+    };
+    let (down, up, paste) = (left(true), left(false), Term::Paste(" pasted".into()));
+    // What a hand never does: typed or pasted bytes, read together; the press, then the release
+    // in a read of its own 300 ms later, where there is one.
+    let cases: [Case; 3] = [
+        ("a press and its release read together", vec![down.clone(), up.clone()], None),
+        ("a bracketed paste and a click", vec![paste.clone(), down.clone(), up.clone()], None),
+        ("a press read with a bracketed paste", vec![paste, down], Some(vec![up])),
+    ];
+    for (case, press, release) in cases {
+        let mut s = ready(true);
+        read_together(&mut s, press);
+        if let Some(release) = release {
+            s.d.now += Duration::from_millis(300);
+            read_together(&mut s, release);
+        }
+        assert_eq!(writes(&s), [], "{case}");
+        wait(&mut s, LATER);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s), [("tada".to_string(), true)], "{case}: then a click writes");
+    }
+}
+
+#[test]
+fn a_paste_split_across_reads_around_a_click_on_a_chip_writes_nothing() {
+    let tada = chip(&ready(true), 0);
+    let at = |kind| Term::Mouse(MouseEvent { kind, column: tada.x0 + 1, row: tada.y, modifiers: KeyModifiers::NONE });
+    let pad = |last: Option<Term>| {
+        let mut read = vec![at(MouseEventKind::Moved); 20];
+        read.extend(last);
+        read
+    };
+    let (down, up) = (MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left));
+    // A paste larger than the terminal's buffer, read in pieces, 20 pointer moves over the chip in
+    // each: text in a bracketed paste the clipboard's own end mark cut short, or pointer bytes
+    // only; then the press on the chip; then its release.
+    for first in [Some(Term::Paste(" pasted".into())), None] {
+        let mut s = ready(true);
+        for read in [pad(first.clone()), pad(Some(at(down))), pad(Some(at(up)))] {
+            read_together(&mut s, read);
+        }
+        assert_eq!(writes(&s), [], "{first:?}");
+        wait(&mut s, LATER);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s), [("tada".to_string(), true)], "{first:?}: then a click writes");
+    }
 }
 
 #[test]

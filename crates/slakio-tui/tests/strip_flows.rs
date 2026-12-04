@@ -14,7 +14,7 @@ mod pictures;
 mod scripted;
 
 use pictures::{booted, cells, drawn, frame, reactions, text_at};
-use ratatui::crossterm::event::{Event as Term, MouseButton, MouseEventKind};
+use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Event, Request};
 use slakio_core::emoji_name::EmojiName;
@@ -22,6 +22,7 @@ use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{Message, Reaction, Target, Ts, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use slakio_tui::action::{Action, PaneAction};
+use slakio_tui::app::WHICH_KEY_DELAY;
 use slakio_tui::app::pane::{Tip, TipSpot};
 use slakio_tui::app::query::PaneKind;
 use slakio_tui::app::tips::TIP_DELAY;
@@ -57,6 +58,7 @@ fn open(s: &mut Scripted, messages: Vec<(&str, Vec<Reaction>)>, gap: u64) -> Wor
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })
@@ -476,6 +478,104 @@ fn a_press_within_150ms_of_the_strip_appearing_only_selects_however_late_the_rel
 }
 
 #[test]
+fn a_click_on_a_popup_over_a_quick_reaction_only_closes_it() {
+    let mut s = ready();
+    let q1 = item(&s, Q1);
+    let drawn = |s: &Scripted| text_at(&s.d.buffer(), q1.y, q1.x0, q1.x1);
+    let was = drawn(&s);
+    // `Space` held past the which-key popup's wait: the popup is up, over the item.
+    s.keys("space");
+    s.d.now += WHICH_KEY_DELAY;
+    assert!(s.d.app.which_key_visible(s.d.now));
+    assert_ne!(drawn(&s), was, "the popup over the item\n{}", s.d.screen());
+    click(&mut s, (q1.x0, q1.y));
+    s.d.screen();
+    assert!(writes(&s).is_empty(), "a click on the popup");
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    // The second click of a double click on it lands on the item just shown again: nothing.
+    s.d.now += Duration::from_millis(200);
+    click(&mut s, (q1.x0, q1.y));
+    assert!(writes(&s).is_empty(), "the second click of a double click");
+    settle(&mut s);
+    click(&mut s, (q1.x0, q1.y));
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "then a click on it writes");
+}
+
+#[test]
+fn a_strip_back_after_the_terminal_was_too_small_counts_as_just_come() {
+    // Too small for the panes and drawn so, then the size it had: the strip is where it was,
+    // but it was not on screen in between. 100 ms after: nothing; 500 ms after: it writes.
+    for (after, wrote) in [(100, 0), (500, 1)] {
+        let mut s = ready();
+        let q1 = item(&s, Q1);
+        s.d.app.resize(40, 10);
+        s.d.screen();
+        s.d.app.resize(120, 40);
+        s.d.screen();
+        assert_eq!(item(&s, Q1), q1, "where it was");
+        s.d.now += Duration::from_millis(after);
+        click(&mut s, (q1.x0, q1.y));
+        assert_eq!(writes(&s).len(), wrote, "{after} ms after it came back");
+    }
+}
+
+#[test]
+fn a_press_on_a_quick_reaction_right_after_focus_gained_writes_nothing_however_late_the_release() {
+    let mut s = ready();
+    let q1 = item(&s, Q1);
+    focus(&mut s, true);
+    s.d.now += Duration::from_millis(10);
+    mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (q1.x0, q1.y));
+    s.d.now += Duration::from_millis(200);
+    mouse(&mut s, MouseEventKind::Up(MouseButton::Left), (q1.x0, q1.y));
+    assert!(writes(&s).is_empty(), "pressed 10 ms after the focus came back, let go 200 ms after");
+    settle(&mut s);
+    click(&mut s, (q1.x0, q1.y));
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "a click well after the focus came back writes");
+}
+
+/// A click no hand makes: what it is, the read with its press, and the read with its release when
+/// it comes apart.
+type Case = (&'static str, Vec<Term>, Option<Vec<Term>>);
+
+/// `events` read in one burst, run as the binary's loop runs them: taken whole, then an event a
+/// turn, the backend's turn and a frame between, all at the time they were read.
+fn read_together(s: &mut Scripted, events: Vec<Term>) {
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+#[test]
+fn a_quick_reaction_pressed_and_let_go_in_one_read_or_with_a_paste_writes_nothing() {
+    let q1 = item(&ready(), Q1);
+    let left = |kind| Term::Mouse(MouseEvent { kind, column: q1.x0, row: q1.y, modifiers: KeyModifiers::NONE });
+    let (down, up) = (left(MouseEventKind::Down(MouseButton::Left)), left(MouseEventKind::Up(MouseButton::Left)));
+    let paste = Term::Paste(" pasted".into());
+    // What a hand never does: typed or pasted bytes, read together; the press, then the release
+    // in a read of its own 300 ms later, where there is one.
+    let cases: [Case; 3] = [
+        ("a press and its release read together", vec![down.clone(), up.clone()], None),
+        ("a bracketed paste and a click", vec![paste.clone(), down.clone(), up.clone()], None),
+        ("a press read with a bracketed paste", vec![paste, down], Some(vec![up])),
+    ];
+    for (case, press, release) in cases {
+        let mut s = ready();
+        read_together(&mut s, press);
+        if let Some(release) = release {
+            s.d.now += Duration::from_millis(300);
+            read_together(&mut s, release);
+        }
+        assert!(writes(&s).is_empty(), "{case}: {:?}", writes(&s));
+        settle(&mut s);
+        click(&mut s, (q1.x0, q1.y));
+        assert_eq!(writes(&s), [("eyes".to_string(), true)], "{case}: then a click writes");
+    }
+}
+
+#[test]
 fn thread_pane_strip_has_no_thread_item() {
     let mut s = ready();
     let target = s.d.pane(PaneKind::Conversation).unwrap().target().clone();
@@ -502,6 +602,7 @@ fn thread_pane_strip_has_no_thread_item() {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })

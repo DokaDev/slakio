@@ -4,9 +4,12 @@
 
 use super::App;
 use super::composer::Composer;
+use super::drafts::AlsoTo;
 use crate::action::{CommandLineAction, ComposerAction};
 use crate::keymap::{Ctx, KeyChord};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use slakio_core::i18n::{Label, Msg};
+use slakio_core::model::Target;
 use std::time::Instant;
 
 impl App {
@@ -78,6 +81,47 @@ impl App {
             ComposerAction::DeleteToEnd => self.work.with_draft(|c| {
                 c.delete_to_end();
             }),
+            // A Ctrl+T byte in pasted text changes where nothing goes, as an Enter there sends
+            // nothing; nor does one read with other keys: a person presses a chord alone.
+            ComposerAction::AlsoChannel if self.enter_is_pasted() || self.pasted_input() || self.burst.keys > 1 => {}
+            // Only a thread's reply has a conversation to go to as well; elsewhere nothing.
+            ComposerAction::AlsoChannel => {
+                if let Some(target) = self.work.focused().map(|p| p.target.clone()) {
+                    self.toggle_also_channel(&target, now);
+                }
+            }
+        }
+    }
+
+    /// Turn on or off whether the reply written in thread `target` goes to its conversation too,
+    /// and say in the status line where it goes now, in the words of the row under its composer
+    /// (a DM's or a group DM's thread: the DM). `false` for a conversation, and while no
+    /// reply may be sent there ([`App::may_send`]: the row is not shown then): nothing changes,
+    /// nothing is said.
+    pub(super) fn toggle_also_channel(&mut self, target: &Target, now: Instant) -> bool {
+        if self.may_send(target).is_err() || !self.work.drafts.toggle_also_channel(target) {
+            return false;
+        }
+        let said = if !self.work.drafts.also_channel(target) {
+            Msg::Label(Label::ComposerAlsoOff)
+        } else {
+            match self.also_to(target) {
+                AlsoTo::Channel(name) => Msg::ComposerAlsoOn { name },
+                AlsoTo::Dm => Msg::Label(Label::ComposerAlsoOnDm),
+                AlsoTo::Conversation => Msg::Label(Label::ComposerAlsoOnConversation),
+            }
+        };
+        self.info(said, now);
+        true
+    }
+
+    /// Where thread `target`'s reply may go as well: its channel, named as its composer's divider
+    /// names it, its DM or group DM, or a conversation not known.
+    pub(crate) fn also_to(&self, target: &Target) -> AlsoTo {
+        match self.model.target(target) {
+            Some(c) if c.is_dm() => AlsoTo::Dm,
+            Some(_) => AlsoTo::Channel(self.model.destination(&self.i18n, target).name),
+            None => AlsoTo::Conversation,
         }
     }
 

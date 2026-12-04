@@ -4,80 +4,80 @@ expression: screen_styled(&d)
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#long-threads ────────────────────────────────────┬ ▌⤷ Thread · #long-threads ───── × ╮
     [bdr 0..1] [mut 1..2] [ws 2..3] [mut 3..17] [mut B 17..18] [err B 18..21] [mut 21..22] [bdr 22..32] [ws 32..33] [mut 33..47] [bdr 47..83] [acc 83..85] [ws 85..86] [ B 86..111] [acc 111..120]
-│▎Home                   @24 ││ ─────────────────── 2026-01-06 ─────────────────── │                                   │
-    [bdr 0..1] [acc B 1..2] [ B 2..25] [err B 25..28] [ B 28..29] [bdr 29..31] [dim 32..82] [acc 83..84] [acc 119..120]
-│ DMs                    ●11 ││ JL  Jiyoung Lee  07:23         👀 ✅ 🙏 [+] > ...  │ MJ  Mia Jang  03:17               │
-    [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..32] [av/av B 32..34] [/cl 34..36] [/cl B 36..47] [/cl 47..64] [/cl 65..67] [/cl 68..70] [/cl 71..83] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
-│ Activity               @36 ││     We waiting waiting now index a the a the       │     Staging fine invoice release  │
+│▎Home                   @24 ││ ─────────────────── 2026-01-06 ─────────────────── │ MJ  Mia Jang  03:17               │
+    [bdr 0..1] [acc B 1..2] [ B 2..25] [err B 25..28] [ B 28..29] [bdr 29..31] [dim 32..82] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
+│ DMs                    ●11 ││ JL  Jiyoung Lee  07:23         👀 ✅ 🙏 [+] > ...  │     Staging fine invoice release  │
+    [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..32] [av/av B 32..34] [/cl 34..36] [/cl B 36..47] [/cl 47..64] [/cl 65..67] [/cl 68..70] [/cl 71..83] [acc 83..84] [acc 119..120]
+│ Activity               @36 ││     We waiting waiting now index a the a the       │     merge                         │
     [bdr 0..1] [err B 25..28] [bdr 29..31] [/cl 31..83] [acc 83..84] [acc 119..120]
-│ Files                      ││     release                                        │     merge                         │
+│ Files                      ││     release                                        │                                   │
     [bdr 0..1] [bdr 29..31] [/cl 31..83] [acc 83..84] [acc 119..120]
-│ To-dos                   6 ││     ⤷ 1,200 replies · last 03:23                   │                                   │
-    [bdr 0..1] [warn B 27..28] [bdr 29..31] [/cl 31..36] [acc/cl 36..64] [/cl 64..83] [acc 83..84] [acc 119..120]
-├─▾──────────────────────────┤│                                                    │ JH  Jiwon Han  03:18              │
-    [bdr 0..2] [dim 2..3] [bdr 3..31] [acc 83..84] [av/av B 85..87] [ B 89..98] [dim 100..105] [acc 119..120]
-│ ▾ Starred                  ││ DC  Dan Cho  07:30                                 │     Budget should timeout timeout │
+│ To-dos                   6 ││     ⤷ 1,200 replies · last 03:23                   │ JH  Jiwon Han  03:18              │
+    [bdr 0..1] [warn B 27..28] [bdr 29..31] [/cl 31..36] [acc/cl 36..64] [/cl 64..83] [acc 83..84] [av/av B 85..87] [ B 89..98] [dim 100..105] [acc 119..120]
+├─▾──────────────────────────┤│                                                    │     Budget should timeout timeout │
+    [bdr 0..2] [dim 2..3] [bdr 3..31] [acc 83..84] [acc 119..120]
+│ ▾ Starred                  ││ DC  Dan Cho  07:30                                 │     after tomorrow budget meeting │
     [bdr 0..1] [dim 2..3] [mut B 4..11] [bdr 29..31] [av/av B 32..34] [ B 36..43] [dim 45..50] [acc 83..84] [acc 119..120]
-│   # backend                ││     Still index lunch index                        │     after tomorrow budget meeting │
+│   # backend                ││     Still index lunch index                        │     someone production release    │
     [bdr 0..1] [mut 4..5] [mut 6..13] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # incidents           3  ││     ⤷ 6 replies · last 07:36                       │     someone production release    │
+│   # incidents           3  ││     ⤷ 6 replies · last 07:36                       │                                   │
     [bdr 0..1] [ B 4..5] [ B 6..15] [on/err B 25..28] [bdr 29..31] [acc 36..60] [acc 83..84] [acc 119..120]
-│                            ││                                                    │                                   │
-    [bdr 0..1] [bdr 29..31] [acc 83..84] [acc 119..120]
-│ ▾ Ops                      ││ OH  Owen Hwang  07:37                              │ TK  Tom Ko  03:19                 │
-    [bdr 0..1] [dim 2..3] [mut B 4..7] [bdr 29..31] [av/av B 32..34] [ B 36..46] [dim 48..53] [acc 83..84] [av/av B 85..87] [ B 89..95] [dim 97..102] [acc 119..120]
-│   # deploys                ││     Queue a after cache invoice on customer        │     Draft draft is is customer    │
+│                            ││                                                    │ TK  Tom Ko  03:19                 │
+    [bdr 0..1] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..95] [dim 97..102] [acc 119..120]
+│ ▾ Ops                      ││ OH  Owen Hwang  07:37                              │     Draft draft is is customer    │
+    [bdr 0..1] [dim 2..3] [mut B 4..7] [bdr 29..31] [av/av B 32..34] [ B 36..46] [dim 48..53] [acc 83..84] [acc 119..120]
+│   # deploys                ││     Queue a after cache invoice on customer        │     can retry dashboard           │
     [bdr 0..1] [mut 4..5] [mut 6..13] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # alerts                 ││     metrics on maybe sprint                        │     can retry dashboard           │
+│   # alerts                 ││     metrics on maybe sprint                        │                                   │
     [bdr 0..1] [mut 4..5] [mut 6..12] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   ⌗ partner-shared         ││     ⤷ 12 replies · last 07:49                      │                                   │
-    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 36..61] [acc 83..84] [acc 119..120]
-│   # hostile-strings        ││                                                    │ NS  Nina Seo  03:20               │
-    [bdr 0..1] [ B 4..5] [ B 6..21] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
-│   # big-history            ││ LJ  Lily Jeon  07:41                               │     After ticket customer timeout │
+│   ⌗ partner-shared         ││     ⤷ 12 replies · last 07:49                      │ NS  Nina Seo  03:20               │
+    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 36..61] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
+│   # hostile-strings        ││                                                    │     After ticket customer timeout │
+    [bdr 0..1] [ B 4..5] [ B 6..21] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # big-history            ││ LJ  Lily Jeon  07:41                               │     queue again timeout check     │
     [bdr 0..1] [mut 4..5] [mut 6..17] [bdr 29..31] [av/av B 32..34] [ B 36..45] [dim 47..52] [acc 83..84] [acc 119..120]
-│   # long-threads           ││     Confirmed                                      │     queue again timeout check     │
+│   # long-threads           ││     Confirmed                                      │     sprint deploy review maybe is │
     [bdr 0..1] [/cl 1..29] [bdr 29..31] [acc 83..84] [acc 119..120]
-│                            ││                                                    │     sprint deploy review maybe is │
+│                            ││                                                    │     build tracing latency         │
     [bdr 0..1] [bdr 29..31] [acc 83..84] [acc 119..120]
-│ ▾ Channels                 ││ LJ  Lily Jeon  07:54                               │     build tracing latency         │
+│ ▾ Channels                 ││ LJ  Lily Jeon  07:54                               │                                   │
     [bdr 0..1] [dim 2..3] [mut B 4..12] [bdr 29..31] [av/av B 32..34] [ B 36..45] [dim 47..52] [acc 83..84] [acc 119..120]
-│   # announcements          ││     see https://docs.example.com/runbooks/latency  │                                   │
-    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # design-review          ││                                                    │ MB  Max Baek  03:21               │
-    [bdr 0..1] [dim 4..5] [dim 6..19] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
-│   # feed-alert-134         ││ OH  Owen Hwang  08:00                              │     Latency timeout should for    │
+│   # announcements          ││     see https://docs.example.com/runbooks/latency  │ MB  Max Baek  03:21               │
+    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
+│   # design-review          ││                                                    │     Latency timeout should for    │
+    [bdr 0..1] [dim 4..5] [dim 6..19] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-alert-134         ││ OH  Owen Hwang  08:00                              │     invoice on index roadmap a    │
     [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [av/av B 32..34] [ B 36..46] [dim 48..53] [acc 83..84] [acc 119..120]
-│   # feed-alert-8           ││     Migration branch index queue should            │     invoice on index roadmap a    │
+│   # feed-alert-8           ││     Migration branch index queue should            │     budget tracing is queue index │
     [bdr 0..1] [mut 4..5] [mut 6..18] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-budget-162        ││                                                    │     budget tracing is queue index │
+│   # feed-budget-162        ││                                                    │     ticket                        │
     [bdr 0..1] [mut 4..5] [mut 6..21] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-budget-33         ││ DY  Dana Yoon  08:05                               │     ticket                        │
+│   # feed-budget-33         ││ DY  Dana Yoon  08:05                               │                                   │
     [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [av/av B 32..34] [ B 36..45] [dim 47..52] [acc 83..84] [acc 119..120]
-│   # feed-build-50          ││     Tracing on we pager please looks budget        │                                   │
-    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-cache-119         ││     waiting merge budget queue still branch        │ IM  Ivy Moon  03:22               │
-    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
-│   # feed-customer-161      ││     metrics customer invoice                       │     Draft broken can looks        │
-    [bdr 0..1] [dim 4..5] [dim 6..23] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-customer-167   1  ││                                                    │     staging done tracing now      │
-    [bdr 0..1] [dim 4..5] [dim 6..23] [on/err B 25..28] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-dashboard-22      ││ TK  Tom Ko  08:13                                  │     lunch meeting invoice         │
-    [bdr 0..1] [mut 4..5] [mut 6..23] [bdr 29..31] [av/av B 32..34] [ B 36..42] [dim 44..49] [acc 83..84] [acc 119..120]
-│   # feed-dashboard-41      ││     ＊＊ ＊＊＊＊＊＊                              │     migration done customer       │
-    [bdr 0..1] [mut 4..5] [mut 6..23] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-design-34         ││                                                    │     please                        │
+│   # feed-build-50          ││     Tracing on we pager please looks budget        │ IM  Ivy Moon  03:22               │
+    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..97] [dim 99..104] [acc 119..120]
+│   # feed-cache-119         ││     waiting merge budget queue still branch        │     Draft broken can looks        │
     [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-design-83         ││ MK  Minsu Kim  08:21                               │                                   │
-    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [av/av B 32..34] [ B 36..45] [dim 47..52] [acc 83..84] [acc 119..120]
-│   # feed-draft-142         ││     Review lunch lunch design schema merge design  │ EB  Eve Bae  03:23                │
-    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 83..84] [av/av B 85..87] [ B 89..96] [dim 98..103] [acc 119..120]
-│   # feed-draft-58          ││     build the looks                                │     ＊＊＊＊＊                    │
-    [bdr 0..1] [ B 4..5] [ B 6..19] [bdr 29..31] [acc 83..84] [acc 119..120]
-│   # feed-draft-84          │├─ Message #long-threads · A company ────────────────┼─ Reply in thread · #long-thread…──┤
-    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..83] [acc 83..120]
-│   # feed-index-199      2  ││ › Press i to write                                 │ › Press i to reply                │
-    [bdr 0..1] [ B 4..5] [ B 6..20] [on/err B 25..28] [bdr 29..31] [dim 32..82] [acc 83..84] [dim 85..118] [acc 119..120]
+│   # feed-customer-161      ││     metrics customer invoice                       │     staging done tracing now      │
+    [bdr 0..1] [dim 4..5] [dim 6..23] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-customer-167   1  ││                                                    │     lunch meeting invoice         │
+    [bdr 0..1] [dim 4..5] [dim 6..23] [on/err B 25..28] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-dashboard-22      ││ TK  Tom Ko  08:13                                  │     migration done customer       │
+    [bdr 0..1] [mut 4..5] [mut 6..23] [bdr 29..31] [av/av B 32..34] [ B 36..42] [dim 44..49] [acc 83..84] [acc 119..120]
+│   # feed-dashboard-41      ││     ＊＊ ＊＊＊＊＊＊                              │     please                        │
+    [bdr 0..1] [mut 4..5] [mut 6..23] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-design-34         ││                                                    │                                   │
+    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-design-83         ││ MK  Minsu Kim  08:21                               │ EB  Eve Bae  03:23                │
+    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [av/av B 32..34] [ B 36..45] [dim 47..52] [acc 83..84] [av/av B 85..87] [ B 89..96] [dim 98..103] [acc 119..120]
+│   # feed-draft-142         ││     Review lunch lunch design schema merge design  │     ＊＊＊＊＊                    │
+    [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..31] [acc 83..84] [acc 119..120]
+│   # feed-draft-58          ││     build the looks                                ├─ Reply in thread · #long-thread…──┤
+    [bdr 0..1] [ B 4..5] [ B 6..19] [bdr 29..31] [acc 83..120]
+│   # feed-draft-84          │├─ Message #long-threads · A company ────────────────┤ › Press i to reply                │
+    [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..83] [acc 83..84] [dim 85..118] [acc 119..120]
+│   # feed-index-199      2  ││ › Press i to write                                 │   [ ] Also send to #long-threads  │
+    [bdr 0..1] [ B 4..5] [ B 6..20] [on/err B 25..28] [bdr 29..31] [dim 32..82] [acc 83..84] [mut 87..118] [acc 119..120]
 ╰────────────────────────────╯╰────────────────────────────────────────────────────┴───────────────────────────────────╯
     [bdr 0..83] [acc 83..120]
  NORMAL  ▌A company › #long-threads › ⤷ Thread         │ i reply · k messages · Esc main · Ctrl+W close · ? help │ demo

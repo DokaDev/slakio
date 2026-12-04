@@ -41,7 +41,7 @@ use crate::screen::THREAD_SHARE;
 use slakio_core::backend::Request;
 use slakio_core::layout::tabs::{Tab, Tabs};
 use slakio_core::layout::{Dir, Node, PaneId};
-use slakio_core::model::{Message, Target, WorkspaceId};
+use slakio_core::model::{Message, Target, Ts, WorkspaceId};
 use slakio_core::sanitize::sanitize_line;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -328,24 +328,35 @@ impl Work {
     }
 
     /// The thread of the selected message of the active pane's conversation, in the pane's
-    /// thread panel (replacing what it showed, or found there already); the pane to focus. A
-    /// thread has no threads of its own.
+    /// thread panel (replacing what it showed, or found there already); the pane to focus, which
+    /// keeps the message it was opened from. A thread has no threads of its own.
     pub fn open_thread(&mut self) -> Option<PaneId> {
         let target = self.selected_thread()?;
-        if let Some(id) = self.showing(&target) {
-            self.activate(id);
-            return Some(id);
+        let from = self.focused().and_then(|p| {
+            let tl = self.timeline(p);
+            p.selected_index(tl).and_then(|i| tl.items.get(i)).map(|m| m.ts)
+        });
+        let id = match self.showing(&target) {
+            Some(id) => {
+                self.activate(id);
+                id
+            }
+            None => self.show_beside(target)?,
+        };
+        if let Some(p) = self.panes.get_mut(&id) {
+            p.opened_from = from;
         }
-        self.show_beside(target)
+        Some(id)
     }
 
     /// The thread of the active pane's selected message (a conversation's; a thread has no
-    /// threads of its own).
+    /// threads of its own): for a reply shown in the conversation too, the thread it replies in,
+    /// never one under it.
     pub fn selected_thread(&self) -> Option<Target> {
         let pane = self.focused().filter(|p| !p.is_thread())?;
         let tl = self.timeline(pane);
         let m = pane.selected_index(tl).and_then(|i| tl.items.get(i))?;
-        Some(pane.thread_target(m.ts))
+        Some(pane.thread_target(m.parent.unwrap_or(m.ts)))
     }
 
     /// Show `target` in the thread panel of the pane what the list opens goes to (what the panel
@@ -373,7 +384,8 @@ impl Work {
 
     /// Close the active pane (`Ctrl+W`), and the thread panel it opened; closing the last pane
     /// of a tab closes the tab ([`Self::close_tab`]). A thread panel hands the keyboard back to
-    /// the pane that opened it, which selects the thread's message. The pane to focus next, else
+    /// the pane that opened it, which selects the message the panel was opened from (a reply's
+    /// copy) where it is still there, else the thread's message. The pane to focus next, else
     /// (no tab left) the target of the pane closed.
     pub fn close(&mut self) -> (Option<Target>, Option<PaneId>) {
         self.set_insert(false);
@@ -382,11 +394,13 @@ impl Work {
             let closed = self.remove(active, Some(owner));
             if let (Some(t), Some(pane)) = (closed, self.panes.get_mut(&owner)) {
                 pane.thread = None;
-                if let Target::Thread { thread, .. } = t.target
-                    && self.timelines.get(&pane.target).is_some_and(|tl| tl.position(thread).is_some())
-                {
-                    pane.selected = Some(thread);
-                    pane.follow();
+                if let Target::Thread { thread, .. } = t.target {
+                    let tl = self.timelines.get(&pane.target);
+                    let loaded = |ts: &Ts| tl.is_some_and(|tl| tl.position(*ts).is_some());
+                    if let Some(ts) = [t.opened_from, Some(thread)].into_iter().flatten().find(loaded) {
+                        pane.selected = Some(ts);
+                        pane.follow();
+                    }
                 }
             }
             self.prune();

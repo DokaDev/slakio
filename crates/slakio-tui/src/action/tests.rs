@@ -76,6 +76,7 @@ fn every_action_is_registered() {
             PageDown,
             PageUp,
             OpenThread,
+            ReplyInThread,
             More,
             Visual,
             Copy,
@@ -123,7 +124,7 @@ fn every_action_is_registered() {
     };
     let composer = {
         use ComposerAction::*;
-        [Send, Newline, Leave, DeleteWord, DeleteLine, DeleteToEnd].map(Action::Composer)
+        [Send, Newline, Leave, DeleteWord, DeleteLine, DeleteToEnd, AlsoChannel].map(Action::Composer)
     };
     let help = {
         use HelpAction::*;

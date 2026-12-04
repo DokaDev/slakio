@@ -64,6 +64,7 @@ fn open(s: &mut Scripted, reactions: &[(&str, bool)]) -> Target {
         edited: false,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files: Vec::new(),
     }];

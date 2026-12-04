@@ -168,14 +168,15 @@ impl Timeline {
     /// over the copy there. A new one goes in only among what is loaded — newer than the oldest
     /// loaded message, or anywhere once the oldest one is — so none lands in a span not read;
     /// nor while nothing is loaded (the page awaited brings it). `changed`: a new copy, which
-    /// only replaces (keeping the thread's count of replies when the copy has none). `true`
-    /// when the timeline changed.
+    /// only replaces (keeping the thread's count of replies, and the thread a reply is in, when
+    /// the copy has none). `true` when the timeline changed.
     pub fn put_live(&mut self, mut shown: Shown, changed: bool) -> bool {
         match self.items.binary_search_by_key(&shown.ts, |m| m.ts) {
             Ok(i) => {
                 if shown.thread.is_none() {
                     shown.thread = self.items[i].thread;
                 }
+                shown.parent = shown.parent.or(self.items[i].parent);
                 self.items[i] = shown;
                 true
             }

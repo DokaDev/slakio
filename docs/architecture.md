@@ -500,19 +500,39 @@ against `slakio-fake` (one fake per workspace, `FakeSlack::start_team`). The HTT
 
 ### Posting
 
-A message or thread reply goes to Slack only from `Enter` in a composer (`App::send_composer`,
-`app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
+A message or thread reply goes to Slack only from `Enter` in a composer or a click on its Send
+button (`App::send_composer`, `app/sending.rs`), never from a paste: an `Enter` in a pasted burst of input (`app/burst.rs`: a
 bracketed paste, more than 3 characters on either side of it in one read, a key before it in that
 read that types no character (`Esc`, an arrow, `Tab`, a `Ctrl` or `Alt` chord) or a click, or a
 read within 200 ms of the end of a paste) is a new line, as is one whose read began in another pane than
-the one that has the keyboard when it runs. The app checks, in order, that the composer may be written in
+the one that has the keyboard when it runs. The Send button (`↵ Send`) ends a composer's last row
+while it holds text that may be sent there (`App::may_send`); the text wraps a blank short of it,
+and a composer that would keep fewer than 16 cells of text has none (`screen::beside_send`). A
+click on it (`app/mouse/send.rs`) gives its pane the keyboard and sends as `Enter` does there,
+with the reaction chips' guards: a left press and release on the same button with no modifier,
+not within 400 ms of the button coming or moving nor 150 ms of it coming before the press, not
+pressed or let go just after the terminal got the focus back, not the first press after 2 s with
+no input where the terminal says nothing of the focus, not twice within a double click's time,
+not pressed in pasted input nor let go in it or in the read of the press (`App::pasted_input`: a
+read that is pasted, holds a bracketed paste or more than 16 pointer events, and every read within
+200 ms of the end of such a one, apart from the `Enter`'s rule; `App::released_apart`: typed or
+pasted bytes bring a press and its release in one read, a hand never does). A
+press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
+chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
+counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
+focus changing or a question ends a press, and the mouse is ignored while a dialog is up. A
+button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
+selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
+release read apart from its press. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as
 sent (`outgoing::MESSAGE_MAX`: escaped, a broadcast word as Slack's sequence); else nothing is sent, the text stays and the status line says
-why. Then it asks, one dialog each and in this order: the first send in each workspace (a flag
-per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
-logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
+why. Then it asks, one dialog each and in this order: the first send of each account in each
+workspace (a flag per team and user, `<state>/first-send/<team>.<user>`, holding no text, written
+only after a yes and only while `workspaces.toml` names that team with that user, removed by
+`slakio logout`, never in the demo; a flag named by the team alone, from before, is never read),
+a broadcast word (`@here`, `@channel`, `@everyone`;
 `outgoing::widest`), and a send of a message Slack may already have: text an Edit took back
 from a message sent before, not known or not found: each such Edit remembers the text it took
 back and the draft's whole text right after it, and the draft asks when it sends as any text
@@ -520,7 +540,18 @@ remembered (`DraftStore::taken`, trimmed as sent: `Typed::sends_as`). That is de
 `Enter`, never on a change: a draft changed is a message of its own, one changed back (a letter
 typed and deleted, typing on over a dialog undone, one of two texts taken back deleted) asks
 again. The marks go only with the text sent (`DraftStore::take`) or with the draft, and the
-message settling as sent keeps them. A send dialog reads
+message settling as sent keeps them. A thread's draft may also be marked to go to its
+conversation too ("Also send to #general": `Ctrl+T` in its composer or a plain click on the row
+under it, as on the Send button: no modifier, the focus settled, no pasted input, the release in
+a later read than the press; `DraftStore::also_channel`, thread targets only): read at the `Enter` into what the dialogs
+ask about, it goes with the text sent (`DraftStore::take`), and an Edit of a message sent never
+brings it back. Each change says in the status line where the reply goes, in the row's words
+(`App::toggle_also_channel`); a `Ctrl+T` in pasted text, or read with other keys, changes nothing
+(`App::enter_is_pasted`, `Burst::keys`);
+the row shows only while a reply may be sent from the composer (`App::may_send`; else neither
+it nor `Ctrl+T` does anything, and the choice is kept for when it may), and while it is on, it is
+laid out before the composer's lines (`screen::pane_parts`), so it shows wherever such a composer
+does. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 300 ms after it opened or after the last other key. A key that types a character or a paste
@@ -542,7 +573,9 @@ it refuses it unsent, saying so: `UNREAD_CONVERSATION`, `UNREAD_THREAD`; after a
 which reads again only some of what is open, the app then reads one message of it again, so
 that sending it again goes), once, on a task of its own; `Client::post` builds its one request after the write admission and looks
 at the rails again just before sending it (`prepare_post`: `channel`, `text`, `parse=none`,
-`thread_ts` for a reply and `client_msg_id`; besides them only the token and the usual envelope:
+`thread_ts` for a reply, `reply_broadcast=true` only on a reply whose "Also send to" was on
+(`Post::also_channel`; never sent as `false`, and a conversation's post asking for it is refused
+unsent) and `client_msg_id`; besides them only the token and the usual envelope:
 `_x_sonic` and `_x_app_name` in the body, the `_x_*`, `slack_route` and `fp` query) and never
 sends it again. The
 answer, `Event::Posted`, is `Applied` (with the message's `ts` when Slack gave a usable one),
@@ -561,8 +594,20 @@ user's that could be it (one without an id, or one under another id with its tex
 not there; without the user's own id it never
 does. Nothing is ever sent again by itself: send again
 (`m s`) is offered only on a refused post, or after asking on one Slack does not show, under the
-same `ClientMsgId`, its wire text made again from what was typed: a broadcast word in it asks its
-dialog again, and notifies only with that yes. The demo answers a post in memory and sends nothing.
+same `ClientMsgId`, its wire text made again from what was typed (a reply also sent to its
+conversation goes there again: the echo keeps that): a broadcast word in it asks its
+dialog again, and notifies only with that yes. Such a reply's own copy comes live once, as a
+reply that shows in the conversation too (`Live::Message { thread, broadcast: true }`): it goes
+into the thread's timeline and the conversation's, settles the thread's echo, and counts once
+on the thread's own message in each; the conversation's pages hold it as a message of its own.
+Such a copy names the thread it is in (`Message::parent`: read from `thread_ts` when it differs
+from the message's own `ts`, live and in pages, and kept in the cache), so whatever opens the
+selected message's thread on it (`Enter`, `m r`, the strip, `t`, a split) opens that thread and a
+reply goes there, never under the copy. A thread panel keeps the message it was opened from
+(`Pane::opened_from`): closing it selects the copy again where it is still there, else the
+thread's own message.
+The demo answers a post in memory and sends nothing (a reply also sent to its conversation shows
+in that conversation's pages too).
 
 ## The local cache
 

@@ -35,6 +35,7 @@ fn message(ts: u64, user: &UserId, text: &str) -> Message {
         edited: false,
         emoji_pictures: Vec::new(),
         client_msg_id: None,
+        parent: None,
         system: None,
         files: Vec::new(),
     }

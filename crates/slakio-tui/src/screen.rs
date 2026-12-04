@@ -195,14 +195,21 @@ pub fn inner(r: Rect) -> Rect {
     r.inner(Margin { horizontal: 1, vertical: 1 })
 }
 
-/// The parts of a pane: its messages, the divider row of its composer (joined to the border) and
-/// the composer's lines (` › ` and the text).
+/// The parts of a pane: its messages, the divider row of its composer (joined to the border),
+/// the composer's lines (` › ` and the text), its Send button and, under a thread's composer, the
+/// row that says whether the reply goes to its conversation too (`[ ] Also send to #general`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneParts {
     pub messages: Rect,
     /// `None` when the pane is too low for a composer.
     pub divider: Option<u16>,
     pub input: Rect,
+    /// The row under the composer, where one was asked for and the pane is high enough for it:
+    /// off, it goes before the composer does; on, it stays while the composer does.
+    pub also: Option<Rect>,
+    /// The composer's Send button ([`send_button`]), while it shows; the app lays it out, as it
+    /// does a thread pane's close button.
+    pub send: Option<Rect>,
 }
 
 /// The width the composer's text wraps at in a pane `area`: inside the border, one cell of
@@ -211,18 +218,45 @@ pub fn composer_width(area: Rect) -> usize {
     usize::from(inner(area).width.saturating_sub(4)).max(2)
 }
 
+/// The fewest cells a composer's text keeps beside its Send button: a narrower composer has none.
+pub const SEND_TEXT_MIN: usize = 16;
+
+/// The width a composer whose text is `width` cells wide wraps at beside a Send button `button`
+/// cells wide, a blank between them; `None` where less than [`SEND_TEXT_MIN`] would be left (no
+/// button there).
+pub fn beside_send(width: usize, button: usize) -> Option<usize> {
+    width.checked_sub(button + 1).filter(|w| *w >= SEND_TEXT_MIN)
+}
+
+/// The Send button `button` cells wide on the last row of composer `input`, at the right end of
+/// its text (before the blank at the border); `None` without a composer.
+pub fn send_button(input: Rect, button: u16) -> Option<Rect> {
+    let right = input.right().checked_sub(1)?;
+    (input.height > 0 && input.width >= button + 4).then(|| Rect::new(right - button, input.bottom() - 1, button, 1))
+}
+
 /// The parts of pane `area` whose composer shows `lines` lines (at most
-/// [`COMPOSER_MAX_LINES`]).
-pub fn pane_parts(area: Rect, lines: usize) -> PaneParts {
+/// [`COMPOSER_MAX_LINES`]), with a row under it where `also` asks for one: `Some(on)`, `on` while
+/// the reply goes to its conversation too. Off, the row goes first where the pane is low; on, the
+/// composer gives up lines for it (its text scrolls) and goes whole with it only where not even
+/// one line and the row fit, so what is sent is always shown with the composer.
+pub fn pane_parts(area: Rect, lines: usize, also: Option<bool>) -> PaneParts {
     let inner = inner(area);
-    let lines = (lines as u16).clamp(1, COMPOSER_MAX_LINES);
-    if inner.height < lines + 3 {
-        return PaneParts { messages: inner, divider: None, input: Rect { height: 0, ..inner } };
+    let mut lines = (lines as u16).clamp(1, COMPOSER_MAX_LINES);
+    if also == Some(true) {
+        lines = lines.min(inner.height.saturating_sub(4));
     }
-    let input = Rect { y: inner.bottom() - lines, height: lines, ..inner };
+    if lines == 0 || inner.height < lines + 3 {
+        let input = Rect { height: 0, ..inner };
+        return PaneParts { messages: inner, divider: None, input, also: None, send: None };
+    }
+    let also = also.is_some() && inner.height >= lines + 4;
+    let bottom = inner.bottom() - u16::from(also);
+    let input = Rect { y: bottom - lines, height: lines, ..inner };
     let divider = input.y - 1;
     let messages = Rect { height: divider - inner.y, ..inner };
-    PaneParts { messages, divider: Some(divider), input }
+    let also = also.then_some(Rect { y: bottom, height: 1, ..inner });
+    PaneParts { messages, divider: Some(divider), input, also, send: None }
 }
 
 /// A pane as laid out: which, its area, its parts and its close button (a thread pane's).
@@ -275,25 +309,24 @@ impl FrameLayout {
 }
 
 /// The frame for a screen of `size` whose work area holds `tree` (none: no pane), `focused`
-/// the pane with the keyboard. `composer_lines(id, width)` is how many lines the composer of
-/// pane `id` takes when it wraps at `width`. No pane has a close button yet (the app gives thread
+/// the pane with the keyboard. `composer(id, width)` is how many lines the composer of pane `id`
+/// takes when it wraps at `width`, and whether a row goes under it, on or off
+/// ([`PaneParts::also`], [`pane_parts`]). No pane has a close button yet (the app gives thread
 /// panes theirs).
 pub fn frame(
     size: Rect,
     s: Shape,
     tree: Option<&Node>,
     focused: Option<PaneId>,
-    mut composer_lines: impl FnMut(PaneId, usize) -> usize,
+    mut composer: impl FnMut(PaneId, usize) -> (usize, Option<bool>),
 ) -> FrameLayout {
     let areas = areas(size, s);
     let shown = tree.map(|t| work_panes(areas.work, t, focused)).unwrap_or_default();
     let panes = shown
         .into_iter()
-        .map(|(id, rect)| PaneLayout {
-            id,
-            rect,
-            parts: pane_parts(rect, composer_lines(id, composer_width(rect))),
-            close: None,
+        .map(|(id, rect)| {
+            let (lines, also) = composer(id, composer_width(rect));
+            PaneLayout { id, rect, parts: pane_parts(rect, lines, also), close: None }
         })
         .collect();
     FrameLayout { areas, panes }

@@ -20,7 +20,7 @@ use crate::action::SignInAction;
 use crate::keymap::Ctx;
 use slakio_core::backend::{Capabilities, Command, FailKind};
 use slakio_core::i18n::{Label, Msg};
-use slakio_core::model::{Workspace, WorkspaceId};
+use slakio_core::model::{UserId, Workspace, WorkspaceId};
 use std::time::Instant;
 
 /// Where signing in stands.
@@ -293,7 +293,9 @@ impl App {
             if other {
                 self.work.forget_workspace(&s.id);
                 self.sending.echoes.forget_workspace(&s.id);
-                self.first_send.forget(&s.id);
+                // Their own first-send answer counts from now (read from their flag): the
+                // other user's yes is not theirs.
+                self.first_send.want(&s.id, &UserId::new(s.user.as_str()));
                 self.model.forget_workspace(&s.id);
                 self.images.forget_customs(&s.id);
                 self.images.forget_kept();

@@ -9,13 +9,17 @@
 //! ([`DraftStore::taken`]): changed, it is a message of its own; changed back (a letter typed and
 //! deleted, one of two texts taken back deleted), it asks again. One whose message turned out
 //! sent since still asks (Slack has it then). The marks go only with the text sent
-//! ([`DraftStore::take`]) or with the draft. Its `Debug` print says how many drafts there are,
-//! never what they hold or where they go.
+//! ([`DraftStore::take`]) or with the draft.
+//!
+//! A thread's draft may be marked to go to its conversation too ("Also send to #general",
+//! [`DraftStore::also_channel`]): only a thread's, never a conversation's, and only until its text
+//! is sent ([`DraftStore::take`]) or the draft goes. Its `Debug` print says how many drafts there
+//! are, never what they hold or where they go.
 
 use super::composer::Composer;
 use slakio_core::model::{ClientMsgId, Target};
 use slakio_core::outgoing::Typed;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 #[derive(Clone, Default)]
@@ -24,6 +28,20 @@ pub struct DraftStore {
     /// The drafts that took back text Slack may have: each text taken and the whole draft right
     /// after each Edit, with what it came from.
     marks: HashMap<Target, Vec<Mark>>,
+    /// The threads whose reply goes to their conversation too: thread targets only.
+    also: HashSet<Target>,
+}
+
+/// Where a thread's reply goes as well when its "Also send to" is on, as the row under its
+/// composer, the status line and its row once sent name it ([`super::App::also_to`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AlsoTo {
+    /// A channel, named as the composer's divider names it.
+    Channel(String),
+    /// A DM's or a group DM's conversation.
+    Dm,
+    /// A conversation not known.
+    Conversation,
 }
 
 /// What a draft took back from messages sent before that Slack may have.
@@ -69,7 +87,27 @@ impl DraftStore {
     /// text of a message sent.
     pub fn take(&mut self, target: &Target) -> String {
         self.marks.remove(target);
+        self.also.remove(target);
         self.entry(target).take()
+    }
+
+    /// The reply written in `target` goes to its conversation too. Never for a conversation.
+    pub fn also_channel(&self, target: &Target) -> bool {
+        self.also.contains(target)
+    }
+
+    /// Turn [`DraftStore::also_channel`] on or off for thread `target`; a conversation's draft has
+    /// none, so nothing changes there (`false`).
+    pub fn toggle_also_channel(&mut self, target: &Target) -> bool {
+        if !matches!(target, Target::Thread { .. }) {
+            return false;
+        }
+        // Kept with its draft (an empty one too, while its pane shows it).
+        self.entry(target);
+        if !self.also.remove(target) {
+            self.also.insert(target.clone());
+        }
+        true
     }
 
     /// `target`'s draft took back `text` from a message sent before (`own`: its id while Slack may
@@ -105,6 +143,7 @@ impl DraftStore {
     pub fn retain(&mut self, mut keep: impl FnMut(&Target, &Composer) -> bool) {
         self.drafts.retain(|t, c| keep(t, c));
         self.marks.retain(|t, _| self.drafts.contains_key(t));
+        self.also.retain(|t| self.drafts.contains_key(t));
     }
 
     /// Any draft holds text that was not sent.
@@ -112,3 +151,6 @@ impl DraftStore {
         self.drafts.values().any(|c| !c.text().trim().is_empty())
     }
 }
+
+#[cfg(test)]
+mod tests;

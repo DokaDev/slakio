@@ -18,6 +18,7 @@ fn messages(n: u64, text_len: usize) -> Vec<Message> {
             edited: false,
             emoji_pictures: Vec::new(),
             client_msg_id: None,
+            parent: None,
             system: None,
             files: Vec::new(),
         })

@@ -195,6 +195,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `m 3` | React with quick reaction 3 | `pane.quick_react.3` |
 | `m e` | React to message… | `pane.emoji_pick` |
 | `m Enter` | Open the thread (with none selected: write) | `pane.open_thread` |
+| `m r` | Reply in thread | `pane.reply_in_thread` |
 | `m c` | Copy a link to the message | `pane.copy_link` |
 | `m y` | Copy the selected messages | `pane.copy` |
 | `m w` | Show who reacted to a message | `pane.reactions` |
@@ -244,6 +245,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `Ctrl+W` | Delete the word before the cursor | `composer.delete_word` |
 | `Ctrl+U` | Delete to the start of the line | `composer.delete_line` |
 | `Ctrl+K` | Delete to the end of the line | `composer.delete_to_end` |
+| `Ctrl+T` | Also send a thread reply to its conversation (on or off) | `composer.also_channel` |
 
 ## Keyboard help (`help`) **[modal]**
 

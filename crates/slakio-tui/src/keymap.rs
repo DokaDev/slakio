@@ -300,6 +300,7 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "m 3", PaneAction::QuickReact(3)),
     pane(Ctx::PaneNormal, "m e", PaneAction::EmojiPick),
     pane(Ctx::PaneNormal, "m enter", PaneAction::OpenThread),
+    pane(Ctx::PaneNormal, "m r", PaneAction::ReplyInThread),
     pane(Ctx::PaneNormal, "m c", PaneAction::CopyLink),
     pane(Ctx::PaneNormal, "m y", PaneAction::Copy),
     pane(Ctx::PaneNormal, "m w", PaneAction::Reactions),
@@ -337,6 +338,9 @@ pub const DEFAULTS: &[Binding] = &[
     composer("ctrl+w", ComposerAction::DeleteWord),
     composer("ctrl+u", ComposerAction::DeleteLine),
     composer("ctrl+k", ComposerAction::DeleteToEnd),
+    // In a thread pane: the reply goes to its conversation too (a `Ctrl` key, as the input
+    // method passes it on).
+    composer("ctrl+t", ComposerAction::AlsoChannel),
     cmdline(Ctx::CommandLine, "enter", CommandLineAction::Run),
     cmdline(Ctx::CommandLine, "esc", CommandLineAction::Cancel),
     cmdline(Ctx::CommandLine, "ctrl+c", CommandLineAction::Cancel),

@@ -9,11 +9,13 @@
 //! when the pane's chips have not changed since the press (an emoji, their order or their number),
 //! nor whether the user's own reaction is on the emoji pressed.
 //! What may not be what was aimed at only selects too: a release within [`LINK_SETTLE`] of the
-//! pane's chips moving (a chip came or went, a count grew wider, the view moved), within
-//! [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away (until it says it
-//! got it back, or a key or a paste comes: only the window with the focus gets those); and where
-//! the terminal never says when it gets or loses the focus, the first press after [`IDLE`]
-//! without any input (the click that brought the window forward).
+//! pane's chips moving (a chip came or went, a count grew wider, the view moved), a press or a
+//! release within [`FOCUS_SETTLE`] of the terminal getting the focus back or while it is away
+//! (until it says it got it back, or a key or a paste comes: only the window with the focus gets
+//! those); and where the terminal never says when it gets or loses the focus, the first press
+//! after [`IDLE`] without any input (the click that brought the window forward). So does what a
+//! hand never does: a press in pasted input, or a release read in pasted input or together with
+//! its press ([`App::released_apart`]).
 
 use super::LINK_SETTLE;
 use crate::app::pane::Tip;
@@ -24,7 +26,7 @@ use slakio_core::layout::PaneId;
 use slakio_core::model::Ts;
 use std::time::{Duration, Instant};
 
-/// How long after the terminal got the focus back a release on a chip only selects.
+/// How long after the terminal got the focus back a press or a release on a chip only selects.
 pub const FOCUS_SETTLE: Duration = Duration::from_millis(150);
 /// Where the terminal says nothing of the focus: a press after this long with no input only
 /// selects.
@@ -41,13 +43,15 @@ pub(in crate::app) struct Chip {
 }
 
 /// A left-button press on a chip at `at`, not let go yet: `armed` when it may write on its
-/// release; `mine` whether the user's own reaction was on its emoji then.
+/// release; `mine` whether the user's own reaction was on its emoji then; `burst` the input it
+/// was read in.
 #[derive(Clone, Debug)]
 struct Press {
     chip: Chip,
     at: Instant,
     armed: bool,
     mine: Option<bool>,
+    burst: u64,
 }
 
 /// The presses on chips, the terminal's focus and when the last input came.
@@ -106,11 +110,12 @@ impl App {
         let settled = chip.as_ref().is_some_and(|c| self.chips_settled(c.pane, now));
         let down = kind == MouseEventKind::Down(MouseButton::Left);
         let mine = chip.as_ref().filter(|_| down).and_then(|c| self.chip_mine(c));
+        let (pasted, burst) = (self.pasted_input(), self.burst.id);
         let c = &mut self.pointer.clicks;
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let armed = c.fresh(now) && settled;
-                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine });
+                let armed = !pasted && c.fresh(now) && c.focused(now) && settled;
+                c.press = chip.filter(|_| mods.is_empty()).map(|chip| Press { chip, at: now, armed, mine, burst });
             }
             MouseEventKind::Up(MouseButton::Left) => {}
             MouseEventKind::Moved if c.press.as_ref().is_some_and(|p| Some(&p.chip) == chip.as_ref()) => {}
@@ -128,15 +133,14 @@ impl App {
         }
         let last = self.pointer.clicks.released.replace((now, press.chip.clone()));
         let repeat = last.is_some_and(|(t, c)| c == press.chip && now.duration_since(t) <= DOUBLE_CLICK);
-        let focused = self.pointer.clicks.focused(now);
+        let hand = self.pointer.clicks.focused(now) && self.released_apart(press.burst);
         // The user's own reaction on it came or went since the press (an echo, an answer).
         let flipped = self.chip_mine(&press.chip) != press.mine;
         let Chip { pane, ts, index, name } = press.chip;
         // Drawn at the same moment as the press or later: the press was not armed then, or the
         // chips changed under it.
         let moved = self.work.pane(pane).and_then(|p| p.chips_moved.get()).is_some_and(|t| t >= press.at);
-        if !press.armed || repeat || !mods.is_empty() || !focused || moved || flipped || !self.chips_settled(pane, now)
-        {
+        if !press.armed || repeat || !mods.is_empty() || !hand || moved || flipped || !self.chips_settled(pane, now) {
             return false;
         }
         // With reactions off a click on a chip only selects, as it always did.
@@ -165,6 +169,8 @@ impl App {
         let was_away = c.away;
         (c.focus_seen, c.away, c.press) = (true, !gained, None);
         self.pointer.strip.end();
+        self.pointer.send.end();
+        self.pointer.also = None;
         let menu = !gained && self.menu.take().is_some();
         if gained {
             self.pointer.clicks.gained = Some(now);
@@ -176,14 +182,18 @@ impl App {
     }
 
     /// A key, a paste (`mouse` false) or a mouse event came at `now`, and was handled. Anything
-    /// but the mouse ends a press on a chip, and says the terminal has the focus (one that never
-    /// says it got it back would else keep chip clicks from writing for the rest of the run).
+    /// but the mouse ends a press on a chip (an item of a strip, a Send button, the row under a
+    /// thread's composer: what a key changed under it is not what was pressed), and says the
+    /// terminal has the focus (one that never says it got it back would else keep chip clicks
+    /// from writing for the rest of the run).
     pub(in crate::app) fn input_seen(&mut self, mouse: bool, now: Instant) {
         let c = &mut self.pointer.clicks;
         c.input = Some(now);
         if !mouse {
             (c.press, c.away) = (None, false);
             self.pointer.strip.end();
+            self.pointer.send.end();
+            self.pointer.also = None;
         }
     }
 }

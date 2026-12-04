@@ -23,6 +23,6 @@ expression: s
 │                            ││ SR  Sam Rivera  07:14                          │
 │ ▾ Channels                 ││     Meeting moved to 3pm                       │
 │   # announcements          │├─ Message #backend · A company ─────────────────┤
-│   # design-review          ││ › half written                                 │
+│   # design-review          ││ › half written                          ↵ Send │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #backend                                           │ demo

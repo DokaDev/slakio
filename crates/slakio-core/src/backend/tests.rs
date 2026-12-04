@@ -184,7 +184,7 @@ fn post(target: Target) -> Command {
     )
     .unwrap();
     let client = crate::model::ClientMsgId::parse(CLIENT).unwrap();
-    Command::Post(Box::new(Post { target, text, client }))
+    Command::Post(Box::new(Post { target, text, client, also_channel: false }))
 }
 
 fn recheck() -> Command {
@@ -311,6 +311,7 @@ fn posted_and_rechecked_debug_print_no_text_ids_or_ts() {
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: Some(client),
+        parent: None,
     };
     let rechecked = Rechecked { target: thread_target(), messages: vec![message; 2], covers: true };
     let printed = format!("{rechecked:?} {:?}", Event::Rechecked(Box::new(rechecked.clone())));

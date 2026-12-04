@@ -151,8 +151,11 @@ images, and settings. This README only lists what works; it will grow with each 
     reacts (or takes yours back) and closes it. `m` starts the actions on the selected message,
     and a moment later a guide lists what may follow: `m 1`, `m 2` and `m 3` react with the
     three emoji you use most (bare digits never react), `m e` opens the picker, `m Enter` the
-    thread, `m c` copies a link to the message when slakio knows the workspace's address (`c`
-    alone too), `m y` copies the message, `m w` lists who reacted when it has reactions (`w`
+    thread, `m r` opens the thread (or goes to it where it is open) and puts you in its composer
+    to reply, sending nothing (not in a thread pane, not on Slack's notices, and hidden while
+    messages may not be sent or where you cannot post), `m c` copies a link to the message
+    when slakio knows the workspace's address (`c` alone too), `m y` copies the message,
+    `m w` lists who reacted when it has reactions (`w`
     alone does what `K` does), `m o` opens its link, `m f` downloads its file and `m u` undoes the last
     reaction, each offered only where it applies; `m m`, or a right-click on a message (which
     also selects it and never reacts), opens a small menu of the same actions at the message
@@ -175,8 +178,9 @@ images, and settings. This README only lists what works; it will grow with each 
     until a key moves it back into view; up at the top it loads older messages too; the message
     and the list row under the mouse are drawn with a quiet wash, a thin bar in the gutter
     without colours, apart from the selection: the hover follows the pointer and is cleared
-    when it leaves the pane or the terminal loses focus), `Enter` opens the selected message's thread in a panel on the right (another
-    thread replaces it; with no message selected it writes), `Ctrl+W` closes the panel, then
+    when it leaves the pane or the terminal loses focus), `Enter` opens the selected message's thread in a panel on the right (on a
+    reply also sent to the conversation, the thread it is in; another thread replaces it; with no
+    message selected it writes), `Ctrl+W` closes the panel, then
     the conversation; `Ctrl+O` / `Space [` and `Space ]` go back and forward between the
     conversations a pane showed;
   - tabs: `t` opens the conversation under the list's cursor, or the selected message's thread,
@@ -220,6 +224,18 @@ images, and settings. This README only lists what works; it will grow with each 
     line over it says where the message goes (`Message #general`, `Reply in thread · #general`,
     with the workspace when several are signed in, and `shared with another organisation` for
     a shared channel). `Enter` sends the message to Slack as you (in the demo it goes nowhere).
+    So does a click on `↵ Send` at the end of the composer's last row, there while it holds text
+    that may be sent (the same checks and questions; a click just as it shows or moves, just
+    after the terminal gets the focus back, read with pasted text or within 200 ms of it, among
+    more than 16 pointer events, or in one piece with its release, as pasted bytes come, sends
+    nothing; nor does such a click on a reaction).
+    Under a thread pane's composer, while a reply may be sent, `[ ] Also send to #general`
+    (`Also send to the DM` in a DM's or a group DM's thread): `Ctrl+T` there or a click on it
+    turns it on (`[x]`) or off, and the status line says where the reply goes. On, the reply
+    shows in the conversation too, as Slack's "Also send to #channel" does, and the row stays in
+    view (a low pane's composer gives up lines for it); it is off again after each send. `m s`
+    sends such a reply again the same way (its row, not sent, says so: `· also to #general`, as
+    does the question `m s` may ask); `m i` brings back its text only.
     A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
     where the terminal sends it (an empty composer names the one that works). Without the kitty
     keyboard protocol (many terminals, and inside tmux and similar multiplexers) the terminal
@@ -233,8 +249,8 @@ images, and settings. This README only lists what works; it will grow with each 
     without bracketed paste sends pasted text as keys: then only up to three characters and an
     `Enter`, read together (as an input method commits a syllable), count as typing, never with
     another key (`Esc`, an arrow, `Ctrl+U`) or a click before the `Enter`. The first
-    `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
-    logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
+    `Enter` asks once per account in each workspace whether to send as you, naming the workspace
+    (`slakio logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
     and only after a short pause, and `Esc` goes back to the text. Typing on (`y` or a Korean
     syllable too) or a paste never answers them: it goes back to the text, into it as typed, and

@@ -789,3 +789,51 @@ fn client_msg_id_is_read_from_history_and_replies_and_bad_ones_are_none() {
         assert_eq!(ids, [Some(other), Some(id)]);
     });
 }
+
+/// A reply names its thread's own message as its parent (`thread_ts` other than its own `ts`):
+/// a reply also sent to the channel (`thread_broadcast`) in a history page, and every reply of a
+/// thread's replies. A message of the conversation itself, a thread's own message (`thread_ts` its
+/// own `ts`) and a reply whose `thread_ts` cannot be read have none; each is still read.
+#[test]
+fn a_reply_names_its_thread_as_parent_in_history_and_replies_and_a_root_or_a_bad_one_none() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.boot().await;
+        let target = r.target("deploys");
+        let root = json!({"type": "message", "ts": "1700000800.000000", "user": "UDEMOA001", "text": "root",
+            "thread_ts": "1700000800.000000", "reply_count": 2, "latest_reply": "1700000900.000000"});
+        let broadcast = json!({"type": "message", "subtype": "thread_broadcast", "ts": "1700000900.000000",
+            "thread_ts": "1700000800.000000", "user": "UDEMOA001", "text": "also here", "root": root.clone()});
+        let reply = json!({"type": "message", "ts": "1700000850.000000", "thread_ts": "1700000800.000000",
+            "parent_user_id": "UDEMOA001", "user": "UDEMOA001", "text": "in the thread"});
+        let bad = |ts: &str, v: serde_json::Value| {
+            json!({"type": "message", "subtype": "thread_broadcast", "ts": ts, "user": "UDEMOA001", "text": "odd",
+                "thread_ts": v})
+        };
+        let messages = json!([
+            broadcast.clone(),
+            bad("1700000870.000000", json!(1_700_000_800)),
+            bad("1700000860.000000", json!("not a time")),
+            {"type": "message", "ts": "1700000820.000000", "user": "UDEMOA001", "text": "plain"},
+            root.clone(),
+        ]);
+        r.fake.fail_next("conversations.history", Fault::Answer(json!({"ok": true, "messages": messages})));
+        let p = r.page(&target, Some(Ts(1_700_001_000_000_000))).await;
+        let parents: Vec<Option<Ts>> = p.messages.iter().map(|m| m.parent).collect();
+        let at = Some(Ts(1_700_000_800_000_000));
+        assert_eq!(parents, [None, None, None, None, at], "oldest first: the broadcast's is its root");
+        assert_eq!(p.messages[4].text.unsanitized(), "also here");
+        let thread = Target::Thread {
+            workspace: target.workspace().clone(),
+            conversation: target.conversation().clone(),
+            thread: Ts(1_700_000_800_000_000),
+        };
+        r.fake.fail_next(
+            "conversations.replies",
+            Fault::Answer(json!({"ok": true, "messages": [root, reply, broadcast], "has_more": false})),
+        );
+        let p = r.page(&thread, None).await;
+        let parents: Vec<Option<Ts>> = p.messages.iter().map(|m| m.parent).collect();
+        assert_eq!(parents, [None, at, at], "the thread's own message has none, each reply its root");
+    });
+}

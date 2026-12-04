@@ -1,5 +1,5 @@
 //! Where the binary's loop saves what the app asks it to: the config file, the tabs and panes
-//! for the next run, the emoji used most, the first send accepted in each workspace, and the
+//! for the next run, the emoji used most, the first send accepted by each account, and the
 //! error log for a save that fails.
 
 use slakio_core::config;
@@ -16,7 +16,7 @@ pub(crate) struct Saved {
     pub layout: LayoutFile,
     /// The "Frequently used" emoji of each workspace.
     pub emoji: crate::emoji_files::Files,
-    /// Whether the first send in each workspace was accepted.
+    /// Whether the first send of each account in each workspace was accepted.
     pub first_send: crate::first_send_files::Files,
 }
 

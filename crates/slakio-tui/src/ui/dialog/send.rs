@@ -2,8 +2,9 @@
 //! goes, named as the composer's divider names it ([`crate::app::model::destination`]: as the list
 //! names it, through the same sanitiser, a DM's handle where its name is not the only one). The
 //! first send's question also names the workspace (its yes is kept for that workspace) and says
-//! when the message is a thread reply; the broadcast question speaks of a DM's people as
-//! everyone in the conversation, not as its members.
+//! when the message is a thread reply, and when that reply goes to its conversation too (as the
+//! question before a send of what Slack may already have does); the broadcast question speaks of
+//! a DM's people as everyone in the conversation, not as its members.
 
 use crate::app::App;
 use crate::app::dialog::Question;
@@ -31,7 +32,9 @@ pub(super) fn text(app: &App, q: Question) -> Option<String> {
             let target = pending.map(|p| &p.target);
             let ws = target.and_then(|t| app.model.workspace(t.workspace()));
             let workspace = ws.map(|w| w.name.line().into_string()).unwrap_or_default();
+            let also = pending.is_some_and(|p| p.also_channel);
             match target {
+                Some(Target::Thread { .. }) if also => Msg::DialogFirstSendReplyAlso { name, workspace },
                 Some(Target::Thread { .. }) => Msg::DialogFirstSendReply { name, workspace },
                 _ => Msg::DialogFirstSendText { name, workspace },
             }
@@ -53,6 +56,8 @@ pub(super) fn text(app: &App, q: Question) -> Option<String> {
                 false => said,
             });
         }
+        // A reply sent to its conversation too goes there again.
+        Question::SendAgain if pending.is_some_and(|p| p.also_channel) => Msg::Label(Label::DialogSendAgainTextAlso),
         Question::SendAgain => Msg::Label(Label::DialogSendAgainText),
         _ => return None,
     };

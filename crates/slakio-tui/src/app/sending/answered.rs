@@ -49,7 +49,8 @@ impl App {
                 if *kind == FailKind::ReadOnly && words::unread(detail) {
                     self.read_for_send(&p.target);
                 }
-                let why = words::refused(kind, detail, self.prefs.writes_env.is_some());
+                let also = self.sending.echoes.get(p.client).is_some_and(|e| e.also_channel);
+                let why = words::refused_as_sent(kind, detail, self.prefs.writes_env.is_some(), also);
                 (EchoState::Failed { why: why.clone() }, Some(why))
             }
             WriteOutcome::Unknown { kind, detail } => {

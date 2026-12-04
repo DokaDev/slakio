@@ -19,11 +19,15 @@
 //!    draft still sends as it did right after it took that text (a change makes it a message of
 //!    its own: [`super::drafts`]). `Esc` on any sends nothing, and the next `Enter` asks again.
 //!
-//! Then the composer is emptied (a held `Enter` finds nothing more to send) and the message is
-//! sent once, with an id of its own ([`ClientMsgId`]); its [`echo`] follows it from then until
-//! its answer ([`answered`]) and Slack's own copy of it settle it. Nothing sends it again
-//! without a gesture of the user's, and a send's answer never reaches `r` or any backoff. Text
-//! that may not be in Slack counts as not sent: quitting asks first.
+//! A thread's reply goes to its conversation too when its composer says so ("Also send to
+//! #general", [`super::drafts::DraftStore::also_channel`]), as it said at the `Enter`.
+//!
+//! Then the composer is emptied (a held `Enter` finds nothing more to send, and the next reply
+//! goes to the thread only) and the message is sent once, with an id of its own
+//! ([`ClientMsgId`]); its [`echo`] follows it from then until its answer ([`answered`]) and
+//! Slack's own copy of it settle it. Nothing sends it again without a gesture of the user's, and
+//! a send's answer never reaches `r` or any backoff. Text that may not be in Slack counts as not
+//! sent: quitting asks first.
 
 pub mod actions;
 mod answered;
@@ -73,6 +77,8 @@ pub struct Pending {
     pub again: Option<ClientMsgId>,
     /// The composer's text came from a message not known to have arrived.
     pub from_unknown: bool,
+    /// A thread's reply that goes to its conversation too.
+    pub also_channel: bool,
 }
 
 impl fmt::Debug for Pending {
@@ -84,6 +90,7 @@ impl fmt::Debug for Pending {
             .field("confirmed", &self.confirmed)
             .field("again", &self.again.is_some())
             .field("from_unknown", &self.from_unknown)
+            .field("also_channel", &self.also_channel)
             .finish()
     }
 }
@@ -131,7 +138,11 @@ impl App {
         if from_unknown {
             next.push(Question::SendAgain);
         }
-        let pending = Pending { target, typed, widest, confirmed: Broadcast::Plain, again: None, from_unknown };
+        // To the conversation too, as the thread's composer says now: what the questions ask
+        // about is what goes.
+        let also_channel = self.work.drafts.also_channel(&target);
+        let (confirmed, again) = (Broadcast::Plain, None);
+        let pending = Pending { target, typed, widest, confirmed, again, from_unknown, also_channel };
         self.ask_next(Ask { pending, next }, now);
     }
 
@@ -142,7 +153,7 @@ impl App {
     /// ([`App::may_send`]), when the composer no longer holds what was asked about, or when its
     /// id may be in Slack already (a second send of one on its way, sent or not known).
     fn post(&mut self, pending: Pending, now: Instant) {
-        let Pending { target, typed, confirmed, again, .. } = pending;
+        let Pending { target, typed, confirmed, again, also_channel, .. } = pending;
         // What a question waited for may have changed meanwhile: every check again, as at the
         // `Enter` (the text stays where it is, and why is said).
         if let Err(why) = self.may_send(&target) {
@@ -168,7 +179,7 @@ impl App {
             self.work.drafts.take(&target);
         }
         let (anchor, at) = (self.anchor(&target), self.now_ts());
-        let post = Post { target: target.clone(), text: text.clone(), client };
+        let post = Post { target: target.clone(), text: text.clone(), client, also_channel };
         let request = self.work.requests.ask(Some(target.workspace().clone()), Command::Post(Box::new(post)));
         // From the composer: the view back to the newest (a row sent again stays selected).
         if let Some(p) = self.work.focused_mut().filter(|p| p.target == target && again.is_none()) {
@@ -186,6 +197,7 @@ impl App {
             at,
             changed: now,
             ended: None,
+            also_channel,
         });
     }
 

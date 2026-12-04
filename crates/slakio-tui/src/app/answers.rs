@@ -268,10 +268,10 @@ impl App {
         (self.model.net, self.model.notices) = (net, notices);
         if !cached {
             self.boots[b].failed = None;
-            // Whether the first send was accepted in each, an earlier run's answer (the demo
-            // sends nothing to Slack and never asks).
+            // Whether the user signed in to each accepted the first send there, an earlier run's
+            // answer (the demo sends nothing to Slack and never asks).
             if !self.backend.is_some_and(|c| c.demo) {
-                snapshot.workspaces.iter().for_each(|w| self.first_send.want(&w.id));
+                snapshot.workspaces.iter().for_each(|w| self.first_send.want(&w.id, &w.me));
             }
             if let Some(ws) = self.boots[b].workspace.clone().filter(|_| std::mem::take(&mut self.boots[b].again)) {
                 self.work.catch_up(&ws, true);

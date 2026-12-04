@@ -53,12 +53,13 @@ pub(super) fn spawn(
     post: Post,
 ) {
     tasks.spawn(async move {
-        let Post { target, text, client: sent_as } = post;
+        let Post { target, text, client: sent_as, also_channel } = post;
         let thread = match &target {
             Target::Thread { thread, .. } => Some(*thread),
             Target::Conversation { .. } => None,
         };
-        let sent = match PostCall::new(target.conversation(), &text, thread, false, sent_as) {
+        // Also to the conversation only on a reply: `PostCall::new` refuses it without a thread.
+        let sent = match PostCall::new(target.conversation(), &text, thread, also_channel, sent_as) {
             Ok(call) => client.post(&call).await,
             Err(e) => PostOutcome::Refused(e),
         };

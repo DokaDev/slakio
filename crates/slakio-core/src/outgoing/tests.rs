@@ -129,6 +129,7 @@ fn only_the_users_own_copy_in_the_same_place_with_the_id_or_ts_settles_a_sent_me
         emoji_pictures: Vec::new(),
         system: None,
         client_msg_id: client,
+        parent: None,
     };
     let sending = Sent { target: &here, client: id, ts: None };
     let placed = Sent { target: &here, client: id, ts: Some(Ts(9)) };

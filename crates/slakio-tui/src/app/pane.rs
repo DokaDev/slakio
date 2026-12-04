@@ -101,6 +101,8 @@ pub struct Shown {
     /// The text read as Slack's markup, once, when the message arrives.
     pub body: Vec<Block>,
     pub thread: Option<ThreadSummary>,
+    /// For a reply, its thread's own message ([`Message::parent`]).
+    pub parent: Option<Ts>,
     pub reactions: Vec<ShownReaction>,
     pub edited: bool,
     /// The files it shares (their names sanitised where drawn).
@@ -124,6 +126,7 @@ impl Shown {
             body: crate::mrkdwn::parse(text.as_str()),
             text,
             thread: m.thread,
+            parent: m.parent,
             reactions: m
                 .reactions
                 .iter()
@@ -227,6 +230,9 @@ pub struct Pane {
     pub insert: bool,
     /// The auto thread panel this pane opened beside it, while open.
     pub thread: Option<PaneId>,
+    /// A thread's pane: the message of its conversation it was opened from (a reply's copy, or
+    /// the thread's own message), selected there again when it closes.
+    pub opened_from: Option<Ts>,
     /// What it showed before and after.
     pub history: History,
     /// The rows drawn last, by drawing (only it knows the rows' heights).
@@ -256,6 +262,12 @@ pub struct Pane {
     /// were not before, by drawing: a release on one just after only selects its message.
     pub strip_came: Cell<Option<std::time::Instant>>,
     pub strip_moved: Cell<Option<std::time::Instant>>,
+    /// Where its composer's Send button was drawn last (`None`: not drawn), by drawing; when it
+    /// last came, and when it was last drawn where it was not before (coming or going too): a
+    /// release on it just after sends nothing.
+    pub send_spot: Cell<Option<ratatui::layout::Rect>>,
+    pub send_came: Cell<Option<std::time::Instant>>,
+    pub send_moved: Cell<Option<std::time::Instant>>,
     /// When the keyboard last came to it, as a count of its moves (`0`: never): a move by place
     /// prefers the pane it came from.
     pub focused_at: u64,
@@ -292,6 +304,7 @@ impl Pane {
             to_root: false,
             insert: false,
             thread: None,
+            opened_from: None,
             history: History::default(),
             hits: RefCell::new(Vec::new()),
             folds: RefCell::new(Vec::new()),
@@ -304,6 +317,9 @@ impl Pane {
             strip_on: Cell::new(None),
             strip_came: Cell::new(None),
             strip_moved: Cell::new(None),
+            send_spot: Cell::new(None),
+            send_came: Cell::new(None),
+            send_moved: Cell::new(None),
             focused_at: 0,
             jump: None,
             by_date: false,
@@ -319,6 +335,15 @@ impl Pane {
     pub fn show(&mut self, target: Target) {
         let history = std::mem::take(&mut self.history);
         *self = Self { history, ..Self::new(target) };
+    }
+
+    /// Nothing of it is on screen: where drawing put its Send button, its chips and its strip of
+    /// actions is forgotten, so the frame that draws them again counts them as just come (a
+    /// click on one just after does nothing).
+    pub fn forget_drawn(&self) {
+        self.send_spot.set(None);
+        self.tips.borrow_mut().clear();
+        self.strip_on.set(None);
     }
 
     /// The thread under `ts` in this pane's conversation.

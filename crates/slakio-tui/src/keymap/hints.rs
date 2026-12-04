@@ -242,6 +242,8 @@ pub fn entries(place: Place) -> &'static [Hint] {
             One(SEND, Label::HintSend),
             One(Action::Composer(ComposerAction::Newline), Label::HintNewline),
             One(Action::Composer(ComposerAction::Leave), Label::HintStop),
+            // Of least worth: shown only where the keys above fit too (`ui/statusline.rs`).
+            One(Action::Composer(ComposerAction::AlsoChannel), Label::HintAlsoChannel),
         ],
         Place::CommandLine => &[
             One(Action::CommandLine(CommandLineAction::Run), Label::HintRun),
@@ -330,7 +332,11 @@ mod tests {
         assert_eq!(pane, ["i", "k", "Esc", "Ctrl+R", "?", "Space"]);
         let insert: Vec<String> =
             resolve(&km, Place::Insert, Ctx::ComposerInsert).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(insert, ["Enter/Shift+Enter", "Ctrl+J", "Esc"], "no newline key that needs the kitty protocol");
+        assert_eq!(
+            insert,
+            ["Enter/Shift+Enter", "Ctrl+J", "Esc", "Ctrl+T"],
+            "no newline key that needs the kitty protocol"
+        );
         assert_eq!(resolve(&km, Place::Welcome, Ctx::Root)[0].0, "Ctrl+Q");
     }
 
@@ -342,11 +348,11 @@ mod tests {
         // Without the kitty keyboard protocol `Shift+Enter` arrives as `Enter`: it sends too.
         let plain = Keymap::new(false);
         assert!(!plain.kitty());
-        assert_eq!(insert(&plain), ["Enter/Shift+Enter", "Ctrl+J", "Esc"]);
+        assert_eq!(insert(&plain), ["Enter/Shift+Enter", "Ctrl+J", "Esc", "Ctrl+T"]);
         // With it `Shift+Enter` is a new line: the send key alone.
         let kitty = Keymap::new(true);
         assert!(kitty.kitty());
-        assert_eq!(insert(&kitty), ["Enter", "Ctrl+J", "Esc"]);
+        assert_eq!(insert(&kitty), ["Enter", "Ctrl+J", "Esc", "Ctrl+T"]);
         // Only the composer's send: elsewhere `Enter` is named alone.
         assert_eq!(resolve(&plain, Place::CommandLine, Ctx::CommandLine)[0].0, "Enter");
     }

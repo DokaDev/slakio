@@ -12,6 +12,7 @@ use demo::Demo;
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use slakio_core::i18n::Label;
+use slakio_tui::app::help::Row;
 use slakio_tui::app::{Focus, PaneHandle, PaneKind};
 
 /// The panes on screen, in reading order, and where.
@@ -400,8 +401,17 @@ fn which_key_and_help_list_the_split_keys() {
     let mut d = Demo::new(120, 40);
     d.open("backend");
     d.keys("?");
+    // The help's list, scrolled or not (its first screen ends before them at this height).
+    let rows = d.app.help_rows();
+    let keys = [Label::ActionPaneSplitRight, Label::ActionPaneSplitBelow, Label::ActionPaneZoom];
+    for l in keys {
+        let listed = rows.iter().any(|r| matches!(r, Row::Entry { label, .. } if *label == l));
+        assert!(listed, "{l:?}: {rows:?}");
+    }
+    // And drawn: on a screen tall enough, the help's first screen shows them.
+    d.app.resize(120, 60);
     let help = d.screen();
-    for l in [Label::ActionPaneSplitRight, Label::ActionPaneSplitBelow, Label::ActionPaneZoom] {
+    for l in keys {
         assert!(help.contains(&label(&d, l)), "{l:?}: {help}");
     }
 }

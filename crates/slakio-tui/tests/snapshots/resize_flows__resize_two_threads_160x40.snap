@@ -37,8 +37,8 @@ expression: d.snap()
 │   # feed-design-34              ││                                        │                                         │                                        │
 │   # feed-design-83              ││ IM  Ivy Moon  12:15                    │                                         │                                        │
 │   # feed-draft-142              ││     We customer migration now now      │                                         │                                        │
-│   # feed-draft-58               ││     budget still staging               │                                         │                                        │
-│   # feed-draft-84               │├─ Message #long-threads · A company ────┼─ Reply in thread · #long-threads · A…───┼─ Reply in thread · #long-threads · A…──┤
-│   # feed-index-199           2  ││ › Press i to write                     │ › Press i to reply                      │ › Press i to reply                     │
+│   # feed-draft-58               ││     budget still staging               ├─ Reply in thread · #long-threads · A…───┼─ Reply in thread · #long-threads · A…──┤
+│   # feed-draft-84               │├─ Message #long-threads · A company ────┤ › Press i to reply                      │ › Press i to reply                     │
+│   # feed-index-199           2  ││ › Press i to write                     │   [ ] Also send to #long-threads        │   [ ] Also send to #long-threads       │
 ╰─────────────────────────────────╯╰────────────────────────────────────────┴─────────────────────────────────────────┴────────────────────────────────────────╯
  NORMAL  ▌A company › #long-threads › ⤷ Thread                                                 │ i reply · k messages · Esc list · Ctrl+W close · ? help │ demo

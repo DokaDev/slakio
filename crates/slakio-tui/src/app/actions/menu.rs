@@ -6,7 +6,8 @@
 //! and any other key closes it and is dropped (with the rest of a sequence it begins).
 //! With the mouse: a release over the row pressed runs it, a press outside closes it; a row that
 //! sends something follows the chips' guards ([`crate::app::mouse::chips`]): not just after the
-//! terminal got the focus back, not the first press after a long idle. The terminal losing the
+//! terminal got the focus back, not the first press after a long idle, not let go in the read of
+//! its press or in pasted input ([`App::released_apart`]). The terminal losing the
 //! focus closes it. It takes the keys before any context, as the list of files does
 //! ([`crate::app::files`]), so a Korean input source's jamo work too. On the row of a message
 //! sent from here it lists that row's actions instead ([`MenuOn::Echo`]).
@@ -42,9 +43,10 @@ pub struct Menu {
     /// The quick reactions as they were when it opened (what `1` to `3` send).
     pub quick: Vec<String>,
     pub cursor: usize,
-    /// The row the left button went down on, and whether a row that sends something may run on
-    /// its release (the press was the user's, not the one that brought the window forward).
-    pressed: Option<(usize, bool)>,
+    /// The row the left button went down on, whether a row that sends something may run on its
+    /// release (the press was the user's, not the one that brought the window forward), and the
+    /// input it was read in.
+    pressed: Option<(usize, bool, u64)>,
 }
 
 impl App {
@@ -282,6 +284,8 @@ impl App {
         let (rect, inner) = self.menu_rects()?;
         let top = self.menu_top(usize::from(inner.height));
         let (fresh, focused) = (self.pointer.clicks.fresh(now), self.pointer.clicks.focused(now));
+        let apart = self.menu.as_ref().and_then(|m| m.pressed).is_some_and(|(.., b)| self.released_apart(b));
+        let burst = self.burst.id;
         let m = self.menu.as_mut()?;
         let row = inner.contains(at).then(|| top + usize::from(at.y - inner.y)).filter(|&i| i < m.items.len());
         let last = m.items.len().saturating_sub(1);
@@ -293,14 +297,15 @@ impl App {
             MouseEventKind::ScrollDown => m.cursor = (m.cursor + 1).min(last),
             MouseEventKind::ScrollUp => m.cursor = m.cursor.saturating_sub(1),
             MouseEventKind::Down(MouseButton::Left) if rect.contains(at) => {
-                m.pressed = row.map(|i| (i, fresh));
+                m.pressed = row.map(|i| (i, fresh, burst));
                 return Some(false);
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 let pressed = m.pressed.take();
-                // A row that sends something: only on a press of the user's, with the focus.
-                let runs = |i: usize, armed: bool| !m.items[i].write || (armed && focused);
-                match row.filter(|&i| pressed.is_some_and(|(p, armed)| p == i && runs(i, armed))) {
+                // A row that sends something: only on a press of the user's, with the focus, let
+                // go in a later read.
+                let runs = |i: usize, armed: bool| !m.items[i].write || (armed && focused && apart);
+                match row.filter(|&i| pressed.is_some_and(|(p, armed, _)| p == i && runs(i, armed))) {
                     Some(i) => {
                         let m = self.menu.take()?;
                         self.run_menu(&m, i, now);
