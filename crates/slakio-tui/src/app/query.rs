@@ -207,6 +207,13 @@ impl App {
         self.work.drafts.also_channel(target)
     }
 
+    /// The question asked, as it was opened (the answer with the focus and, for one whose yes
+    /// sends, the input that opened it and until when its yes is held), while it is: one asked
+    /// again is another.
+    pub fn asked(&self) -> Option<super::dialog::Dialog> {
+        self.dialog
+    }
+
     /// The open pane that shows `target`.
     pub fn pane_showing(&self, target: &Target) -> Option<PaneRef<'_>> {
         self.open_panes().into_iter().find(|p| p.target() == target)

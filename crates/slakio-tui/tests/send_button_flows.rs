@@ -382,6 +382,39 @@ fn a_click_on_send_while_a_question_is_open_answers_nothing_and_sends_nothing() 
 }
 
 #[test]
+fn a_click_on_send_holds_the_send_question_enter_opened_and_esc_then_enter_sends_once() {
+    // The first send's question, and the one for a word that notifies everyone.
+    for (text, question) in [("hello", Question::FirstSend), ("hi @channel", Question::Broadcast)] {
+        let mut s = if question == Question::FirstSend { Scripted::asking() } else { Scripted::posting() };
+        s.writing("backend");
+        s.type_text(text);
+        let b = settle(&mut s);
+        s.keys("enter");
+        let asked = s.d.app.asked();
+        assert_eq!(asked.map(|d| d.question), Some(question));
+        // Pressed and let go on the button while it is up: the same question, neither answered
+        // nor asked again (its hold not started over), nothing sent.
+        s.d.now += LATER;
+        mouse(&mut s, MouseEventKind::Moved, on(b), NONE);
+        click(&mut s, b);
+        assert_eq!(s.d.app.asked(), asked, "{question:?}: the same question");
+        assert!(posts(&s).is_empty(), "{question:?}");
+        // No: it goes, nothing sent.
+        s.keys("esc");
+        assert_eq!((s.d.app.question(), posts(&s).len()), (None, 0), "{question:?}");
+        // Enter again asks again; its yes, past the hold, sends once.
+        s.d.now += LATER;
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), Some(question));
+        s.d.now += HOLD;
+        s.keys("enter");
+        s.d.now += LATER;
+        s.pump();
+        assert_eq!((s.d.app.question(), posts(&s).len()), (None, 1), "{question:?}: sent once");
+    }
+}
+
+#[test]
 fn the_send_button_shows_only_with_text_while_messages_may_be_sent() {
     let mut s = Scripted::posting();
     s.writing("backend");
