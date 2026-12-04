@@ -121,6 +121,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::PageDown, "pane.page_down", Label::ActionPanePageDown, &[]),
     pane(PaneAction::PageUp, "pane.page_up", Label::ActionPanePageUp, &[]),
     pane(PaneAction::OpenThread, "pane.open_thread", Label::ActionPaneOpenThread, &[]),
+    pane(PaneAction::ReplyInThread, "pane.reply_in_thread", Label::ActionPaneReplyInThread, &[]),
     pane(PaneAction::More, "pane.more", Label::ActionPaneMore, &[]),
     pane(PaneAction::Insert, "pane.insert", Label::ActionPaneInsert, &[]),
     pane(PaneAction::Visual, "pane.visual", Label::ActionPaneVisual, &[]),

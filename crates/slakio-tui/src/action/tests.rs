@@ -76,6 +76,7 @@ fn every_action_is_registered() {
             PageDown,
             PageUp,
             OpenThread,
+            ReplyInThread,
             More,
             Visual,
             Copy,

@@ -492,6 +492,7 @@ impl App {
             PaneAction::UndoReaction => self.undo_reaction(false, now),
             PaneAction::QuickReact(n) => self.quick_react(n, now),
             PaneAction::CopyLink => self.copy_link(now),
+            PaneAction::ReplyInThread => self.reply_in_thread(now),
             PaneAction::MessageMenu => self.open_selected_menu(now),
             PaneAction::Insert => self.write(now),
             PaneAction::Left => {

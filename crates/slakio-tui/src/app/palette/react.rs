@@ -39,7 +39,8 @@ pub enum Gate {
     Messages,
 }
 
-/// The kind of write `action` sends to Slack, if it sends one.
+/// The kind of write `action` sends to Slack, if it sends one (reply in thread sends nothing
+/// itself, but is offered only where a reply could be sent).
 pub fn gate(action: Action) -> Option<Gate> {
     match action {
         Action::Pane(
@@ -50,7 +51,7 @@ pub fn gate(action: Action) -> Option<Gate> {
             | PaneAction::QuickReact(_),
         )
         | Action::EmojiPick(_) => Some(Gate::Reactions),
-        Action::Pane(PaneAction::SendAgain) => Some(Gate::Messages),
+        Action::Pane(PaneAction::SendAgain | PaneAction::ReplyInThread) => Some(Gate::Messages),
         _ => None,
     }
 }

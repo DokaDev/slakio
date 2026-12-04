@@ -77,12 +77,13 @@ fn a_write_is_offered_only_while_writes_are_allowed_and_each_action_only_where_i
         undo: true,
         notice: false,
         echo: None,
+        post: true,
     };
     assert_eq!(offered(all).count(), MESSAGE_ACTIONS.len(), "everything applies");
     let notice: Vec<Action> = offered(ActionCtx { notice: true, ..all }).map(|a| a.action).collect();
     assert!(!notice.iter().any(|a| matches!(a, Action::Pane(PaneAction::QuickReact(_) | PaneAction::EmojiPick))));
     assert!(notice.contains(&Action::Pane(PaneAction::Copy)), "{notice:?}");
-    let off: Vec<Action> = offered(ActionCtx { writes: false, ..all }).map(|a| a.action).collect();
+    let off: Vec<Action> = offered(ActionCtx { writes: false, post: false, ..all }).map(|a| a.action).collect();
     assert!(off.iter().all(|a| crate::app::palette::react::gate(*a).is_none()), "{off:?}");
     assert!(MESSAGE_ACTIONS.iter().filter(|a| a.write).all(|a| !off.contains(&a.action)));
     let bare: Vec<Action> =
@@ -90,4 +91,21 @@ fn a_write_is_offered_only_while_writes_are_allowed_and_each_action_only_where_i
     assert_eq!(bare, [Action::Pane(PaneAction::Copy), MENU], "a plain reply with writes off");
     let main: Vec<Action> = offered(ActionCtx::default()).map(|a| a.action).collect();
     assert!(main.contains(&Action::Pane(PaneAction::OpenThread)), "the main pane opens threads");
+}
+
+#[test]
+fn reply_in_thread_is_offered_only_on_a_main_pane_message_a_reply_could_be_sent_to() {
+    let reply = Action::Pane(PaneAction::ReplyInThread);
+    let all = ActionCtx { post: true, host: true, ..ActionCtx::default() };
+    let offers = |c: ActionCtx| offered(c).any(|a| a.action == reply);
+    assert!(offers(all), "a message of the main pane where a reply could be sent");
+    assert!(offers(ActionCtx { writes: false, ..all }), "reactions off: a reply is no reaction");
+    assert!(!offers(ActionCtx { post: false, ..all }), "nothing may be sent there");
+    assert!(!offers(ActionCtx { notice: true, ..all }), "one of Slack's notices");
+    assert!(!offers(ActionCtx { thread_pane: true, ..all }), "a thread has no threads of its own");
+    let echo = Some(crate::app::sending::actions::EchoKind::Failed);
+    assert!(!offers(ActionCtx { echo, writes: true, ..all }), "the row of a message not settled yet");
+    let row = message_action(reply).expect("a message action");
+    assert!(!row.write && !row.strip, "it sends nothing, and the strip keeps its thread item alone");
+    assert_eq!(crate::app::palette::react::gate(reply), Some(crate::app::palette::react::Gate::Messages));
 }

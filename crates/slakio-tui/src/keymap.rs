@@ -300,6 +300,7 @@ pub const DEFAULTS: &[Binding] = &[
     pane(Ctx::PaneNormal, "m 3", PaneAction::QuickReact(3)),
     pane(Ctx::PaneNormal, "m e", PaneAction::EmojiPick),
     pane(Ctx::PaneNormal, "m enter", PaneAction::OpenThread),
+    pane(Ctx::PaneNormal, "m r", PaneAction::ReplyInThread),
     pane(Ctx::PaneNormal, "m c", PaneAction::CopyLink),
     pane(Ctx::PaneNormal, "m y", PaneAction::Copy),
     pane(Ctx::PaneNormal, "m w", PaneAction::Reactions),

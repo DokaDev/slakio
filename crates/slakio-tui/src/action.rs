@@ -171,6 +171,9 @@ pub enum PaneAction {
     PageUp,
     /// `Enter`: the selected message's thread in the thread panel; with none selected, write.
     OpenThread,
+    /// The selected message's thread opened (or focused where it is open), its composer written
+    /// in; nothing is sent.
+    ReplyInThread,
     /// Show the selected long message whole, or fold it again (its "Show more" row).
     More,
     /// Start or end a VISUAL range of messages.
