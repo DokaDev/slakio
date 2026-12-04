@@ -94,6 +94,13 @@ fn click(run: &mut Run, (x, y): (usize, usize)) {
     run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
 }
 
+/// The pointer moved onto cell `(x, y)` (from 0), as the terminal reports it: input, so a click
+/// right after is never the first after a long idle.
+fn point(run: &mut Run, (x, y): (usize, usize)) {
+    let (x, y) = (x + 1, y + 1);
+    run.type_bytes(format!("\x1b[<35;{x};{y}M").as_bytes());
+}
+
 /// The cell in the middle of the Send button on the row that also shows `text`.
 fn button(run: &Run, text: &str) -> (usize, usize) {
     let screen = run.output();
@@ -128,9 +135,10 @@ fn a_click_on_send_asks_the_first_send_question_and_a_click_while_it_is_up_sends
     run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY) && !t.contains(SEND));
     type_text(&mut run, "zq clicked");
     run.wait_for("the Send button", |t| t.lines().any(|l| l.contains("zq clicked") && l.contains(SEND)));
-    // Past the button's settle, well within two seconds of the last key.
+    // Past the button's settle; the pointer onto it, then the click.
     std::thread::sleep(Duration::from_millis(600));
     let at = button(&run, "zq clicked");
+    point(&mut run, at);
     click(&mut run, at);
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
     assert_eq!(m.posts(), 0, "nothing before its yes");
