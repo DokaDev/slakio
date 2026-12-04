@@ -1,7 +1,8 @@
 //! The demo's posts: each kept in memory the moment it is asked (nothing is sent anywhere) and
 //! answered as applied, with its place, at once; then its copy comes as Slack's live copy of a
 //! message posted would, so it stands in place like in a real workspace. Every page read after
-//! it shows it, and its thread's own message counts a reply.
+//! it shows it, and its thread's own message counts a reply. A reply sent to its conversation too
+//! shows there as well (as a message of its own, never a thread's), as Slack shows one.
 
 use slakio_core::backend::{
     Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked,
@@ -14,10 +15,11 @@ use slakio_world::World;
 /// One second, in a [`Ts`]'s microseconds.
 const SECOND: u64 = 1_000_000;
 
-/// The messages the user posted in this run, in the order asked, each with where it went.
+/// The messages the user posted in this run, in the order asked, each with where it went (and,
+/// for a reply, whether it went to its conversation too).
 #[derive(Default)]
 pub(super) struct Kept {
-    messages: Vec<(Target, Message)>,
+    messages: Vec<(Target, Message, bool)>,
     /// The one kept by the post just answered, whose live copy has not come yet.
     fresh: Option<usize>,
 }
@@ -26,9 +28,15 @@ impl Kept {
     /// Keep `post` (request `request`) when its conversation is one of the world's, in the
     /// workspace it names, and a reply's thread's own message is there (the world's, or one
     /// kept): applied, written by the user a second after the newest message of its conversation
-    /// and thread. Anything else is refused as Slack refuses a conversation it does not know.
+    /// and thread. Anything else is refused as Slack refuses a conversation it does not know; a
+    /// conversation's message asked to go to the conversation too, as the Slack backend refuses
+    /// it.
     pub(super) fn post(&mut self, world: &World, request: Generation, post: Post) -> Posted {
-        let Post { target, text, client, .. } = post;
+        let Post { target, text, client, also_channel } = post;
+        if also_channel && matches!(target, Target::Conversation { .. }) {
+            let outcome = WriteOutcome::Refused { kind: FailKind::ReadOnly, detail: "demo post".to_string() };
+            return Posted { request, target, client, outcome, ts: None };
+        }
         let known = world.snapshot().conversations.iter().find(|c| c.id == *target.conversation());
         let me = known.filter(|c| c.workspace == *target.workspace()).and_then(|c| world.me(&c.workspace));
         let root = match &target {
@@ -54,14 +62,14 @@ impl Kept {
             client_msg_id: Some(client),
         };
         self.fresh = Some(self.messages.len());
-        self.messages.push((target.clone(), message));
+        self.messages.push((target.clone(), message, also_channel));
         Posted { request, target, client, outcome: WriteOutcome::Applied, ts: Some(ts) }
     }
 
     /// The live copy of the message the post just answered kept, as Slack pushes one (no
     /// request asked for it); once.
     pub(super) fn live_copy(&mut self) -> Option<Envelope> {
-        let (target, message) = self.messages.get(self.fresh.take()?)?.clone();
+        let (target, message, broadcast) = self.messages.get(self.fresh.take()?)?.clone();
         let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
         let thread = match target {
             Target::Thread { thread, .. } => Some(thread),
@@ -71,7 +79,7 @@ impl Kept {
             workspace,
             conversation,
             thread,
-            broadcast: false,
+            broadcast,
             changed: false,
             mention: false,
             message,
@@ -84,7 +92,7 @@ impl Kept {
     /// kept in the conversation itself.
     fn has_root(&self, world: &World, conversation: &ConversationId, thread: Ts) -> bool {
         world.index_of(conversation, thread).is_some()
-            || self.messages.iter().any(|(t, m)| {
+            || self.messages.iter().any(|(t, m, _)| {
                 matches!(t, Target::Conversation { conversation: c, .. } if c == conversation) && m.ts == thread
             })
     }
@@ -100,7 +108,7 @@ impl Kept {
             }
             Target::Conversation { .. } => None,
         };
-        let kept = self.messages.iter().filter(|(t, _)| t.conversation() == conversation).map(|(_, m)| m.ts);
+        let kept = self.messages.iter().filter(|(t, ..)| t.conversation() == conversation).map(|(_, m, _)| m.ts);
         kept.chain(world_newest).chain(thread_newest).max().unwrap_or_default()
     }
 
@@ -115,8 +123,9 @@ impl Kept {
             None => upper,
         };
         let upper = if page.cut { lower } else { upper };
-        let kept = self.messages.iter().filter(|(t, m)| *t == page.target && m.ts >= lower && m.ts < upper);
-        page.messages.extend(kept.map(|(_, m)| m.clone()));
+        let kept =
+            self.messages.iter().filter(|(t, m, also)| shows(t, *also, &page.target) && (lower..upper).contains(&m.ts));
+        page.messages.extend(kept.map(|(_, m, _)| m.clone()));
         page.messages.sort_by_key(|m| m.ts);
         let conversation = page.target.conversation().clone();
         for m in &mut page.messages {
@@ -130,7 +139,7 @@ impl Kept {
             Target::Thread { conversation: c, thread, .. } => c == conversation && *thread == m.ts,
             Target::Conversation { .. } => false,
         };
-        let replies: Vec<Ts> = self.messages.iter().filter(|(t, _)| under(t)).map(|(_, r)| r.ts).collect();
+        let replies: Vec<Ts> = self.messages.iter().filter(|(t, ..)| under(t)).map(|(_, r, _)| r.ts).collect();
         let Some(last) = replies.iter().max().copied() else { return };
         let summary = m.thread.get_or_insert(ThreadSummary { replies: 0, last_reply: last });
         summary.replies += replies.len() as u32;
@@ -154,10 +163,21 @@ impl Kept {
                 .map(|(all, _)| all.into_iter().filter(|m| m.ts != *thread && m.ts >= from).collect())
                 .unwrap_or_default(),
         };
-        messages.extend(self.messages.iter().filter(|(t, m)| *t == target && m.ts >= from).map(|(_, m)| m.clone()));
+        let kept = self.messages.iter().filter(|(t, m, also)| shows(t, *also, &target) && m.ts >= from);
+        messages.extend(kept.map(|(_, m, _)| m.clone()));
         messages.sort_by_key(|m| m.ts);
         let covers = oldest.is_some() && messages.len() <= most;
         messages.drain(..messages.len().saturating_sub(most));
         Rechecked { target, messages, covers }
     }
+}
+
+/// A message kept for `kept` (`also`: a reply sent to its conversation too) is read in `target`:
+/// its own place, and the conversation of a reply that went there too.
+fn shows(kept: &Target, also: bool, target: &Target) -> bool {
+    kept == target
+        || also
+            && matches!(target, Target::Conversation { .. })
+            && kept.workspace() == target.workspace()
+            && kept.conversation() == target.conversation()
 }
