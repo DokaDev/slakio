@@ -27,6 +27,9 @@ pub struct Post {
     pub target: Target,
     pub text: OutgoingText,
     pub client: ClientMsgId,
+    /// A reply that is also shown in its conversation (Slack's "Also send to #channel"). Only
+    /// for a thread: a backend refuses it unsent on a conversation.
+    pub also_channel: bool,
 }
 
 impl fmt::Debug for Post {
@@ -34,6 +37,7 @@ impl fmt::Debug for Post {
         f.debug_struct("Post")
             .field("reply", &matches!(self.target, Target::Thread { .. }))
             .field("chars", &self.text.chars())
+            .field("also_channel", &self.also_channel)
             .finish()
     }
 }

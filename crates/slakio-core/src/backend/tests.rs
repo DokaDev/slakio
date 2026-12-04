@@ -184,7 +184,7 @@ fn post(target: Target) -> Command {
     )
     .unwrap();
     let client = crate::model::ClientMsgId::parse(CLIENT).unwrap();
-    Command::Post(Box::new(Post { target, text, client }))
+    Command::Post(Box::new(Post { target, text, client, also_channel: false }))
 }
 
 fn recheck() -> Command {

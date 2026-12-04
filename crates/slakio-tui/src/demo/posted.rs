@@ -28,7 +28,7 @@ impl Kept {
     /// kept): applied, written by the user a second after the newest message of its conversation
     /// and thread. Anything else is refused as Slack refuses a conversation it does not know.
     pub(super) fn post(&mut self, world: &World, request: Generation, post: Post) -> Posted {
-        let Post { target, text, client } = post;
+        let Post { target, text, client, .. } = post;
         let known = world.snapshot().conversations.iter().find(|c| c.id == *target.conversation());
         let me = known.filter(|c| c.workspace == *target.workspace()).and_then(|c| world.me(&c.workspace));
         let root = match &target {

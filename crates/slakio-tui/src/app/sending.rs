@@ -168,7 +168,7 @@ impl App {
             self.work.drafts.take(&target);
         }
         let (anchor, at) = (self.anchor(&target), self.now_ts());
-        let post = Post { target: target.clone(), text: text.clone(), client };
+        let post = Post { target: target.clone(), text: text.clone(), client, also_channel: false };
         let request = self.work.requests.ask(Some(target.workspace().clone()), Command::Post(Box::new(post)));
         // From the composer: the view back to the newest (a row sent again stays selected).
         if let Some(p) = self.work.focused_mut().filter(|p| p.target == target && again.is_none()) {

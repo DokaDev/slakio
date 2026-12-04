@@ -89,7 +89,7 @@ fn ask(demo: &mut DemoBackend, id: u64, ws: &WorkspaceId, command: Command) -> E
 /// A post of `text` to `target`, sent as the id of `n`.
 fn post(target: Target, text: &str, n: u8) -> Command {
     let text = OutgoingText::from_typed(&Typed::new(text), Broadcast::Plain).unwrap();
-    Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]) }))
+    Command::Post(Box::new(Post { target, text, client: ClientMsgId::from_bytes([n; 16]), also_channel: false }))
 }
 
 /// How post `command` ended: it must be answered as `Posted`, of request `id`; one applied is

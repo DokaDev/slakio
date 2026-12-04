@@ -124,8 +124,13 @@ impl Run {
 
 /// A post of [`TEXT`] to `target`, sent as [`ID`].
 pub(super) fn post(target: Target) -> Command {
+    post_also(target, false)
+}
+
+/// [`post`], also to the conversation when `also_channel`.
+fn post_also(target: Target, also_channel: bool) -> Command {
     let text = OutgoingText::from_typed(&Typed::new(TEXT), Broadcast::Plain).unwrap();
-    Command::Post(Box::new(Post { target, text, client: ClientMsgId::parse(ID).unwrap() }))
+    Command::Post(Box::new(Post { target, text, client: ClientMsgId::parse(ID).unwrap(), also_channel }))
 }
 
 /// Whether `e` answers post `id` as refused, nothing sent (`ReadOnly`, as a backend that may not
@@ -307,6 +312,35 @@ fn a_post_reaches_the_fake_with_parse_none_its_thread_ts_and_client_msg_id() {
             assert_eq!(posted.outcome, WriteOutcome::Applied);
             assert_eq!(posted.ts.map(|t| t.to_string()).as_deref(), m["ts"].as_str());
         }
+    });
+}
+
+#[test]
+fn a_reply_also_sent_to_the_channel_carries_reply_broadcast_and_a_conversation_post_with_it_is_refused_unsent() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.read(r.thread()).await;
+        // A conversation post asked to go "also to the conversation": refused before it is sent.
+        let e = r.ask(post_also(r.at(&r.channel), true)).await;
+        assert!(refused_unsent(&e, r.next), "{e:?}");
+        assert_eq!(r.posts(), 0, "never reached Slack");
+        // A reply with it: sent once, with `reply_broadcast=true` after its `thread_ts`.
+        let e = r.ask(post_also(r.thread(), true)).await;
+        assert!(matches!(&e.event, Event::Posted(p) if p.outcome == WriteOutcome::Applied), "{e:?}");
+        let log = r.fake.log();
+        let sent: Vec<_> = log.iter().filter(|l| l.method() == "chat.postMessage").collect();
+        assert_eq!(sent.len(), 1);
+        let keys: Vec<&str> = sent[0].fields().into_iter().map(|(k, _)| k).collect();
+        let field = |key: &str| sent[0].fields().into_iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string());
+        assert_eq!(field("reply_broadcast").as_deref(), Some("true"));
+        assert_eq!(field("thread_ts"), Some(r.root.to_string()));
+        let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+        assert!(at("thread_ts") < at("reply_broadcast") && at("reply_broadcast") < at("client_msg_id"), "{keys:?}");
+        // Kept by Slack as a reply shown in the conversation too.
+        let kept = r.fake.posts();
+        let (_, m) = kept.iter().find(|(c, m)| c == r.channel.as_str() && m["client_msg_id"] == ID).unwrap();
+        assert_eq!(m["subtype"], "thread_broadcast");
+        assert_eq!(m["thread_ts"], r.root.to_string().as_str());
     });
 }
 

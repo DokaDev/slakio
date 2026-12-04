@@ -447,8 +447,8 @@ fn a_post_with_no_workspace_signed_in_is_answered_posted_refused() {
         let h = many::serve(vec![(ids().1, b)]);
         let target = Target::Conversation { workspace: ids().0, conversation: ConversationId::new("C1") };
         let text = OutgoingText::from_typed(&Typed::new("hello"), Broadcast::Plain).unwrap();
-        let post =
-            Command::Post(Box::new(Post { target: target.clone(), text, client: ClientMsgId::from_bytes([7; 16]) }));
+        let client = ClientMsgId::from_bytes([7; 16]);
+        let post = Command::Post(Box::new(Post { target: target.clone(), text, client, also_channel: false }));
         // For no workspace, or one not signed in: refused, answered as a post.
         for (id, workspace) in [(1, None), (2, Some(ids().0))] {
             let request = Request { id: Generation(id), workspace, command: post.clone() };
