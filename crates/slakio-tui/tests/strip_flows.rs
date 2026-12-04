@@ -22,6 +22,7 @@ use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{Message, Reaction, Target, Ts, WorkspaceId};
 use slakio_core::sanitize::Remote;
 use slakio_tui::action::{Action, PaneAction};
+use slakio_tui::app::WHICH_KEY_DELAY;
 use slakio_tui::app::pane::{Tip, TipSpot};
 use slakio_tui::app::query::PaneKind;
 use slakio_tui::app::tips::TIP_DELAY;
@@ -474,6 +475,30 @@ fn a_press_within_150ms_of_the_strip_appearing_only_selects_however_late_the_rel
         assert!(!s.d.screen().lines().any(|l| l.contains("\u{256D} React ")), "{action:?}: no picker");
         assert!(s.d.pane(PaneKind::Thread).is_none(), "{action:?}: no thread");
     }
+}
+
+#[test]
+fn a_click_on_a_popup_over_a_quick_reaction_only_closes_it() {
+    let mut s = ready();
+    let q1 = item(&s, Q1);
+    let drawn = |s: &Scripted| text_at(&s.d.buffer(), q1.y, q1.x0, q1.x1);
+    let was = drawn(&s);
+    // `Space` held past the which-key popup's wait: the popup is up, over the item.
+    s.keys("space");
+    s.d.now += WHICH_KEY_DELAY;
+    assert!(s.d.app.which_key_visible(s.d.now));
+    assert_ne!(drawn(&s), was, "the popup over the item\n{}", s.d.screen());
+    click(&mut s, (q1.x0, q1.y));
+    s.d.screen();
+    assert!(writes(&s).is_empty(), "a click on the popup");
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    // The second click of a double click on it lands on the item just shown again: nothing.
+    s.d.now += Duration::from_millis(200);
+    click(&mut s, (q1.x0, q1.y));
+    assert!(writes(&s).is_empty(), "the second click of a double click");
+    settle(&mut s);
+    click(&mut s, (q1.x0, q1.y));
+    assert_eq!(writes(&s), [("eyes".to_string(), true)], "then a click on it writes");
 }
 
 #[test]

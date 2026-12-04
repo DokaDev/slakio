@@ -18,9 +18,9 @@ use ratatui::layout::Rect;
 use scripted::Scripted;
 use slakio_core::i18n::Lang;
 use slakio_core::model::Target;
-use slakio_tui::app::App;
 use slakio_tui::app::dialog::Question;
 use slakio_tui::app::model::SignedIn;
+use slakio_tui::app::{App, WHICH_KEY_DELAY};
 use slakio_tui::theme::Theme;
 use slakio_world::World;
 use std::time::Duration;
@@ -196,6 +196,24 @@ fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
     // Pressed and let go on it: on.
     click(&mut s, on(row));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn a_click_on_a_popup_over_the_row_turns_nothing_on() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let row = also_row(&s);
+    // `Space` held past the which-key popup's wait: the popup is up, over the row.
+    s.keys("esc space");
+    s.d.now += WHICH_KEY_DELAY;
+    let screen = s.d.screen();
+    assert!(s.d.app.which_key_visible(s.d.now));
+    assert!(!screen.contains(OFF), "the popup over the row\n{screen}");
+    click(&mut s, on(row));
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
+    click(&mut s, on(row));
+    assert!(s.d.app.also_channel(&thread), "then a click on the row turns it on");
 }
 
 #[test]

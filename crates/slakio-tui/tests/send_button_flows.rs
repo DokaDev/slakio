@@ -23,7 +23,7 @@ use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{SavedState, Target};
 use slakio_tui::app::dialog::Question;
 use slakio_tui::app::model::Row;
-use slakio_tui::app::{Mode, PaneKind};
+use slakio_tui::app::{Mode, PaneKind, WHICH_KEY_DELAY};
 use slakio_tui::screen;
 use slakio_world::World;
 use std::time::Duration;
@@ -222,6 +222,32 @@ fn nothing_within_400ms_of_the_button_coming_or_moving() {
     assert_eq!(sent_texts(&s), ["hello"]);
 }
 
+/// `Space` held past the which-key popup's wait: the popup is up and drawn, over the button `b`.
+fn guide_over(s: &mut Scripted, b: Rect) {
+    s.keys("esc space");
+    s.d.now += WHICH_KEY_DELAY;
+    let screen = s.d.screen();
+    assert!(s.d.app.which_key_visible(s.d.now), "{screen}");
+    let row = screen.lines().nth(usize::from(b.y)).unwrap_or_default();
+    assert!(!row.contains(SEND), "the popup over the button\n{screen}");
+}
+
+#[test]
+fn a_click_on_a_popup_over_the_send_button_only_closes_it() {
+    let (mut s, b) = ready("hello");
+    guide_over(&mut s, b);
+    click(&mut s, b);
+    assert!(posts(&s).is_empty(), "a click on the popup");
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    // The second click of a double click on it lands on the button just shown again: nothing.
+    s.d.now += Duration::from_millis(200);
+    click(&mut s, b);
+    assert!(posts(&s).is_empty(), "the second click of a double click");
+    s.d.now += LATER;
+    click(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello"], "then a click on the button sends");
+}
+
 #[test]
 fn the_button_back_after_the_terminal_was_too_small_counts_as_just_come() {
     // Too small for the panes and drawn so, then the size it had: the button is where it was,
@@ -391,7 +417,8 @@ fn a_click_on_send_while_a_question_is_open_answers_nothing_and_sends_nothing() 
     mouse(&mut s, UP, on(b), NONE);
     s.pump();
     assert_eq!((s.d.app.question(), posts(&s).len()), (None, 0));
-    // The button itself still sends.
+    // Drawn again with the question gone, the button itself still sends.
+    s.d.screen();
     s.d.now += LATER;
     mouse(&mut s, MouseEventKind::Moved, on(b), NONE);
     click(&mut s, b);

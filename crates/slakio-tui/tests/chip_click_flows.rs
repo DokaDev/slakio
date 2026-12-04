@@ -13,7 +13,7 @@ mod pictures;
 #[path = "support/scripted.rs"]
 mod scripted;
 
-use pictures::{booted, open, reactions};
+use pictures::{booted, open, reactions, text_at};
 use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, Reacted, Request, WriteOutcome};
@@ -21,9 +21,9 @@ use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{Reaction, UserId};
 use slakio_core::sanitize::Remote;
-use slakio_tui::app::PaneKind;
 use slakio_tui::app::pane::{Tip, TipSpot};
 use slakio_tui::app::tips::TIP_DELAY;
+use slakio_tui::app::{PaneKind, WHICH_KEY_DELAY};
 use std::time::Duration;
 
 /// Longer than every settle time (a double click, chips moving).
@@ -301,6 +301,29 @@ fn a_release_right_after_focus_gained_only_selects() {
     s.d.now += Duration::from_millis(200);
     click(&mut s, &tada);
     assert_eq!(writes(&s), [("tada".to_string(), true)]);
+}
+
+#[test]
+fn a_click_on_a_popup_over_a_chip_only_closes_it() {
+    let mut s = ready(true);
+    let tada = chip(&s, 0);
+    let drawn = |s: &Scripted| text_at(&s.d.buffer(), tada.y, tada.x0, tada.x1);
+    let was = drawn(&s);
+    // `Space` held past the which-key popup's wait: the popup is up, over the chip.
+    s.keys("space");
+    s.d.now += WHICH_KEY_DELAY;
+    assert!(s.d.app.which_key_visible(s.d.now));
+    assert_ne!(drawn(&s), was, "the popup over the chip\n{}", s.d.screen());
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "a click on the popup");
+    assert!(!s.d.app.which_key_visible(s.d.now), "the popup gone");
+    // The second click of a double click on it lands on the chip just shown again: nothing.
+    s.d.now += Duration::from_millis(200);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [], "the second click of a double click");
+    wait(&mut s, LATER);
+    click(&mut s, &tada);
+    assert_eq!(writes(&s), [("tada".to_string(), true)], "then a click on the chip writes");
 }
 
 #[test]

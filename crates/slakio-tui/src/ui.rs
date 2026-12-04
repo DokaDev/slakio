@@ -58,7 +58,7 @@ use slakio_core::model::{Presence, UserId, WorkspaceId};
 use std::time::Instant;
 
 /// Draw the whole screen at `now` (notices that ran out are not drawn). Where the work area is
-/// not drawn, its panes' things are forgotten as drawn ([`forget_drawn`]).
+/// not drawn, or a popup is over it, its panes' things are forgotten as drawn ([`forget_drawn`]).
 pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     let area = f.area();
     f.buffer_mut().set_style(area, app.theme.base());
@@ -92,6 +92,10 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     // The popups bottom up, in the order the keys and the mouse follow; the palette and the
     // which-key popup only on top.
     let layers = app.layers(Some(now));
+    // What a popup is over is not seen as it is: once drawn without one, it counts as just come.
+    if !layers.is_empty() {
+        forget_drawn(app);
+    }
     for (i, layer) in layers.iter().enumerate().rev() {
         let top = i == 0;
         match layer {
@@ -143,9 +147,9 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     }
 }
 
-/// Nothing of the work area is on screen: where its panes' Send buttons, chips and strips were
-/// is forgotten, so the frame that shows them again counts them as just come or moved (a click
-/// on one just after does nothing).
+/// Nothing of the work area is on screen, or a popup is over it: where its panes' Send buttons,
+/// chips and strips were is forgotten, so the frame that shows them again counts them as just
+/// come or moved (a click on one just after does nothing).
 fn forget_drawn(app: &App) {
     for pane in app.work.ids().into_iter().filter_map(|id| app.work.pane(id)) {
         pane.forget_drawn();

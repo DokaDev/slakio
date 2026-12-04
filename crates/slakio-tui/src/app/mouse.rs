@@ -97,11 +97,14 @@ impl App {
         }
         let a = self.areas();
         let on_tabs = a.tabs.is_some_and(|r| r.contains(at));
-        let chip = self.chip_at(at);
+        // A popup drawn over the screen that takes no mouse (the which-key popup): what is under
+        // it is not pressed. A press there only closes it, as anywhere.
+        let covered = !self.layers(Some(now)).is_empty();
+        let chip = self.chip_at(at).filter(|_| !covered);
         self.chip_follow(m.kind, m.modifiers, chip.clone(), now);
-        let item = self.strip_at(at);
+        let item = self.strip_at(at).filter(|_| !covered);
         self.strip_follow(m.kind, m.modifiers, item.as_ref(), now);
-        let send = self.send_at(at);
+        let send = self.send_at(at).filter(|_| !covered);
         self.send_follow(m.kind, m.modifiers, send, now);
         match m.kind {
             // A tab pressed follows the mouse along the bar until the button is let go.
@@ -167,6 +170,8 @@ impl App {
                     self.tab_bar_mouse(m, double);
                 } else if a.work.contains(at) {
                     self.click_work(at, double, now);
+                    // Nor the row under a thread's composer.
+                    self.pointer.also = self.pointer.also.filter(|_| !covered);
                 }
                 true
             }
