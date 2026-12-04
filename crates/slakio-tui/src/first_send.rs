@@ -10,7 +10,7 @@
 use slakio_core::model::{UserId, WorkspaceId};
 use std::collections::HashMap;
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FirstSend {
     /// Who is signed in to each workspace, as its boot (or a sign-in again) said.
     users: HashMap<WorkspaceId, UserId>,
@@ -21,6 +21,18 @@ pub struct FirstSend {
     unread: Vec<(WorkspaceId, UserId)>,
     /// The workspaces and users accepted since the flags were last written.
     accepted: Vec<(WorkspaceId, UserId)>,
+}
+
+impl std::fmt::Debug for FirstSend {
+    /// Counts only: workspace and user ids stay out of any debug print.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FirstSend")
+            .field("users", &self.users.len())
+            .field("known", &self.known.len())
+            .field("unread", &self.unread.len())
+            .field("accepted", &self.accepted.len())
+            .finish()
+    }
 }
 
 impl FirstSend {

@@ -150,3 +150,12 @@ fn a_sign_in_again_as_someone_else_reads_their_flag_and_as_the_same_user_keeps_t
     assert!(app.first_send.accepted(&w.id));
     assert!(app.first_send.take_accepted().is_empty(), "a flag read is not written again");
 }
+
+#[test]
+fn a_first_send_debug_print_holds_no_team_or_user_id() {
+    let mut f = FirstSend::default();
+    f.want(&ws("T0SECRETTEAM"), &u("U0SECRETUSER"));
+    f.accept(&ws("T0SECRETTEAM"));
+    let printed = format!("{f:?}");
+    assert!(!printed.contains("SECRETTEAM") && !printed.contains("SECRETUSER"), "{printed}");
+}
