@@ -513,8 +513,10 @@ with the reaction chips' guards: a left press and release on the same button wit
 not within 400 ms of the button coming or moving nor 150 ms of it coming before the press, not
 pressed or let go just after the terminal got the focus back, not the first press after 2 s with
 no input where the terminal says nothing of the focus, not twice within a double click's time,
-not pressed in pasted input nor let go in it or in the read of the press (`App::released_apart`:
-typed or pasted bytes bring a press and its release in one read, a hand never does). A
+not pressed in pasted input nor let go in it or in the read of the press (`App::pasted_input`: a
+read that is pasted, holds a bracketed paste or more than 16 pointer events, and every read within
+200 ms of the end of such a one, apart from the `Enter`'s rule; `App::released_apart`: typed or
+pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the

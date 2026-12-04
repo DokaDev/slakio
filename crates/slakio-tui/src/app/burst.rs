@@ -12,6 +12,12 @@
 //! Pasted text is never sent: a paste without bracketed paste comes as keys, and only
 //! [`AROUND`] characters and an Enter, as an input method commits them, read as typed.
 //!
+//! A click on what writes (a Send button, a reaction chip, a quick reaction, the row under a
+//! thread's composer) and `Ctrl+T` look at pasted input ([`App::pasted_input`]): a burst that
+//! reads as pasted, holds a bracketed paste or more than [`HAND_POINTER`] pointer events, and
+//! every burst read within [`PASTE_TAIL`] of the end of such a one. It is kept apart from how an
+//! `Enter` reads: an `Enter` typed right after a bracketed paste sends.
+//!
 //! When the Enter sends, the keys right after it that type a character outside ASCII (an input
 //! method's commit, which some terminals deliver after the Enter) join the text first, so they
 //! go with it to the conversation it is sent to; whatever follows them, an ASCII key typed after
@@ -38,6 +44,11 @@ use std::time::{Duration, Instant};
 pub(crate) const AROUND: usize = 3;
 /// A burst read this soon after a pasted one ran out is pasted text too.
 pub(crate) const PASTE_TAIL: Duration = Duration::from_millis(200);
+/// The most pointer events a burst holding a hand's press or release holds: the loop reads as
+/// events come, so a hand's press or release comes with a few moves at most (more only when a
+/// stalled loop queued them: that click does nothing, and is clicked again); a paste of pointer
+/// bytes fills its reads with many.
+const HAND_POINTER: usize = 16;
 
 /// How a burst reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +68,10 @@ pub(crate) struct Burst {
     pub(crate) id: u64,
     /// It reads as pasted text.
     pub(crate) paste: bool,
-    /// It holds a bracketed paste.
-    pub(crate) bracketed: bool,
+    /// Its input is pasted ([`App::pasted_input`]).
+    input_pasted: bool,
+    /// When the last burst of pasted input ran out.
+    input_pasted_at: Option<Instant>,
     /// How many key presses it holds.
     pub(crate) keys: usize,
     /// When the last pasted burst was read, then when its last event ran.
@@ -170,8 +183,13 @@ impl App {
         debug_assert!(self.burst.left.events.is_empty(), "the burst before ran whole");
         let read = read(&events);
         self.begin_burst(read, now);
-        self.burst.bracketed = events.iter().any(|ev| matches!(ev, Event::Paste(_)));
-        self.burst.keys = events.iter().filter(|ev| press(ev).is_some()).count();
+        let pointer = events.iter().filter(|ev| matches!(ev, Event::Mouse(_))).count();
+        let b = &mut self.burst;
+        b.input_pasted = b.paste
+            || events.iter().any(|ev| matches!(ev, Event::Paste(_)))
+            || pointer > HAND_POINTER
+            || b.input_pasted_at.is_some_and(|at| now.saturating_duration_since(at) <= PASTE_TAIL);
+        b.keys = events.iter().filter(|ev| press(ev).is_some()).count();
         let send_at = match read {
             Read::SendAt(e) if !self.burst.paste => Some(e),
             _ => None,
@@ -203,7 +221,10 @@ impl App {
             if self.burst.paste {
                 self.burst.paste_at = Some(now);
             }
-            (self.burst.paste, self.burst.bracketed, self.burst.typed_on) = (false, false, false);
+            if self.burst.input_pasted {
+                self.burst.input_pasted_at = Some(now);
+            }
+            (self.burst.paste, self.burst.input_pasted, self.burst.typed_on) = (false, false, false);
         }
         changed
     }
@@ -215,11 +236,13 @@ impl App {
         self.burst.paste || from.is_some_and(|t| self.work.focused().map(|p| &p.target) != Some(t))
     }
 
-    /// The input of the burst being handled is pasted: it reads as pasted, or it holds a
-    /// bracketed paste. A press on what writes (a Send button, a reaction chip, a quick
-    /// reaction) in it is never armed.
+    /// The input of the burst being handled is pasted: it reads as pasted, holds a bracketed
+    /// paste or more than [`HAND_POINTER`] pointer events, or was read within [`PASTE_TAIL`] of
+    /// the end of a burst of pasted input (a paste the terminal delivered in several reads, its
+    /// text cut short or none in it). A press on what writes (a Send button, a reaction chip, a
+    /// quick reaction) in it is never armed. An `Enter` does not look at it ([`Burst::paste`]).
     pub(super) fn pasted_input(&self) -> bool {
-        self.burst.paste || self.burst.bracketed
+        self.burst.input_pasted
     }
 
     /// A release now of a press read in burst `pressed` is a hand's: read in a later burst than

@@ -407,6 +407,31 @@ fn a_press_and_its_release_read_together_or_with_a_paste_write_nothing() {
 }
 
 #[test]
+fn a_paste_split_across_reads_around_a_click_on_a_chip_writes_nothing() {
+    let tada = chip(&ready(true), 0);
+    let at = |kind| Term::Mouse(MouseEvent { kind, column: tada.x0 + 1, row: tada.y, modifiers: KeyModifiers::NONE });
+    let pad = |last: Option<Term>| {
+        let mut read = vec![at(MouseEventKind::Moved); 20];
+        read.extend(last);
+        read
+    };
+    let (down, up) = (MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left));
+    // A paste larger than the terminal's buffer, read in pieces, 20 pointer moves over the chip in
+    // each: text in a bracketed paste the clipboard's own end mark cut short, or pointer bytes
+    // only; then the press on the chip; then its release.
+    for first in [Some(Term::Paste(" pasted".into())), None] {
+        let mut s = ready(true);
+        for read in [pad(first.clone()), pad(Some(at(down))), pad(Some(at(up)))] {
+            read_together(&mut s, read);
+        }
+        assert_eq!(writes(&s), [], "{first:?}");
+        wait(&mut s, LATER);
+        click(&mut s, &tada);
+        assert_eq!(writes(&s), [("tada".to_string(), true)], "{first:?}: then a click writes");
+    }
+}
+
+#[test]
 fn without_focus_events_the_first_press_after_2s_idle_only_selects() {
     let mut s = ready(true);
     let tada = chip(&s, 0);

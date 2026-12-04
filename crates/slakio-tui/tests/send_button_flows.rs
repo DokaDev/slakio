@@ -383,6 +383,100 @@ fn a_click_read_in_one_burst_or_in_pasted_input_sends_nothing() {
     }
 }
 
+/// A hand's click on `b`: the press, and the release in a later read.
+fn by_hand(s: &mut Scripted, b: Rect) {
+    read_together(s, vec![left(DOWN, b)]);
+    s.d.now += Duration::from_millis(80);
+    read_together(s, vec![left(UP, b)]);
+}
+
+/// `n` pointer moves over the middle of `b`, then `last`: one read.
+fn moves_then(n: usize, b: Rect, last: Option<Term>) -> Vec<Term> {
+    let mut read = vec![left(MouseEventKind::Moved, b); n];
+    read.extend(last);
+    read
+}
+
+/// `hello` written, then a paste larger than the terminal's buffer read in pieces `gap` ms apart,
+/// `pad` pointer moves over the Send button in each: `first` (text in a bracketed paste the
+/// clipboard's own end mark cut short, or nothing), `between` reads of moves only, the press on
+/// the button, its release.
+fn split_paste(first: Option<Term>, pad: usize, between: usize, gap: u64) -> (Scripted, Rect) {
+    let (mut s, b) = ready("hello");
+    let mut reads = vec![moves_then(pad, b, first)];
+    reads.extend((0..between).map(|_| moves_then(pad, b, None)));
+    reads.extend([moves_then(pad, b, Some(left(DOWN, b))), moves_then(pad, b, Some(left(UP, b)))]);
+    for read in reads {
+        read_together(&mut s, read);
+        s.d.now += Duration::from_millis(gap);
+    }
+    (s, b)
+}
+
+#[test]
+fn a_bracket_breaking_paste_then_a_click_split_across_reads_sends_nothing() {
+    // Reads packed with pointer moves; a few moves in each, the press and the release read within
+    // 200 ms of the paste; or later, each read within 200 ms of the one before.
+    for (pad, between, gap) in [(20, 0, 0), (2, 0, 10), (2, 1, 150)] {
+        let case = format!("{pad} moves a read, {between} more reads, {gap} ms apart");
+        let (mut s, b) = split_paste(Some(Term::Paste(" pasted".into())), pad, between, gap);
+        assert!(posts(&s).is_empty(), "{case}: {:?}", sent_texts(&s));
+        s.d.now += LATER;
+        by_hand(&mut s, b);
+        assert_eq!(sent_texts(&s), ["hello pasted"], "{case}: then a click sends");
+    }
+}
+
+#[test]
+fn an_unbracketed_paste_of_pointer_bytes_split_across_reads_sends_nothing() {
+    let (mut s, b) = split_paste(None, 20, 0, 0);
+    assert!(posts(&s).is_empty(), "{:?}", sent_texts(&s));
+    s.d.now += LATER;
+    by_hand(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello"], "then a click sends");
+}
+
+#[test]
+fn a_press_read_among_more_than_16_pointer_events_sends_nothing() {
+    let (mut s, b) = ready("hello");
+    // 16 moves and the press in one read; the release in a read of its own, past any paste's tail.
+    read_together(&mut s, moves_then(16, b, Some(left(DOWN, b))));
+    s.d.now += Duration::from_millis(300);
+    read_together(&mut s, vec![left(UP, b)]);
+    assert!(posts(&s).is_empty(), "{:?}", sent_texts(&s));
+    s.d.now += LATER;
+    by_hand(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello"], "then a click sends");
+}
+
+#[test]
+fn a_press_read_with_12_moves_and_let_go_in_a_later_read_sends() {
+    let (mut s, b) = ready("hello");
+    // A fast move onto the button and the press, read together by a busy loop.
+    read_together(&mut s, moves_then(12, b, Some(left(DOWN, b))));
+    s.d.now += Duration::from_millis(80);
+    read_together(&mut s, vec![left(UP, b)]);
+    assert_eq!(sent_texts(&s), ["hello"]);
+}
+
+#[test]
+fn a_click_by_hand_300_ms_after_a_paste_sends() {
+    let (mut s, b) = ready("hello");
+    read_together(&mut s, vec![Term::Paste(" pasted".into())]);
+    s.d.now += Duration::from_millis(300);
+    by_hand(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello pasted"]);
+}
+
+#[test]
+fn a_bracketed_paste_then_an_enter_typed_at_once_still_sends() {
+    let (mut s, _) = ready("hello");
+    read_together(&mut s, vec![Term::Paste(" pasted".into())]);
+    s.d.now += Duration::from_millis(50);
+    read_together(&mut s, vec![Term::Key(KeyEvent::new(KeyCode::Enter, NONE))]);
+    assert_eq!(sent_texts(&s), ["hello pasted"], "a person's paste, then their Enter");
+}
+
 /// Without focus events, the first press after 2 s with no input brought the window forward; a
 /// second click within a double click's time is dropped; the next one sends. Each press went
 /// into the composer, as any press there.

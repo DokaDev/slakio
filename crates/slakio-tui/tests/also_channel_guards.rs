@@ -302,6 +302,33 @@ fn only_a_plain_click_by_hand_turns_the_row_on() {
 }
 
 #[test]
+fn a_paste_split_across_reads_around_a_click_on_the_row_turns_nothing_on() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let (x, y) = on(also_row(&s));
+    let at = |kind| Term::Mouse(MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE });
+    let pad = |last: Option<Term>| {
+        let mut read = vec![at(MouseEventKind::Moved); 20];
+        read.extend(last);
+        read
+    };
+    // A paste larger than the terminal's buffer, read in pieces, 20 pointer moves over the row in
+    // each: text in a bracketed paste the clipboard's own end mark cut short, or pointer bytes
+    // only; then the press on the row; then its release.
+    for first in [Some(Term::Paste(" pasted".into())), None] {
+        s.d.now += HOLD;
+        for read in [pad(first.clone()), pad(Some(at(DOWN))), pad(Some(at(UP)))] {
+            s.burst(read);
+        }
+        assert!(!s.d.app.also_channel(&thread), "{first:?}: {}", s.d.screen());
+    }
+    // A plain click by hand: on.
+    s.d.now += HOLD;
+    click(&mut s, (x, y));
+    assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
 fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
     let mut s = Scripted::posting();
     let thread = replying(&mut s);
