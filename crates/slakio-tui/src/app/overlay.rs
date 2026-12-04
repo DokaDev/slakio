@@ -11,6 +11,7 @@
 
 use super::App;
 use super::query::Overlay;
+use crate::keymap::guide;
 use std::time::Instant;
 
 /// A popup over the screen.
@@ -32,7 +33,7 @@ pub enum Layer {
 
 impl App {
     /// The popups up at `now`, the top one first (without `now`, the which-key popup, which
-    /// takes no keys of its own, is left out).
+    /// takes no keys of its own, is left out; so is one with no key to list, which draws nothing).
     pub(crate) fn layers(&self, now: Option<Instant>) -> Vec<Layer> {
         let up = [
             (Layer::Dialog, self.dialog.is_some()),
@@ -46,9 +47,16 @@ impl App {
             (Layer::EmojiPick, self.reacting.pick.is_some()),
             (Layer::Search, self.search.open),
             (Layer::Switcher, self.switcher.is_some()),
-            (Layer::WhichKey, now.is_some_and(|t| self.which_key_visible(t))),
+            (Layer::WhichKey, now.is_some_and(|t| self.which_key_visible(t) && self.guide_lists())),
         ];
         up.into_iter().filter(|(_, on)| *on).map(|(l, _)| l).collect()
+    }
+
+    /// The which-key popup has keys to list: with none (`m` with no message selected) it draws
+    /// nothing, and nothing under it is covered.
+    fn guide_lists(&self) -> bool {
+        let Some(ctx) = self.keys.ctx() else { return false };
+        !self.guide_offered(guide::next(&self.keymap, ctx, self.keys.pending())).is_empty()
     }
 
     /// The popup that takes the keys and the mouse, if one is up.

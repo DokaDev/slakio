@@ -251,6 +251,23 @@ fn a_click_on_a_popup_over_the_send_button_only_closes_it() {
 }
 
 #[test]
+fn an_m_with_nothing_to_list_draws_no_popup_and_a_click_on_send_then_sends() {
+    let (mut s, b) = ready("hello");
+    s.keys("esc");
+    let before = s.d.screen();
+    // `m` with no message selected, past the popup's wait: it has no key to list, so nothing is
+    // drawn over the button (the panes as they were).
+    s.keys("m");
+    s.d.now += WHICH_KEY_DELAY;
+    let screen = s.d.screen();
+    assert!(s.d.app.which_key_visible(s.d.now), "{screen}");
+    let body = |t: &str| t.lines().take(usize::from(b.y) + 1).map(String::from).collect::<Vec<_>>();
+    assert_eq!(body(&screen), body(&before), "nothing drawn over the panes");
+    click(&mut s, b);
+    assert_eq!(sent_texts(&s), ["hello"], "the click sends");
+}
+
+#[test]
 fn the_button_back_after_the_terminal_was_too_small_counts_as_just_come() {
     // Too small for the panes and drawn so, then the size it had: the button is where it was,
     // but it was not on screen in between. 100 ms after: nothing; 500 ms after: it sends.
