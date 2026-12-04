@@ -29,3 +29,9 @@ fn a_draft_that_goes_takes_its_also_send_with_it_and_one_kept_keeps_it() {
         Target::Conversation { workspace: WorkspaceId::new("T2"), conversation: ConversationId::new("C1") };
     assert!(!d.toggle_also_channel(&conversation) && !d.also_channel(&conversation));
 }
+
+#[test]
+fn a_reply_in_a_conversation_not_known_is_said_to_go_to_the_conversation() {
+    let app = super::super::App::new(slakio_core::i18n::Lang::En, crate::theme::Theme::terminal());
+    assert_eq!(app.also_to(&thread("T1", 1)), AlsoTo::Conversation);
+}

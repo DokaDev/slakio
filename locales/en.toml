@@ -981,6 +981,7 @@
 "echo.slow_down" = "Slack asked to slow down"
 "echo.also_to" = "also to {name}"
 "echo.also_to_conversation" = "also to the conversation"
+"echo.also_to_dm" = "also to the DM"
 "echo.more" = { one = "{count} more not shown", other = "{count} more not shown" }
 "action.pane.send_again" = "Send again"
 "action.pane.edit_unsent" = "Edit"
@@ -998,8 +999,10 @@
 "composer.shared" = "shared with another organisation"
 "composer.also_channel" = "Also send to {name}"
 "composer.also_conversation" = "Also send to the conversation"
+"composer.also_dm" = "Also send to the DM"
 "composer.also_on" = "This reply also goes to {name}"
 "composer.also_on_conversation" = "This reply also goes to the conversation"
+"composer.also_on_dm" = "This reply also goes to the DM"
 "composer.also_off" = "This reply goes to the thread only"
 "composer.send_button" = "↵ Send"
 "help.send_final" = "A sent message cannot be taken back from slakio yet."

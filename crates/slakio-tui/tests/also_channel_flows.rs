@@ -263,14 +263,14 @@ fn an_unsent_reply_also_sent_to_the_conversation_says_so_on_its_row_and_in_the_s
         s.keys("enter");
         assert!(posts(&s)[3].also_channel, "sent again as it was sent");
     }
-    // A group DM's thread: to the conversation, as its row under the composer says.
+    // A group DM's thread: to the DM, as its row under the composer says.
     let mut s = group_dm();
     replying(&mut s);
     reply_answered(&mut s, "both ways", true, not_in());
     s.keys("esc z");
     s.d.app.resize(160, 40);
     let screen = s.d.screen();
-    assert!(screen.contains("you are not in this conversation \u{B7} also to the conversation"), "{screen}");
+    assert!(screen.contains("you are not in this conversation \u{B7} also to the DM"), "{screen}");
 }
 
 #[test]
@@ -453,20 +453,20 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
     // `#long-threads` with the particle right after it, then "send" (escaped: no Hangul here).
     let ko = "[ ] #long-threads\u{C5D0}\u{B3C4} \u{BCF4}\u{B0B4}\u{AE30}";
     assert!(s.d.screen().contains(ko), "{}", demo::mask_hangul(&s.d.screen()));
-    // A group DM's thread: the conversation, not a channel.
+    // A group DM's thread: the DM, not a channel, whole at 120x40 and at 80x24.
     let mut s = group_dm();
     replying(&mut s);
-    // Whole where the thread pane is wide enough, cut where it is not.
-    assert!(s.d.screen().contains("[ ] Also send to the conversat\u{2026}"), "{}", s.d.screen());
+    assert!(s.d.screen().contains("[ ] Also send to the DM "), "{}", s.d.screen());
+    s.d.app.resize(80, 24);
+    assert!(s.d.screen().contains("[ ] Also send to the DM "), "{}", s.d.screen());
     s.d.app.resize(160, 40);
-    assert!(s.d.screen().contains("[ ] Also send to the conversation"), "{}", s.d.screen());
     // Its hint names no channel either, in neither language.
     let hint = s.d.status_line();
     assert!(hint.contains("Ctrl+T also send") && !hint.contains("channel"), "{hint}");
     let ko = I18n::new(Lang::Ko).label(Label::HintAlsoChannel).to_string();
     assert!(!ko.contains("\u{CC44}\u{B110}"), "{}", demo::mask_hangul(&ko));
     s.keys("ctrl+t");
-    assert!(s.d.screen().contains("[x] Also send to the conversation"), "{}", s.d.screen());
+    assert!(s.d.screen().contains("[x] Also send to the DM"), "{}", s.d.screen());
 }
 
 #[test]
@@ -518,11 +518,11 @@ fn each_ctrl_t_or_click_on_the_row_says_where_the_reply_goes_in_the_rows_words_i
         I18n::new(Lang::En).msg(&Msg::ComposerAlsoOn { name: "#general".to_string() }).to_string(),
         "This reply also goes to #general"
     );
-    // A group DM's: the conversation, as its row says.
+    // A group DM's: the DM, as its row says.
     let mut s = group_dm();
     replying(&mut s);
     s.keys("ctrl+t");
-    assert!(s.d.status_line().contains("This reply also goes to the conversation"), "{}", s.d.status_line());
+    assert!(s.d.status_line().contains("This reply also goes to the DM"), "{}", s.d.status_line());
     s.keys("ctrl+t");
     assert!(s.d.status_line().contains("This reply goes to the thread only"), "{}", s.d.status_line());
 }

@@ -19,6 +19,7 @@
 use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
 use crate::action::{Action, ComposerAction, PaneAction};
 use crate::app::composer::View;
+use crate::app::drafts::AlsoTo;
 use crate::app::pane::{Pane, Tip, TipSpot};
 use crate::app::shell::Region;
 use crate::app::{App, Focus, PaneHandle};
@@ -246,15 +247,16 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     title_w
 }
 
-/// The row under a thread's composer, under its text: `[ ] Also send to #general`, or in a DM's
-/// or a group DM's thread `[ ] Also send to the conversation`, the conversation named as the
-/// divider names it; `[x]` in the accent colour while the reply goes there too. Cut with `…`
-/// where it does not fit.
+/// The row under a thread's composer, under its text: `[ ] Also send to #general`, the channel
+/// named as the divider names it, or in a DM's or a group DM's thread `[ ] Also send to the DM`
+/// (`the conversation` where its kind is not known); `[x]` in the accent colour while the reply
+/// goes there too. Cut with `…` where it does not fit.
 fn draw_also(f: &mut Frame, app: &App, pane: &Pane, row: Rect) {
     let on = app.work.drafts.also_channel(&pane.target);
     let words = match app.also_to(&pane.target) {
-        Some(name) => app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string(),
-        None => app.i18n.label(Label::ComposerAlsoConversation).to_string(),
+        AlsoTo::Channel(name) => app.i18n.msg(&Msg::ComposerAlsoChannel { name }).to_string(),
+        AlsoTo::Dm => app.i18n.label(Label::ComposerAlsoDm).to_string(),
+        AlsoTo::Conversation => app.i18n.label(Label::ComposerAlsoConversation).to_string(),
     };
     let text = format!("[{}] {words}", if on { 'x' } else { ' ' });
     let style = if on { app.theme.accent() } else { app.theme.muted() };

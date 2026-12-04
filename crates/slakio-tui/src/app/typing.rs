@@ -4,6 +4,7 @@
 
 use super::App;
 use super::composer::Composer;
+use super::drafts::AlsoTo;
 use crate::action::{CommandLineAction, ComposerAction};
 use crate::keymap::{Ctx, KeyChord};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
@@ -94,7 +95,7 @@ impl App {
 
     /// Turn on or off whether the reply written in thread `target` goes to its conversation too,
     /// and say in the status line where it goes now, in the words of the row under its composer
-    /// (a DM's or a group DM's thread: the conversation). `false` for a conversation, and while no
+    /// (a DM's or a group DM's thread: the DM). `false` for a conversation, and while no
     /// reply may be sent there ([`App::may_send`]: the row is not shown then): nothing changes,
     /// nothing is said.
     pub(super) fn toggle_also_channel(&mut self, target: &Target, now: Instant) -> bool {
@@ -103,20 +104,25 @@ impl App {
         }
         let said = if !self.work.drafts.also_channel(target) {
             Msg::Label(Label::ComposerAlsoOff)
-        } else if let Some(name) = self.also_to(target) {
-            Msg::ComposerAlsoOn { name }
         } else {
-            Msg::Label(Label::ComposerAlsoOnConversation)
+            match self.also_to(target) {
+                AlsoTo::Channel(name) => Msg::ComposerAlsoOn { name },
+                AlsoTo::Dm => Msg::Label(Label::ComposerAlsoOnDm),
+                AlsoTo::Conversation => Msg::Label(Label::ComposerAlsoOnConversation),
+            }
         };
         self.info(said, now);
         true
     }
 
-    /// The channel thread `target`'s reply may go to as well, named as its composer's divider
-    /// names it; `None` in a DM's or a group DM's thread (or one not known): the conversation.
-    pub(crate) fn also_to(&self, target: &Target) -> Option<String> {
-        let channel = self.model.target(target).is_some_and(|c| !c.is_dm());
-        channel.then(|| self.model.destination(&self.i18n, target).name)
+    /// Where thread `target`'s reply may go as well: its channel, named as its composer's divider
+    /// names it, its DM or group DM, or a conversation not known.
+    pub(crate) fn also_to(&self, target: &Target) -> AlsoTo {
+        match self.model.target(target) {
+            Some(c) if c.is_dm() => AlsoTo::Dm,
+            Some(_) => AlsoTo::Channel(self.model.destination(&self.i18n, target).name),
+            None => AlsoTo::Conversation,
+        }
     }
 
     pub(super) fn command_line(&mut self, a: CommandLineAction, now: Instant) {

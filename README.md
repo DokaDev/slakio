@@ -229,12 +229,12 @@ images, and settings. This README only lists what works; it will grow with each 
     after the terminal gets the focus back, or read with pasted text or in one piece with its
     release, as pasted bytes come, sends nothing; nor does such a click on a reaction).
     Under a thread pane's composer, while a reply may be sent, `[ ] Also send to #general`
-    (`Also send to the conversation` in a DM's thread): `Ctrl+T` there or a click on it turns it
-    on (`[x]`) or off, and the status line says where the reply goes. On, the reply shows in the
-    conversation too, as Slack's "Also send to #channel" does, and the row stays in view (a low
-    pane's composer gives up lines for it); it is off again after each send. `m s` sends such a
-    reply again the same way (its row, not sent, says so: `· also to #general`, as does the
-    question `m s` may ask); `m i` brings back its text only.
+    (`Also send to the DM` in a DM's or a group DM's thread): `Ctrl+T` there or a click on it
+    turns it on (`[x]`) or off, and the status line says where the reply goes. On, the reply
+    shows in the conversation too, as Slack's "Also send to #channel" does, and the row stays in
+    view (a low pane's composer gives up lines for it); it is off again after each send. `m s`
+    sends such a reply again the same way (its row, not sent, says so: `· also to #general`, as
+    does the question `m s` may ask); `m i` brings back its text only.
     A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
     where the terminal sends it (an empty composer names the one that works). Without the kitty
     keyboard protocol (many terminals, and inside tmux and similar multiplexers) the terminal

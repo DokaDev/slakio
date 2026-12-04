@@ -38,6 +38,7 @@
 
 use super::{avatar_chip, highlight, timeline::message};
 use crate::app::App;
+use crate::app::drafts::AlsoTo;
 use crate::app::pane::Pane;
 use crate::app::sending::echo::{Check, Echo, EchoState};
 use crate::avatar::{self, Art, Slot};
@@ -179,8 +180,9 @@ fn look(app: &App, e: &Echo) -> (Style, Option<(String, Mark)>) {
     let t = &app.theme;
     let muted = |l: Label| Some((app.i18n.label(l).to_string(), Mark { style: t.muted(), muted: true }));
     let also = e.also_channel.then(|| match app.also_to(&e.target) {
-        Some(name) => app.i18n.msg(&Msg::EchoAlsoTo { name }).to_string(),
-        None => app.i18n.label(Label::EchoAlsoToConversation).to_string(),
+        AlsoTo::Channel(name) => app.i18n.msg(&Msg::EchoAlsoTo { name }).to_string(),
+        AlsoTo::Dm => app.i18n.label(Label::EchoAlsoToDm).to_string(),
+        AlsoTo::Conversation => app.i18n.label(Label::EchoAlsoToConversation).to_string(),
     });
     let warning = |words: String| {
         let words = match &also {

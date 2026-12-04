@@ -32,6 +32,18 @@ pub struct DraftStore {
     also: HashSet<Target>,
 }
 
+/// Where a thread's reply goes as well when its "Also send to" is on, as the row under its
+/// composer, the status line and its row once sent name it ([`super::App::also_to`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AlsoTo {
+    /// A channel, named as the composer's divider names it.
+    Channel(String),
+    /// A DM's or a group DM's conversation.
+    Dm,
+    /// A conversation not known.
+    Conversation,
+}
+
 /// What a draft took back from messages sent before that Slack may have.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
