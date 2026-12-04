@@ -354,6 +354,37 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
 }
 
 #[test]
+fn while_on_the_row_stays_in_a_low_pane_under_a_long_reply_the_composer_scrolling_instead() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    s.keys("ctrl+t");
+    s.type_text("line-1");
+    for line in ["line-2", "line-3", "line-4", "line-5"] {
+        s.keys("ctrl+j");
+        s.type_text(line);
+    }
+    // Five lines and the row need nine rows inside the border: as low as the screen goes (seven)
+    // and one row higher, the composer gives up lines and the row stays, the line written in in
+    // view.
+    for (height, lines) in [(10, 3), (11, 4), (12, 5)] {
+        s.d.app.resize(120, height);
+        let screen = s.d.screen();
+        let row = also_row(&s).unwrap_or_else(|| panic!("{height} rows: no row\n{screen}"));
+        assert!(screen.contains(ON), "{height} rows:\n{screen}");
+        let messages = s.d.app.message_area(s.d.app.focused_pane().unwrap().handle()).unwrap();
+        assert_eq!(row.y - messages.bottom() - 1, lines, "{height} rows: the composer's lines\n{screen}");
+        assert!(screen.contains("line-5"), "{height} rows:\n{screen}");
+        assert_eq!(screen.contains("line-1"), lines == 5, "{height} rows: scrolled\n{screen}");
+    }
+    // Sent whole, where the row says.
+    s.d.app.resize(120, 40);
+    s.keys("enter");
+    let sent = posts(&s);
+    assert_eq!((sent.len(), &sent[0].target, sent[0].also_channel), (1, &thread, true));
+    assert_eq!(sent[0].text.wire().to_string(), "line-1\nline-2\nline-3\nline-4\nline-5");
+}
+
+#[test]
 fn a_thread_whose_composer_takes_no_text_has_no_row() {
     // A backend that posts nothing: the thread's composer is read only.
     let mut s = Scripted::booted(true, None);

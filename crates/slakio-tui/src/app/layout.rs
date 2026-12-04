@@ -47,15 +47,15 @@ impl App {
     /// The panes go where the work area's layout puts them; on a screen too narrow for two, and
     /// in a zoomed tab, the active pane is the one shown. A thread pane has a close button, and
     /// where its composer may be written in, the row under it that says whether the reply goes
-    /// to its conversation too. A composer whose text may be sent now has a Send button at the
-    /// end of its last row, where it leaves the text room enough ([`screen::beside_send`]): the
-    /// text wraps short of it.
+    /// to its conversation too (kept while it does: [`screen::pane_parts`]). A composer whose
+    /// text may be sent now has a Send button at the end of its last row, where it leaves the
+    /// text room enough ([`screen::beside_send`]): the text wraps short of it.
     pub(crate) fn frame_with_views(&self) -> (FrameLayout, Vec<(PaneId, View)>) {
         let (mut views, mut buttons) = (Vec::new(), Vec::new());
         let button = text::width(&self.i18n.label(Label::ComposerSendButton).to_string());
         let (tree, active) = (self.work.shown_layout(), self.work.active());
         let mut layout = screen::frame(self.size, self.shape(), tree.as_deref(), active, |id, width| {
-            let Some(pane) = self.work.pane(id) else { return (1, false) };
+            let Some(pane) = self.work.pane(id) else { return (1, None) };
             let draft = self.work.draft(pane);
             let sends = !draft.text().trim().is_empty() && self.may_send(&pane.target).is_ok();
             let beside = sends.then(|| screen::beside_send(width, button)).flatten();
@@ -65,7 +65,8 @@ impl App {
             if beside.is_some() {
                 buttons.push(id);
             }
-            (lines, pane.is_thread() && self.can_compose(&pane.target).is_ok())
+            let row = pane.is_thread() && self.can_compose(&pane.target).is_ok();
+            (lines, row.then(|| self.work.drafts.also_channel(&pane.target)))
         });
         for p in &mut layout.panes {
             if self.work.pane(p.id).is_some_and(|pane| pane.is_thread()) {

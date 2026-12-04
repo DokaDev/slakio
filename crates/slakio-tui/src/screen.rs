@@ -204,8 +204,8 @@ pub struct PaneParts {
     /// `None` when the pane is too low for a composer.
     pub divider: Option<u16>,
     pub input: Rect,
-    /// The row under the composer, where one was asked for and the pane is high enough for it
-    /// (it goes before the composer does).
+    /// The row under the composer, where one was asked for and the pane is high enough for it:
+    /// off, it goes before the composer does; on, it stays while the composer does.
     pub also: Option<Rect>,
     /// The composer's Send button ([`send_button`]), while it shows; the app lays it out, as it
     /// does a thread pane's close button.
@@ -236,15 +236,21 @@ pub fn send_button(input: Rect, button: u16) -> Option<Rect> {
 }
 
 /// The parts of pane `area` whose composer shows `lines` lines (at most
-/// [`COMPOSER_MAX_LINES`]), with a row under it when `also`.
-pub fn pane_parts(area: Rect, lines: usize, also: bool) -> PaneParts {
+/// [`COMPOSER_MAX_LINES`]), with a row under it where `also` asks for one: `Some(on)`, `on` while
+/// the reply goes to its conversation too. Off, the row goes first where the pane is low; on, the
+/// composer gives up lines for it (its text scrolls) and goes whole with it only where not even
+/// one line and the row fit, so what is sent is always shown with the composer.
+pub fn pane_parts(area: Rect, lines: usize, also: Option<bool>) -> PaneParts {
     let inner = inner(area);
-    let lines = (lines as u16).clamp(1, COMPOSER_MAX_LINES);
-    if inner.height < lines + 3 {
+    let mut lines = (lines as u16).clamp(1, COMPOSER_MAX_LINES);
+    if also == Some(true) {
+        lines = lines.min(inner.height.saturating_sub(4));
+    }
+    if lines == 0 || inner.height < lines + 3 {
         let input = Rect { height: 0, ..inner };
         return PaneParts { messages: inner, divider: None, input, also: None, send: None };
     }
-    let also = also && inner.height >= lines + 4;
+    let also = also.is_some() && inner.height >= lines + 4;
     let bottom = inner.bottom() - u16::from(also);
     let input = Rect { y: bottom - lines, height: lines, ..inner };
     let divider = input.y - 1;
@@ -304,14 +310,15 @@ impl FrameLayout {
 
 /// The frame for a screen of `size` whose work area holds `tree` (none: no pane), `focused`
 /// the pane with the keyboard. `composer(id, width)` is how many lines the composer of pane `id`
-/// takes when it wraps at `width`, and whether a row goes under it ([`PaneParts::also`]). No pane
-/// has a close button yet (the app gives thread panes theirs).
+/// takes when it wraps at `width`, and whether a row goes under it, on or off
+/// ([`PaneParts::also`], [`pane_parts`]). No pane has a close button yet (the app gives thread
+/// panes theirs).
 pub fn frame(
     size: Rect,
     s: Shape,
     tree: Option<&Node>,
     focused: Option<PaneId>,
-    mut composer: impl FnMut(PaneId, usize) -> (usize, bool),
+    mut composer: impl FnMut(PaneId, usize) -> (usize, Option<bool>),
 ) -> FrameLayout {
     let areas = areas(size, s);
     let shown = tree.map(|t| work_panes(areas.work, t, focused)).unwrap_or_default();

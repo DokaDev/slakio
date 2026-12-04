@@ -59,13 +59,13 @@ fn a_narrow_screen_gives_the_list_room_to_the_thread_panel() {
 #[test]
 fn a_pane_has_its_messages_a_divider_and_the_composer() {
     let pane = Rect::new(10, 0, 40, 20);
-    let p = pane_parts(pane, 1, false);
+    let p = pane_parts(pane, 1, None);
     assert_eq!(p.input, Rect::new(11, 18, 38, 1));
     assert_eq!(p.divider, Some(17));
     assert_eq!(p.messages, Rect::new(11, 1, 38, 16));
     assert_eq!(p.also, None);
-    assert_eq!(pane_parts(pane, 9, false).input.height, COMPOSER_MAX_LINES);
-    let low = pane_parts(Rect::new(0, 0, 40, 4), 1, false);
+    assert_eq!(pane_parts(pane, 9, None).input.height, COMPOSER_MAX_LINES);
+    let low = pane_parts(Rect::new(0, 0, 40, 4), 1, None);
     assert_eq!(low.divider, None);
     assert_eq!(composer_width(pane), 34);
 }
@@ -73,24 +73,58 @@ fn a_pane_has_its_messages_a_divider_and_the_composer() {
 #[test]
 fn a_thread_composer_has_the_also_row_under_it_which_goes_first_in_a_low_pane() {
     let pane = Rect::new(10, 0, 40, 20);
-    let p = pane_parts(pane, 1, true);
+    let p = pane_parts(pane, 1, Some(false));
     assert_eq!(p.also, Some(Rect::new(11, 18, 38, 1)), "the last row inside the border");
     assert_eq!(p.input, Rect::new(11, 17, 38, 1), "the composer one row up");
     assert_eq!(p.divider, Some(16));
     assert_eq!(p.messages, Rect::new(11, 1, 38, 15));
     // As low as a composer of two lines just fits: the row goes, the composer stays.
     let low = Rect::new(0, 0, 40, 7);
-    let p = pane_parts(low, 2, true);
+    let p = pane_parts(low, 2, Some(false));
     assert_eq!((p.also, p.divider, p.input.height), (None, Some(3), 2));
     // One row higher: both.
-    let p = pane_parts(Rect { height: 8, ..low }, 2, true);
+    let p = pane_parts(Rect { height: 8, ..low }, 2, Some(false));
     assert_eq!((p.also, p.input), (Some(Rect::new(1, 6, 38, 1)), Rect::new(1, 4, 38, 2)));
+}
+
+#[test]
+fn while_the_reply_goes_to_the_conversation_too_its_row_stays_and_the_composer_gives_up_lines() {
+    // Seven rows inside the border: a composer of four lines keeps them all and loses the row
+    // while it is off; on, it keeps three lines and the row.
+    let low = Rect::new(0, 0, 40, 9);
+    let p = pane_parts(low, 4, Some(false));
+    assert_eq!((p.also, p.input.height), (None, 4));
+    let p = pane_parts(low, 4, Some(true));
+    assert_eq!((p.also, p.input, p.divider), (Some(Rect::new(1, 7, 38, 1)), Rect::new(1, 4, 38, 3), Some(3)));
+    // Five lines do not fit off (no composer); on, three and the row.
+    assert_eq!(pane_parts(low, 5, Some(false)).divider, None);
+    let p = pane_parts(low, 5, Some(true));
+    assert_eq!((p.input.height, p.also.is_some()), (3, true));
+    // Five rows inside: one line and the row. Four: not both, so neither (off, the composer
+    // stays alone).
+    let p = pane_parts(Rect { height: 7, ..low }, 3, Some(true));
+    assert_eq!((p.input.height, p.also.map(|r| r.y)), (1, Some(5)));
+    let p = pane_parts(Rect { height: 6, ..low }, 1, Some(true));
+    assert_eq!((p.divider, p.input.height, p.also), (None, 0, None));
+    assert_eq!(pane_parts(Rect { height: 6, ..low }, 1, Some(false)).input.height, 1);
+    // On, whatever the height and the lines: the row wherever the composer is, under it, two
+    // rows of messages at least above the divider.
+    for height in 0..30 {
+        for lines in 1..=6 {
+            let p = pane_parts(Rect { height, ..low }, lines, Some(true));
+            assert_eq!(p.divider.is_some(), p.also.is_some(), "{height} high, {lines} lines");
+            if let (Some(divider), Some(row)) = (p.divider, p.also) {
+                assert_eq!((p.input.y, p.input.bottom()), (divider + 1, row.y), "{height} high, {lines} lines");
+                assert!(p.messages.height >= 2 && row.bottom() == height - 1, "{height} high, {lines} lines");
+            }
+        }
+    }
 }
 
 #[test]
 fn the_send_button_ends_the_composers_last_row_and_leaves_its_text_room_or_is_left_out() {
     // A composer of two lines, 38 cells inside the border: its text 34 cells from x 14.
-    let input = pane_parts(Rect::new(10, 0, 40, 20), 2, false).input;
+    let input = pane_parts(Rect::new(10, 0, 40, 20), 2, None).input;
     let b = send_button(input, 6).expect("a button");
     assert_eq!(b, Rect::new(42, 18, 6, 1), "the last row, before the blank at the border");
     assert_eq!(b.right() + 1, input.right());
@@ -100,7 +134,7 @@ fn the_send_button_ends_the_composers_last_row_and_leaves_its_text_room_or_is_le
     assert_eq!((beside_send(23, 6), beside_send(22, 6)), (Some(16), None));
     assert_eq!((beside_send(25, 8), beside_send(24, 8)), (Some(16), None));
     // No composer, no button.
-    assert_eq!(send_button(pane_parts(Rect::new(0, 0, 40, 4), 1, false).input, 6), None);
+    assert_eq!(send_button(pane_parts(Rect::new(0, 0, 40, 4), 1, None).input, 6), None);
 }
 
 #[test]
@@ -123,7 +157,9 @@ fn small_screens_are_too_small_and_never_panic() {
     for (w, h) in [(0, 0), (1, 1), (3, 2)] {
         let a = areas(Rect::new(0, 0, w, h), Shape { tabs: true, thread: true, ..plain() });
         let _ = work_panes(a.work, &beside(), Some(THREAD));
-        let _ = pane_parts(a.work, 3, true);
+        for also in [None, Some(false), Some(true)] {
+            let _ = pane_parts(a.work, 3, also);
+        }
     }
 }
 
@@ -136,9 +172,9 @@ fn beside() -> Node {
 }
 
 /// One line in the conversation's composer, `thread_lines` in the thread panel's, with the row
-/// under it.
-fn lines(thread_lines: usize) -> impl Fn(PaneId, usize) -> (usize, bool) {
-    move |id, _| if id == THREAD { (thread_lines, true) } else { (1, false) }
+/// under it (off).
+fn lines(thread_lines: usize) -> impl Fn(PaneId, usize) -> (usize, Option<bool>) {
+    move |id, _| if id == THREAD { (thread_lines, Some(false)) } else { (1, None) }
 }
 
 /// The split of the work area as it was worked out before the layout tree, kept to check the
@@ -176,8 +212,8 @@ fn the_frame_lays_out_each_open_pane_with_its_composer() {
         let m = f.pane(MAIN).unwrap();
         let t = f.pane(THREAD).unwrap();
         assert_eq!(vec![(MAIN, m.rect), (THREAD, t.rect)], work_panes(f.areas.work, &beside(), None), "{w}x{h}");
-        assert_eq!(m.parts, pane_parts(m.rect, 1, false), "{w}x{h}");
-        assert_eq!(t.parts, pane_parts(t.rect, 3, true), "{w}x{h}");
+        assert_eq!(m.parts, pane_parts(m.rect, 1, None), "{w}x{h}");
+        assert_eq!(t.parts, pane_parts(t.rect, 3, Some(false)), "{w}x{h}");
         assert!(m.parts.also.is_none() && t.parts.also.is_some(), "{w}x{h}");
         // The panes tile the work area side by side, sharing the border between them.
         assert_eq!((m.rect.x, m.rect.right(), t.rect.right()), (f.areas.work.x, t.rect.x + 1, f.areas.work.right()));
