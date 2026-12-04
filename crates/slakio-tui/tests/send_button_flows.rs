@@ -319,6 +319,51 @@ fn nothing_on_the_first_press_after_2s_idle_or_twice_within_a_double_click() {
 }
 
 #[test]
+fn a_press_on_one_panes_button_let_go_on_anothers_sends_nothing() {
+    // A conversation and its thread, a draft in each.
+    let mut s = Scripted::posting();
+    s.writing("long-threads");
+    s.type_text("in the channel");
+    s.keys("esc g g enter");
+    s.answer_reads();
+    s.keys("i");
+    s.type_text("in the thread");
+    settle(&mut s);
+    let main = button_of(&s, PaneKind::Conversation).expect("the conversation's button");
+    let reply = button_of(&s, PaneKind::Thread).expect("the thread's button");
+    for (from, to) in [(main, reply), (reply, main)] {
+        s.d.now += LATER;
+        mouse(&mut s, MouseEventKind::Moved, on(from), NONE);
+        mouse(&mut s, DOWN, on(from), NONE);
+        mouse(&mut s, UP, on(to), NONE);
+        s.pump();
+    }
+    assert!(posts(&s).is_empty(), "{:?}", sent_texts(&s));
+    s.d.now += LATER;
+    mouse(&mut s, MouseEventKind::Moved, on(reply), NONE);
+    click(&mut s, reply);
+    assert_eq!(sent_texts(&s), ["in the thread"], "then a click on one sends its own");
+}
+
+#[test]
+fn a_release_on_the_button_moved_since_the_press_sends_nothing_however_late() {
+    let (mut s, b) = ready("hello");
+    mouse(&mut s, DOWN, on(b), NONE);
+    // The terminal grew while the button was held: drawn where it moved, let go there well after.
+    s.d.app.resize(130, 40);
+    s.d.screen();
+    s.d.now += LATER;
+    let moved = button(&s).expect("a Send button");
+    assert_ne!(moved, b);
+    mouse(&mut s, UP, on(moved), NONE);
+    s.pump();
+    assert!(posts(&s).is_empty(), "moved since the press");
+    s.d.now += LATER;
+    click(&mut s, moved);
+    assert_eq!(sent_texts(&s), ["hello"], "then a click on it sends");
+}
+
+#[test]
 fn a_click_on_send_sends_like_enter_and_asks_the_same_questions() {
     // The first send in the workspace asks; its yes sends the text once, where Enter would.
     let by_enter = {
@@ -633,6 +678,62 @@ fn the_text_never_runs_under_the_send_button() {
         assert_eq!(p.parts.send.is_some(), fits, "{room} cells: {}", s.d.screen());
     }
     assert!(laid.panes.iter().any(|p| p.parts.send.is_none()), "{}", s.d.screen());
+}
+
+/// The composer's text as drawn whose Send button is `b`, each wide character read once: its
+/// text, the cell right after its last character (the next row's first cell where it ends its
+/// row), and whether anything runs from the button's blank on but the button.
+fn drawn_wide(s: &Scripted, b: Rect) -> (String, (u16, u16), bool) {
+    let input = s.d.app.frame().panes.iter().find(|p| p.parts.send == Some(b)).expect("its pane").parts.input;
+    let buf = s.d.buffer();
+    let (x0, edge) = (input.x + 3, b.x - 1);
+    let (mut text, mut end, mut under) = (String::new(), (x0, input.y), false);
+    for y in input.y..input.bottom() {
+        let mut x = x0;
+        while x < edge {
+            let sym = buf[(x, y)].symbol();
+            let w = (slakio_tui::text::width(sym) as u16).max(1);
+            if sym.trim() != "" {
+                text.push_str(sym);
+                end = (x + w, y);
+            }
+            x += w;
+        }
+        let tail: String = (edge..b.right()).map(|x| buf[(x, y)].symbol().to_string()).collect();
+        under |= x > edge || if y == b.y { tail != format!(" {SEND}") } else { !tail.trim().is_empty() };
+    }
+    if end.0 >= edge {
+        end = (x0, end.1 + 1);
+    }
+    (text, end, under)
+}
+
+#[test]
+fn wide_characters_beside_the_send_button_wrap_short_of_it_and_the_cursor_follows_them() {
+    // 80x24, a thread open beside its conversation: 22 cells beside its button. Syllables of two
+    // cells fill a row at 11; after a narrow letter, the 11th has one cell left and goes to the
+    // next row.
+    for lead in ["", "a"] {
+        let mut s = Scripted::posting();
+        s.d.app.resize(80, 24);
+        s.writing("long-threads");
+        s.keys("esc g g enter");
+        s.answer_reads();
+        s.keys("i");
+        s.type_text(lead);
+        let mut typed = lead.to_string();
+        for n in 0..24 {
+            let c = char::from_u32(0xAC00 + n * 28).expect("a syllable");
+            typed.push(c);
+            s.type_text(&c.to_string());
+            let b = button_of(&s, PaneKind::Thread).expect("a Send button");
+            let (text, end, under) = drawn_wide(&s, b);
+            let cells = slakio_tui::text::width(&typed);
+            assert!(!under, "{lead:?} {n}: under the button ({cells} cells)\n{}", s.d.snap());
+            assert_eq!(text, typed, "{lead:?} {n}: every character drawn before it\n{}", s.d.snap());
+            assert_eq!(cursor(&s), end, "{lead:?} {n}: the cursor right after the text\n{}", s.d.snap());
+        }
+    }
 }
 
 #[test]
