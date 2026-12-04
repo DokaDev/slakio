@@ -242,7 +242,7 @@ pub fn entries(place: Place) -> &'static [Hint] {
             One(SEND, Label::HintSend),
             One(Action::Composer(ComposerAction::Newline), Label::HintNewline),
             One(Action::Composer(ComposerAction::Leave), Label::HintStop),
-            // Last: the line drops entries from its end where it is narrow.
+            // Of least worth: shown only where the keys above fit too (`ui/statusline.rs`).
             One(Action::Composer(ComposerAction::AlsoChannel), Label::HintAlsoChannel),
         ],
         Place::CommandLine => &[

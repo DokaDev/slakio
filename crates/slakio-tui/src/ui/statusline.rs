@@ -361,8 +361,8 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         let msg_w = msg.as_ref().map_or(0, |(m, _)| 3 + stripe_w + width(m).min(msg_max));
         spans_width(&left(ws_name, place_text)) + msg_w + spans_width(&right(hints))
     };
-    // Shorten until it fits, in this order: the hints of least worth (a peek, the command line,
-    // the next pane, the view switcher), the workspace's name (cut with `…`, eight cells kept),
+    // Shorten until it fits, in this order: the hints of least worth (a reply's Ctrl+T, a peek,
+    // the command line, the next pane, the view switcher), the workspace's name (cut with `…`, eight cells kept),
     // the other hints by worth, the middle of the place, the place's first key and help, the
     // name, the place under ten cells. Then what is left is filled again: a dropped hint comes
     // back where cutting the name makes room for it, and the name grows into the rest, so no run
@@ -378,11 +378,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         full_name.as_ref().map(|n| clip(n, width(n).saturating_sub(by).max(8.min(width(n)))))
     };
     let name_room = full_name.as_ref().map_or(0, |n| width(n).saturating_sub(8));
-    let low = |l: Label| matches!(l, Label::HintPeek | Label::HintCommands | Label::HintNextPane | Label::HintNav);
-    let low_order: Vec<usize> = [Label::HintPeek, Label::HintCommands, Label::HintNextPane, Label::HintNav]
-        .iter()
-        .filter_map(|l| resolved.iter().position(|(_, x)| x == l))
-        .collect();
+    // A thread reply's Ctrl+T comes only beside the newline key and the way out, never instead.
+    let least = [Label::HintAlsoChannel, Label::HintPeek, Label::HintCommands, Label::HintNextPane, Label::HintNav];
+    let low = |l: Label| least.contains(&l);
+    let low_order: Vec<usize> = least.iter().filter_map(|l| resolved.iter().position(|(_, x)| x == l)).collect();
     // A hint's worth: help most, then the place's first key (what to press now; on a to-do `x`
     // too), the leader key
     // and the new tab key (the way to tabs), the others, those of least worth.

@@ -365,6 +365,28 @@ fn the_row_names_the_conversation_as_the_divider_does_cut_when_narrow_and_in_kor
 }
 
 #[test]
+fn the_ctrl_t_hint_shows_only_beside_the_newline_and_stop_keys_never_in_place_of_them() {
+    for lang in [Lang::En, Lang::Ko] {
+        let mut s = Scripted::posting();
+        replying(&mut s);
+        s.d.app.i18n = I18n::new(lang);
+        for (w, h) in [(80, 24), (100, 30), (120, 40), (140, 40), (160, 40)] {
+            s.d.app.resize(w, h);
+            let line = s.d.status_line();
+            let shown = demo::mask_hangul(&line);
+            // Enter sends here: the newline key and the way out matter more than the toggle.
+            assert!(
+                !line.contains("Ctrl+T") || (line.contains("Ctrl+J") && line.contains("Esc")),
+                "{lang:?} {w}: {shown}"
+            );
+        }
+        // Where there is room for all of them, it is offered.
+        s.d.app.resize(200, 50);
+        assert!(s.d.status_line().contains("Ctrl+T"), "{lang:?}: {}", demo::mask_hangul(&s.d.status_line()));
+    }
+}
+
+#[test]
 fn each_ctrl_t_or_click_on_the_row_says_where_the_reply_goes_in_the_rows_words_in_english_and_korean() {
     for lang in [Lang::En, Lang::Ko] {
         let i18n = I18n::new(lang);
