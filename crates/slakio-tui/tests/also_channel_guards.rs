@@ -1,8 +1,9 @@
 //! What keeps a thread reply's "Also send to #general" from going anywhere the user did not turn
 //! it on for, over a scripted backend: it goes with a sign-in as someone else, and with a thread
 //! pane closed while its reply is empty (a reply with text is kept whole, where it goes too); a
-//! `Ctrl+T` inside pasted text turns nothing on; and a press on the row ends with any other
-//! press, one a popup takes too.
+//! `Ctrl+T` inside pasted text turns nothing on; a press on the row ends with any other press,
+//! one a popup takes too; and while a send question is up, neither `Ctrl+T` nor the row changes
+//! what it sends.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -18,6 +19,7 @@ use scripted::Scripted;
 use slakio_core::i18n::Lang;
 use slakio_core::model::Target;
 use slakio_tui::app::App;
+use slakio_tui::app::dialog::Question;
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::theme::Theme;
 use slakio_world::World;
@@ -194,4 +196,28 @@ fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
     // Pressed and let go on it: on.
     click(&mut s, on(row));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
+}
+
+#[test]
+fn ctrl_t_or_a_click_on_the_row_while_a_send_question_is_up_changes_nothing_it_sends() {
+    for also in [false, true] {
+        let mut s = Scripted::asking();
+        let thread = replying(&mut s);
+        let row = also_row(&s);
+        if also {
+            s.keys("ctrl+t");
+        }
+        s.type_text("a reply");
+        s.keys("enter");
+        assert_eq!(s.d.app.question(), Some(Question::FirstSend));
+        s.keys("ctrl+t");
+        click(&mut s, on(row));
+        assert_eq!(s.d.app.question(), Some(Question::FirstSend), "{also}: still asked");
+        assert_eq!(s.d.app.also_channel(&thread), also, "{also}: the composer's as it was");
+        assert!(posts(&s).is_empty());
+        s.d.now += HOLD;
+        s.keys("enter");
+        let sent = posts(&s);
+        assert_eq!((sent.len(), sent[0].also_channel), (1, also), "{also}: what the Enter asked about");
+    }
 }
