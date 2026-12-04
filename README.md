@@ -223,6 +223,10 @@ images, and settings. This README only lists what works; it will grow with each 
     line over it says where the message goes (`Message #general`, `Reply in thread · #general`,
     with the workspace when several are signed in, and `shared with another organisation` for
     a shared channel). `Enter` sends the message to Slack as you (in the demo it goes nowhere).
+    Under a thread pane's composer, `[ ] Also send to #general` (`Also send to the conversation`
+    in a DM's thread): `Ctrl+T` there or a click on it turns it on (`[x]`), and the reply then
+    shows in the conversation too, as Slack's "Also send to #channel" does; it is off again after
+    each send. `m s` sends such a reply again the same way; `m i` brings back its text only.
     A new line is `Ctrl+J`, `Shift+Enter` with the kitty keyboard protocol, or `Alt+Enter`
     where the terminal sends it (an empty composer names the one that works). Without the kitty
     keyboard protocol (many terminals, and inside tmux and similar multiplexers) the terminal
