@@ -290,3 +290,82 @@ fn a_post_reaches_the_fake_once_with_the_escaped_text_and_parse_none() {
         assert_eq!(stored["client_msg_id"], ID);
     });
 }
+
+/// A reaction of `name` on a message of the fake's `channel` (its time does not matter here).
+fn reaction(channel: &ConversationId, name: &str) -> crate::request::WriteCall {
+    crate::request::WriteCall::react(
+        channel,
+        slakio_core::model::Ts(1),
+        &slakio_core::emoji_name::EmojiName::parse(name).unwrap(),
+    )
+}
+
+/// Send post `call` while the answer is held back past the transport's timeout: the time runs on
+/// by hand once the fake has the request (`sent` says when).
+async fn timed_out<T>(send: impl std::future::Future<Output = T>, sent: impl Fn() -> bool) -> T {
+    let late = async {
+        while !sent() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::pause();
+        tokio::time::advance(crate::http::TIMEOUT + Duration::from_secs(1)).await;
+    };
+    let (outcome, ()) = tokio::join!(send, late);
+    tokio::time::resume();
+    outcome
+}
+
+/// A write that never left this machine is refused, whatever it is (a post or a reaction): an
+/// address the wire never reaches, or a server that cannot be connected to. One whose request
+/// left and whose answer was cut off, or came too late, stays unknown.
+#[test]
+fn pre_connect_failures_are_refused_by_kind_and_a_cut_off_answer_stays_unknown() {
+    use crate::client::WriteOutcome;
+    rt().block_on(async {
+        let r = Run::new().await;
+        let team = r.client.team().unwrap();
+        // A "server on this machine" that is not on it, and a port nothing listens on.
+        let mut far = Endpoints::local(r.fake.addr()).unwrap();
+        far.server = crate::request::Server::Local("192.0.2.1:9".parse().unwrap());
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        for (endpoints, why) in [
+            (far, "only a server on this machine can be reached"),
+            (Endpoints::local(closed).unwrap(), "could not connect"),
+        ] {
+            let client = Client::new(Credentials::new(TOKEN, COOKIE), endpoints, Arc::clone(&r.governor));
+            client.set_team(&team);
+            let posted = client.post(&r.post()).await;
+            assert!(matches!(&posted, PostOutcome::Refused(e) if e.detail() == why), "{why}: {posted:?}");
+            let reacted = client.write(&reaction(&r.channel, "eyes")).await;
+            assert!(matches!(&reacted, WriteOutcome::Refused(e) if e.detail() == why), "{why}: {reacted:?}");
+        }
+        assert!(r.fake.log().is_empty(), "nothing reached the fake");
+        // The answer cut off part way: unknown.
+        let cut = Fault::Raw {
+            status: 200,
+            headers: vec![("content-length".into(), "64".into())],
+            body: b"{\"ok\":tr".to_vec(),
+        };
+        r.fake.fail_next("chat.postMessage", cut.clone());
+        let posted = r.client.post(&r.post()).await;
+        assert!(matches!(&posted, PostOutcome::Unknown(SlackError::Network { .. })), "{posted:?}");
+        r.fake.fail_next("reactions.add", cut);
+        let reacted = r.client.write(&reaction(&r.channel, "eyes")).await;
+        assert!(matches!(&reacted, WriteOutcome::Unknown(SlackError::Network { .. })), "{reacted:?}");
+        // No answer within the timeout: unknown.
+        let late = || Fault::Late(crate::http::TIMEOUT * 4);
+        let timeout = SlackError::Network { detail: "timed out".to_string() };
+        r.fake.fail_next("chat.postMessage", late());
+        let call = r.post();
+        let posted = timed_out(r.client.post(&call), || r.posts() == 2).await;
+        assert_eq!(posted, PostOutcome::Unknown(timeout.clone()));
+        r.fake.fail_next("reactions.add", late());
+        let react = reaction(&r.channel, "eyes");
+        let reacted = timed_out(r.client.write(&react), || {
+            r.fake.methods().iter().filter(|m| *m == "reactions.add").count() == 2
+        })
+        .await;
+        assert_eq!(reacted, WriteOutcome::Unknown(timeout));
+        assert_eq!(r.posts(), 2, "each sent once");
+    });
+}

@@ -201,7 +201,7 @@ fn an_answer_brings_the_backends_clock() {
 
 #[tokio::test]
 async fn a_late_answer_wakes_the_loop() {
-    let caps = Capabilities { demo: false, read_only: false, reactions: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false, messages: false };
     let (mut handle, mut end) = BackendHandle::pair(caps, 4);
     let mut app = App::new(Lang::En, Theme::terminal());
     app.resize(80, 24);
@@ -234,7 +234,7 @@ async fn the_demo_behind_its_handle_answers_in_the_same_turn() {
 
 #[tokio::test]
 async fn a_backend_that_is_gone_fails_the_request_at_once() {
-    let caps = Capabilities { demo: false, read_only: false, reactions: false };
+    let caps = Capabilities { demo: false, read_only: false, reactions: false, messages: false };
     let (mut handle, end) = BackendHandle::pair(caps, 4);
     drop(end);
     let mut app = App::new(Lang::En, Theme::terminal());
@@ -252,7 +252,7 @@ struct Counting {
 
 impl slakio_core::backend::Backend for Counting {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: true, reactions: false }
+        Capabilities { demo: true, read_only: true, reactions: false, messages: false }
     }
 
     fn send(&mut self, request: slakio_core::backend::Request) {
@@ -399,11 +399,35 @@ fn a_read_only_backend_says_so_in_the_status_line() {
 }
 
 #[test]
-fn status_mark_reads_reactions_on_or_read_only() {
+fn status_mark_reads_writes_on_reactions_on_or_read_only() {
     let mut s = Scripted::booted(true, None);
-    // A backend that may react, the setting on: a click writes, the mark says so (muted).
-    s.d.app.backend = Some(Capabilities { demo: false, read_only: true, reactions: true });
-    assert!(s.d.app.writes_allowed());
+    let writes = Capabilities { demo: false, read_only: false, reactions: true, messages: true };
+    // A backend that may post, the setting on: Enter sends to Slack, the mark says so.
+    s.d.app.backend = Some(writes);
+    assert!(s.d.app.messages_allowed());
+    assert!(s.d.status_line().ends_with("writes on"), "{}", s.d.status_line());
+    // Messages off: only a click on a reaction writes.
+    s.d.app.prefs.config.messages = "off".to_string();
+    assert!(s.d.status_line().ends_with("reactions on"), "{}", s.d.status_line());
+    // Both off: read only, though the backend could write.
+    s.d.app.prefs.config.reactions = "off".to_string();
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    // Messages on alone: writes on.
+    s.d.app.prefs.config.messages = "on".to_string();
+    assert!(s.d.status_line().ends_with("writes on"), "{}", s.d.status_line());
+    s.d.app.prefs.config.reactions = "on".to_string();
+    // `SLAKIO_WRITES=off` wins over both settings on.
+    s.d.app.prefs.writes_env = Some("off".to_string());
+    assert!(!s.d.app.messages_allowed() && !s.d.app.reactions_allowed());
+    assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    s.d.app.prefs.writes_env = None;
+    // In Korean too.
+    s.d.app.i18n = slakio_core::i18n::I18n::new(Lang::Ko);
+    assert!(s.d.status_line().ends_with("\u{C4F0}\u{AE30} \u{CF1C}\u{C9D0}"), "{}", s.d.status_line());
+    s.d.app.i18n = slakio_core::i18n::I18n::new(Lang::En);
+    // A backend that may react but not post: a click writes, the mark says so.
+    s.d.app.backend = Some(Capabilities { demo: false, read_only: true, reactions: true, messages: false });
+    assert!(s.d.app.reactions_allowed() && !s.d.app.messages_allowed());
     assert!(s.d.status_line().ends_with("reactions on"), "{}", s.d.status_line());
     assert!(!s.d.status_line().contains("read only"), "{}", s.d.status_line());
     // The setting off, or `SLAKIO_WRITES=off`: read only again.
@@ -413,18 +437,23 @@ fn status_mark_reads_reactions_on_or_read_only() {
     s.d.app.prefs.writes_env = Some("off".to_string());
     assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
     s.d.app.prefs.writes_env = None;
-    assert!(s.d.status_line().ends_with("reactions on"), "{}", s.d.status_line());
     // The network off: nothing can be sent, so nothing is offered either.
+    s.d.app.backend = Some(writes);
     s.d.app.set_net(false, s.d.now);
-    assert!(!s.d.app.writes_allowed());
+    assert!(!s.d.app.reactions_allowed() && !s.d.app.messages_allowed());
     assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
-    // A backend that cannot react: read only, whatever the setting.
+    // A backend that cannot write: read only, whatever the settings.
     let s = Scripted::booted(true, None);
-    assert!(!s.d.app.writes_allowed());
+    assert!(!s.d.app.reactions_allowed() && !s.d.app.messages_allowed());
     assert!(s.d.status_line().ends_with("read only"), "{}", s.d.status_line());
+    // A backend that neither saves nor writes (tests only) has no mark.
+    let mut s = Scripted::booted(true, None);
+    s.d.app.backend = Some(Capabilities { demo: false, read_only: false, reactions: false, messages: false });
+    let line = s.d.status_line();
+    assert!(["writes on", "reactions on", "read only"].iter().all(|m| !line.contains(m)), "{line}");
     // The demo keeps its own mark, though it reacts (in memory).
     let d = demo::Demo::new(120, 40);
-    assert!(d.app.writes_allowed());
+    assert!(d.app.reactions_allowed());
     assert!(d.status_line().ends_with("demo"), "{}", d.status_line());
 }
 

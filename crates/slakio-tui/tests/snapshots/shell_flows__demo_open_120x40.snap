@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/shell_flows.rs
-assertion_line: 115
 expression: mask_hangul(&s)
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────────────────────────────────────────╮
@@ -39,7 +38,7 @@ expression: mask_hangul(&s)
 │   # feed-design-83         ││                                                                                        │
 │   # feed-draft-142         ││  SR   Sam Rivera  07:14                                                                │
 │   # feed-draft-58          ││       Meeting moved to 3pm                                                             │
-│   # feed-draft-84          │├─ Message #backend ─────────────────────────────────────────────────────────────────────┤
+│   # feed-draft-84          │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
 │   # feed-index-199      2  ││ › Press i to write                                                                     │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #backend            │ i write · k messages · Esc list · Ctrl+R views · ? help · Space more │ demo

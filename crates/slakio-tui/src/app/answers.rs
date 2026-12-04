@@ -71,35 +71,10 @@ impl App {
     }
 
     /// The boot of the workspace shown (or of every workspace).
-    fn boot_here(&self) -> Option<&Boot> {
+    pub(super) fn boot_here(&self) -> Option<&Boot> {
         let ws = self.shell.current_id(&self.model);
         let own = self.boots.iter().find(|b| b.workspace.is_some() && b.workspace == ws);
         own.or_else(|| self.boots.iter().find(|b| b.workspace.is_none()))
-    }
-
-    /// Nothing can be changed in the workspace shown: no change is offered.
-    pub fn read_only(&self) -> bool {
-        self.backend.is_some_and(|c| c.read_only) || self.boot_here().is_some_and(|b| b.read_only)
-    }
-
-    /// A reaction may be added or removed now: the backend can react, the `reactions` setting
-    /// is on, `SLAKIO_WRITES=off` did not switch writes off for the run, and the network is on.
-    /// The one rule for every write: while it is false no write is offered and none is asked for.
-    pub fn writes_allowed(&self) -> bool {
-        self.backend.is_some_and(|c| c.reactions)
-            && self.prefs.config.reactions == "on"
-            && self.prefs.writes_env.is_none()
-            && !self.offline()
-    }
-
-    /// Write in the focused pane's composer; a read-only backend sends nothing, so it says so
-    /// instead.
-    pub(super) fn write(&mut self, now: Instant) {
-        if self.read_only() {
-            self.info(Msg::Label(Label::ComposerReadOnly), now);
-        } else if self.work.focused().is_some() {
-            self.work.set_insert(true);
-        }
     }
 
     /// What is shown came from the local cache and the backend has not answered with its own:
@@ -230,7 +205,10 @@ impl App {
                 } else {
                     self.jump_answered(id, None);
                     let took = self.work.on_page(id, &page, &self.model);
-                    took | self.settled_by_read(id, &page, took)
+                    // A message sent from here that a page taken holds is settled (its echo
+                    // goes); one no timeline took shows nothing, so it settles nothing.
+                    let settled = took && self.settle_page(id, &page);
+                    took | self.settled_by_read(id, &page, took) | settled
                 }
             }
             Event::Found(found) => self.on_found(id, *found),
@@ -243,6 +221,8 @@ impl App {
             // A download stopped answers for itself.
             Event::Cancelled { .. } => false,
             Event::Reacted(r) => self.on_reacted(&r, now),
+            Event::Posted(p) => self.on_posted(&p, now),
+            Event::Rechecked(r) => self.on_rechecked(id, &r, now),
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             // A workspace's user groups: its text is drawn again with their handles.
@@ -288,6 +268,11 @@ impl App {
         (self.model.net, self.model.notices) = (net, notices);
         if !cached {
             self.boots[b].failed = None;
+            // Whether the first send was accepted in each, an earlier run's answer (the demo
+            // sends nothing to Slack and never asks).
+            if !self.backend.is_some_and(|c| c.demo) {
+                snapshot.workspaces.iter().for_each(|w| self.first_send.want(&w.id));
+            }
             if let Some(ws) = self.boots[b].workspace.clone().filter(|_| std::mem::take(&mut self.boots[b].again)) {
                 self.work.catch_up(&ws, true);
                 // Its own emoji and its user groups are read again when next shown.
@@ -333,10 +318,10 @@ impl App {
     /// Request `id` failed: whatever waited for it stops waiting, the status line says why and
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
-        // A read asked to settle a reaction: what it was to settle stays so, nothing said (its
-        // tip drawn again, no longer checking); refused for the sign-in, its workspace is signed
-        // out as for any other request.
-        if let Some((ws, changed)) = self.reread_failed(id) {
+        // A read asked to settle a message sent or a reaction: what it was to settle stays so,
+        // nothing said (drawn again, no longer checking); refused for the sign-in, its workspace
+        // is signed out as for any other request.
+        if let Some((ws, changed)) = self.recheck_failed(id, now).or_else(|| self.reread_failed(id)) {
             if kind == FailKind::Auth && self.model.is_fresh(&ws) {
                 let fault = Fault::other(format!("{kind:?}: {}", log_safe(detail)));
                 self.effects.push(Effect::Record { context: "backend", fault });
@@ -459,6 +444,6 @@ const DETAIL_MAX: usize = 200;
 /// `detail` as one line of the error log: control characters (a terminal escape among them)
 /// become spaces, and it is cut to [`DETAIL_MAX`] characters. An adapter puts no message text,
 /// token or cookie in a detail; this only keeps a stray one from growing the log.
-fn log_safe(detail: &str) -> String {
+pub(in crate::app) fn log_safe(detail: &str) -> String {
     detail.chars().map(|c| if c.is_control() { ' ' } else { c }).take(DETAIL_MAX).collect()
 }

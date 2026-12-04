@@ -17,7 +17,7 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 /// A backend that may react (as the Slack backend's own [`CAPABILITIES`]).
-const REACTING: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
+const REACTING: Capabilities = Capabilities { demo: false, read_only: true, reactions: true, messages: false };
 
 struct Run {
     fake: FakeSlack,
@@ -199,7 +199,8 @@ fn a_write_failure_arrives_as_reacted_never_failed_and_is_sent_once() {
 fn the_slack_adapter_has_no_save_path() {
     rt().block_on(async {
         // Even told it may change things, the adapter saves nothing: refused before any call.
-        let mut r = Run::new(Some(Capabilities { demo: false, read_only: false, reactions: true })).await;
+        let mut r =
+            Run::new(Some(Capabilities { demo: false, read_only: false, reactions: true, messages: false })).await;
         let save = Command::Save { item: SavedId::new("S1"), change: SavedChange::Complete };
         let e = r.ask(save.clone()).await;
         assert!(matches!(e.event, Event::Failed { kind: FailKind::ReadOnly, .. }), "{e:?}");
@@ -213,7 +214,7 @@ fn the_slack_adapter_has_no_save_path() {
 
 #[test]
 fn the_slack_backend_reacts_only_while_reactions_are_on() {
-    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true });
+    assert_eq!(CAPABILITIES, Capabilities { demo: false, read_only: true, reactions: true, messages: true });
     assert!(CAPABILITIES.allows(&Command::React {
         conversation: ConversationId::new("C1"),
         ts: Ts(1),

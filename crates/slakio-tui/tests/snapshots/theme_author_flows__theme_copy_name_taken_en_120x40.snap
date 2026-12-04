@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/theme_author_flows.rs
-assertion_line: 81
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭────────────────────────────────────────────────────────────────────────────────────────╮
@@ -23,8 +22,9 @@ expression: d.snap()
 │   # long│ Connection                                                                                       │         │
 │         │   Network          ‹ on                 ›  applies on next launch                                │         │
 │ ▾ Channe│   Reactions        ‹ on                 ›                                                        │         │
-│   # anno│   Live updates     ‹ on                 ›  applies on next launch                                │         │
-│   # desi│   Restore tabs     ‹ on                 ›  applies on next launch                                │         │
+│   # anno│   Messages         ‹ on                 ›                                                        │         │
+│   # desi│   Live updates     ‹ on                 ›  applies on next launch                                │         │
+│   # feed│   Restore tabs     ‹ on                 ›  applies on next launch                                │         │
 │   # feed│   Message cache    ‹ on                 ›  applies on next launch                                │         │
 │   # feed│ Sidebar                                                                                          │         │
 │   # feed│   Channel order    ‹ alphabetical       ›  By name                                               │         │
@@ -37,7 +37,6 @@ expression: d.snap()
 │   # feed│ Set with :set theme=…                                                                            │         │
 │   # feed│ Saved to /home/me/.config/slakio/config.toml                                                     │         │
 │   # feed│ More settings in /home/me/.config/slakio/config.toml                                             │         │
-│   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed╰────────────────────────────────────────────────────────── Enter save · Esc cancel · Ctrl+U clear ╯         │

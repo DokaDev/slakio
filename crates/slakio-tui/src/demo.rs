@@ -5,10 +5,13 @@
 //! backend saves one, at once (there is nothing to cancel), in the folder the app names (the
 //! binary gives the demo a temporary one). A reaction added or removed changes the invented
 //! world in memory only: every page answered after it shows the user's own reaction as asked.
+//! A message posted is kept in memory too: answered as applied at once, with its
+//! place, then given again as Slack's live copy of it would come; every page answered after it
+//! shows it.
 
 use slakio_core::backend::{
-    ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Hit, Notice, NoticeKind,
-    Page, Reacted, Request, SEARCH_PAGE, WriteOutcome,
+    ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Generation, Hit, Notice,
+    NoticeKind, Page, Reacted, Request, SEARCH_PAGE, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ConversationId, Message, Reaction, Target, Ts, WorkspaceId};
@@ -25,7 +28,11 @@ pub struct DemoBackend {
     /// The user's own reactions changed in this run: added (`true`) or removed, the last word
     /// per message and name, in the order asked.
     reacted: Vec<(ConversationId, Ts, EmojiName, bool)>,
+    /// The messages the user posted in this run.
+    kept: posted::Kept,
 }
+
+mod posted;
 
 /// The demo's world for a run whose clock reads `now`: the demo world, its statuses that end
 /// ending a week after `now`, so `--demo` shows them on any date (the app still judges them by
@@ -38,16 +45,18 @@ pub fn world(now: Ts) -> World {
 
 impl DemoBackend {
     pub fn new(world: World) -> Self {
-        Self { world, ready: VecDeque::new(), reacted: Vec::new() }
+        Self { world, ready: VecDeque::new(), reacted: Vec::new(), kept: posted::Kept::default() }
     }
 }
 
 impl Backend for DemoBackend {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { demo: true, read_only: false, reactions: true }
+        Capabilities { demo: true, read_only: false, reactions: true, messages: true }
     }
 
     fn send(&mut self, request: Request) {
+        // A page's messages kept are those older than what it is older than.
+        let upper = if let Command::History { before: Some(b), .. } = request.command { b } else { Ts(u64::MAX) };
         let event = match request.command {
             // One workspace's boot answers its part only.
             Command::Boot => Event::Booted(Box::new(match &request.workspace {
@@ -71,17 +80,7 @@ impl Backend for DemoBackend {
                 let ws = request.workspace.clone().unwrap_or_else(|| self.world.snapshot().workspaces[0].id.clone());
                 self.activity(ws, cursor)
             }
-            Command::Download { file, dir, max } => {
-                let size = file.size.unwrap_or(0);
-                let event = Event::Progress { file: file.id.clone(), got: 0, total: file.size };
-                self.ready.push_back(Envelope { generation: request.id, event });
-                match save(&file, &dir, max, size) {
-                    Ok((done, bytes)) => {
-                        Event::Downloaded { file: file.id, path: done.path, bytes, unmarked: done.unmarked }
-                    }
-                    Err(kind) => Event::Failed { request: request.id, kind, detail: "demo download".to_string() },
-                }
-            }
+            Command::Download { file, dir, max } => self.download(request.id, file, &dir, max),
             // The world's invented pictures, by their addresses' paths.
             Command::Image { source, max, .. } => {
                 let path = source.address().split_once(".com").map_or("", |(_, p)| p);
@@ -119,6 +118,11 @@ impl Backend for DemoBackend {
                 };
                 Event::Reacted(Box::new(Reacted { request: request.id, conversation, ts, name, add, outcome }))
             }
+            // Kept in memory: nothing is sent anywhere.
+            Command::Post(post) => Event::Posted(Box::new(self.kept.post(&self.world, request.id, *post))),
+            Command::Recheck { target, oldest } => {
+                Event::Rechecked(Box::new(self.kept.recheck(&self.world, target, oldest)))
+            }
             // A change that does not apply changes nothing; the answer is the list as it is.
             Command::Save { item, change } => {
                 self.world.change_saved(&item, change);
@@ -127,16 +131,32 @@ impl Backend for DemoBackend {
         };
         let event = match event {
             Event::History(mut page) => {
+                self.kept.show(&mut page, upper);
                 self.own_reactions(page.target.conversation(), &mut page.messages);
                 Event::History(page)
             }
             other => other,
         };
         self.ready.push_back(Envelope { generation: request.id, event });
+        self.ready.extend(self.kept.live_copy());
     }
 
     fn poll(&mut self) -> Option<Envelope> {
         self.ready.pop_front()
+    }
+}
+
+impl DemoBackend {
+    /// Download `file` (request `id`) into `dir`, at most `max` bytes: how much came (none
+    /// yet) told first, then how it ended.
+    fn download(&mut self, id: Generation, file: slakio_core::model::File, dir: &std::path::Path, max: u64) -> Event {
+        let size = file.size.unwrap_or(0);
+        let event = Event::Progress { file: file.id.clone(), got: 0, total: file.size };
+        self.ready.push_back(Envelope { generation: id, event });
+        match save(&file, dir, max, size) {
+            Ok((done, bytes)) => Event::Downloaded { file: file.id, path: done.path, bytes, unmarked: done.unmarked },
+            Err(kind) => Event::Failed { request: id, kind, detail: "demo download".to_string() },
+        }
     }
 }
 

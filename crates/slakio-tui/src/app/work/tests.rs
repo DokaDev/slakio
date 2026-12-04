@@ -149,23 +149,6 @@ fn back_and_forward_walk_the_main_panes_history() {
 }
 
 #[test]
-fn send_echoes_the_composer_as_the_users_message_and_empties_it() {
-    let m = model();
-    let mut b = crate::demo::DemoBackend::new(World::demo());
-    let mut w = Work::default();
-    w.open(conversation(&m, "backend"));
-    pump(&mut w, &m, &mut b);
-    assert!(!w.send(&m), "nothing to send");
-    w.with_draft(|c| c.insert("  hello\x1b[2J  "));
-    assert!(w.send(&m));
-    let main = main_pane(&w).unwrap();
-    let last = w.timeline(main).items.last().unwrap();
-    assert!(last.own && last.text.as_str() == "  hello  ");
-    assert_eq!(last.author.as_str(), "Me");
-    assert!(w.draft(main).is_empty());
-}
-
-#[test]
 fn clamping_drops_a_conversation_that_is_gone() {
     let m = model();
     let mut w = Work::default();
@@ -263,17 +246,6 @@ fn a_draft_outlives_its_pane_and_is_there_when_its_target_opens_again() {
     assert_eq!(w.draft(main_pane(&w).unwrap()).text(), "half written");
     w.clamp(&m);
     assert!(w.drafts.get(&backend).is_some(), "kept while its conversation exists");
-}
-
-#[test]
-fn a_draft_that_cannot_be_sent_stays_in_the_composer() {
-    let m = model();
-    let mut w = Work::default();
-    // A workspace the model does not know: no user to send as.
-    w.open(Target::Conversation { workspace: WorkspaceId::new("TNOPE"), conversation: ConversationId::new("C") });
-    w.with_draft(|c| c.insert("keep me"));
-    assert!(!w.send(&m));
-    assert_eq!(w.draft(main_pane(&w).unwrap()).text(), "keep me", "nothing sent, nothing lost");
 }
 
 #[test]

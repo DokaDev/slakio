@@ -80,7 +80,7 @@ impl App {
         let settled = !matches!(self.reacting.marks.get(&key), Some(Mark::Unknown { .. }));
         let mut undo =
             super::undo::Undo { key, add, pane, target, msg: Msg::Label(Label::ReactNothingToUndo), at: now };
-        undo.msg = match (add, settled && self.writes_allowed() && self.undo_held(&undo)) {
+        undo.msg = match (add, settled && self.reactions_allowed() && self.undo_held(&undo)) {
             (true, true) => Msg::ReactSent { emoji },
             (false, true) => Msg::ReactRemoved { emoji },
             (true, false) => Msg::ReactSentOnly { emoji },

@@ -29,6 +29,7 @@
 pub mod actions;
 pub mod activity;
 mod answers;
+mod burst;
 pub mod cmdline;
 pub mod composer;
 pub mod dialog;
@@ -55,6 +56,7 @@ mod reacting;
 pub(crate) mod requests;
 mod restore;
 pub mod search;
+pub mod sending;
 pub mod settings;
 pub mod shell;
 pub mod signin;
@@ -69,6 +71,7 @@ pub mod tips;
 pub mod todos;
 mod typing;
 pub(crate) mod work;
+mod writes;
 
 use crate::action::{Action, AppAction, PaneAction};
 use crate::keymap::{Ctx, KeyState, Keymap};
@@ -190,10 +193,17 @@ pub struct App {
     effects: Vec<Effect>,
     /// Where the mouse is, and the last click ([`hover`]).
     pointer: hover::Pointer,
+    /// The terminal input being handled, read as one burst ([`burst`]).
+    pub(crate) burst: burst::Burst,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
+    /// The messages sent and not settled yet ([`sending`]).
+    pub(crate) sending: sending::Sending,
     /// The emoji the user reacts with most, per workspace (the binary keeps their files).
     pub emoji_use: crate::emoji_use::EmojiUse,
+    /// Whether the user said yes, per workspace, to `Enter` sending to Slack (the binary keeps
+    /// the flags).
+    pub first_send: crate::first_send::FirstSend,
     /// What the pointer rests on, for its tip ([`tips`]).
     pub(crate) tips: tips::Tips,
     /// The tab being dragged along the tab bar (its index now).
@@ -250,8 +260,11 @@ impl App {
             boots: Vec::new(),
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
+            burst: burst::Burst::default(),
             reacting: reacting::Reacting::default(),
+            sending: sending::Sending::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),
+            first_send: crate::first_send::FirstSend::default(),
             tips: tips::Tips::default(),
             tab_drag: None,
             seam_drag: None,
@@ -357,7 +370,7 @@ impl App {
             AppAction::Quit => match self.dialog {
                 // Asked already: the question stays until it is answered.
                 Some(d) if d.question == Question::Quit => {}
-                _ if self.work.unsent() => self.confirm_quit(),
+                _ if self.unsent() => self.confirm_quit(),
                 _ => self.quit = true,
             },
             AppAction::Interrupt => {
@@ -391,10 +404,11 @@ impl App {
         }
     }
 
-    /// Ask before quitting: about the text not sent, else only whether to quit (a click is easy).
+    /// Ask before quitting: about the text not sent (a draft, or a message not known to be in
+    /// Slack), else only whether to quit (a click is easy).
     fn confirm_quit(&mut self) {
         self.help = None;
-        let q = if self.work.unsent() { Question::Quit } else { Question::QuitConfirm };
+        let q = if self.unsent() { Question::Quit } else { Question::QuitConfirm };
         self.dialog = Some(Dialog::new(q));
     }
 
@@ -431,8 +445,8 @@ impl App {
                     self.info(Msg::Label(l), now);
                 }
             }
-            PaneAction::Next => self.work.step(1),
-            PaneAction::Prev => self.work.step(-1),
+            PaneAction::Next => self.step_messages(1),
+            PaneAction::Prev => self.step_messages(-1),
             PaneAction::HalfDown => self.work.step((page / 2).max(1)),
             PaneAction::HalfUp => self.work.step(-(page / 2).max(1)),
             PaneAction::PageDown => self.work.step(page),
@@ -462,6 +476,11 @@ impl App {
                 }
             }),
             PaneAction::Escape => self.escape(main_target),
+            // On the row of a message sent from here: that row's.
+            PaneAction::Copy | PaneAction::MessageMenu if self.echo_action(a, now) => {}
+            PaneAction::SendAgain | PaneAction::EditUnsent | PaneAction::DiscardUnsent | PaneAction::CheckAgain => {
+                self.echo_action(a, now);
+            }
             PaneAction::Copy => self.copy(now),
             PaneAction::OpenLink => self.open_link(now),
             PaneAction::Files => self.open_files(now),

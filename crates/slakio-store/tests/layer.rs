@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const CAPS: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+const CAPS: Capabilities = Capabilities { demo: false, read_only: true, reactions: false, messages: false };
 
 /// The layer waits for the cache as long as it takes: what these runs check is what the cache
 /// answers and that it comes before the request is handed on, which the layer guarantees only

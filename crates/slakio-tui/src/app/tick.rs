@@ -7,7 +7,8 @@ use std::time::Instant;
 impl App {
     /// When the screen changes next by itself, if ever (the loop sleeps until then): a notice
     /// goes away, the which-key popup shows, a tip shows, a moving picture's next frame is due,
-    /// or a failed list of user groups may be asked again.
+    /// a failed list of user groups may be asked again, or the read that tells about a message
+    /// sent is due.
     pub fn deadline(&self) -> Option<Instant> {
         let guide = self.guide.at.filter(|_| !self.guide.shown && !self.keys.pending().is_empty());
         let pictures = self.images.retry_at();
@@ -22,6 +23,7 @@ impl App {
             self.images.frame_at(),
             self.tip_deadline(),
             self.undo_deadline(),
+            self.sending.echoes.due(),
         ];
         soon.into_iter().flatten().min()
     }
@@ -37,6 +39,7 @@ impl App {
         changed |= self.images.advance(now);
         changed |= self.tip_tick(now);
         changed |= self.undo_tick(now);
+        changed |= self.rechecks_due(now);
         if let Some(at) = self.guide.at
             && !self.guide.shown
             && now >= at

@@ -27,15 +27,16 @@ pub enum Action {
 }
 
 impl Action {
-    /// The action asks the backend to change something (a to-do, or writing a message to
-    /// send): a backend that changes nothing offers none of them.
+    /// The action asks the backend to change a saved item (a to-do): a backend that changes
+    /// nothing offers none of them.
     pub fn changes(self) -> bool {
-        matches!(
-            self,
-            Action::Shell(ShellAction::TodoToggle | ShellAction::TodoMove | ShellAction::TodoClear)
-                | Action::Pane(PaneAction::Insert)
-                | Action::Composer(ComposerAction::Send)
-        )
+        matches!(self, Action::Shell(ShellAction::TodoToggle | ShellAction::TodoMove | ShellAction::TodoClear))
+    }
+
+    /// The action writes a message to send: writing in a composer, or sending what it holds.
+    /// Offered only where a message can be written.
+    pub fn composes(self) -> bool {
+        matches!(self, Action::Pane(PaneAction::Insert) | Action::Composer(ComposerAction::Send))
     }
 }
 
@@ -200,6 +201,17 @@ pub enum PaneAction {
     CopyLink,
     /// Every action on the selected message, as a menu.
     MessageMenu,
+    /// The selected message sent from here that Slack refused, or does not show: send it again
+    /// (the same message; asked first when Slack may have it after all).
+    SendAgain,
+    /// The selected message sent from here and not in Slack (or not known to be): its text back
+    /// in the composer.
+    EditUnsent,
+    /// The selected message sent from here and not in Slack: drop it.
+    DiscardUnsent,
+    /// The selected message sent from here whose end or place is not known: read again whether
+    /// Slack has it.
+    CheckAgain,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,
     /// Write in the pane's composer (Insert mode).

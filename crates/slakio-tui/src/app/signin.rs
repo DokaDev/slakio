@@ -282,8 +282,8 @@ impl App {
     /// go on as they were. Each boots again (its part of the model replaced when it answers),
     /// then its open panes catch up; the pages that failed are asked for again. Tabs, panes,
     /// where they were read and drafts stay — for the same user. Signed in as someone else,
-    /// nothing of the user before stays: that workspace's panes, messages, drafts and lists go
-    /// (and nothing of theirs is asked for).
+    /// nothing of the user before stays: that workspace's panes, messages, drafts, messages sent
+    /// and lists go (and nothing of theirs is asked for).
     pub fn signed_in_again(&mut self, signed: &[SignedIn], workspaces: &[String], now: Instant) {
         self.sign_in = Offer::default();
         for s in signed {
@@ -292,6 +292,8 @@ impl App {
             self.forget_activity(&s.id);
             if other {
                 self.work.forget_workspace(&s.id);
+                self.sending.echoes.forget_workspace(&s.id);
+                self.first_send.forget(&s.id);
                 self.model.forget_workspace(&s.id);
                 self.images.forget_customs(&s.id);
                 self.images.forget_kept();

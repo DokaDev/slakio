@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/style_flows.rs
-assertion_line: 343
 expression: screen_styled(&d)
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────────────────────────────────────────╮
@@ -75,7 +74,7 @@ expression: screen_styled(&d)
     [bdr 0..1] [mut 4..5] [mut 6..20] [bdr 29..30] [acc 30..31] [av/av B 32..36] [ B 38..48] [dim 50..55] [acc 119..120]
 │   # feed-draft-58          ││       Meeting moved to 3pm                                                             │
     [bdr 0..1] [ B 4..5] [ B 6..19] [bdr 29..30] [acc 30..31] [av/av B 32..36] [acc 119..120]
-│   # feed-draft-84          │├─ Message #backend ─────────────────────────────────────────────────────────────────────┤
+│   # feed-draft-84          │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
     [bdr 0..1] [mut 4..5] [mut 6..19] [bdr 29..30] [acc 30..120]
 │   # feed-index-199      2  ││ › Press i to write                                                                     │
     [bdr 0..1] [ B 4..5] [ B 6..20] [on/err B 25..28] [bdr 29..30] [acc 30..31] [dim 32..118] [acc 119..120]

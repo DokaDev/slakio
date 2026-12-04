@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/reading_flows.rs
-assertion_line: 60
 expression: s.d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌⌗partner-shared ──────────────────────────────────────────────────────────────────────╮
@@ -39,7 +38,7 @@ expression: s.d.snap()
 │   # feed-design-83         ││       Timeout today please budget merge invoice staging rollback tracing roadmap       │
 │   # feed-draft-142         ││       production budget someone dashboard can for                                      │
 │   # feed-draft-58          ││       👍 5                                                                             │
-│   # feed-draft-84          │├─ Message #partner-shared ──────────────────────────────────────────────────────────────┤
+│   # feed-draft-84          │├─ Message #partner-shared · A company · shared with another organisation ───────────────┤
 │   # feed-index-199      2  ││ › Read only: nothing can be sent                                                       │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
  NORMAL  ▌A company › #partner-shared    │ k messages · Esc list · Ctrl+R views · ? help │ ◐ do not disturb │ read only

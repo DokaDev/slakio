@@ -15,7 +15,7 @@
 //! ```
 
 use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
-use crate::action::{Action, PaneAction};
+use crate::action::{Action, ComposerAction, PaneAction};
 use crate::app::composer::View;
 use crate::app::pane::{Pane, Tip, TipSpot};
 use crate::app::shell::Region;
@@ -28,9 +28,10 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use slakio_core::i18n::{Label, Msg};
+use slakio_core::i18n::{Label, Msg, fmt_count};
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Conversation, ConversationKind, Presence, Target, Ts, User};
+use slakio_core::outgoing::{MESSAGE_MAX, Typed, escaped_chars};
 use std::time::Instant;
 
 pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(PaneId, View)], now: Instant) {
@@ -62,7 +63,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(Pan
                     titles.push(((x, y), cells));
                 }
             }
-            _ => pane.hits.borrow_mut().clear(),
+            _ => {
+                pane.hits.borrow_mut().clear();
+                pane.echo_hits.borrow_mut().clear();
+            }
         }
     }
     for ((x, y), cells) in titles {
@@ -220,24 +224,39 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
         super::glyph_cell(f.buffer_mut(), x, area.y, list::ICON_SHARED, t.title(focused));
     }
     let insert = focused && pane.insert;
-    draw_messages(f, app, pane, (layout.parts.messages, focused), now);
-    if !draw_divider(f, app, pane, (area, layout.parts.divider), (name, focused)) {
+    // The messages sent from here not settled yet under the messages, after the newest.
+    let messages = layout.parts.messages;
+    let sent = super::echoes::draw(f, app, pane, messages, focused);
+    draw_messages(f, app, pane, (Rect { height: messages.height - sent, ..messages }, focused), now);
+    if !draw_divider(f, app, pane, (area, layout.parts.divider), focused) {
         return title_w;
     }
-    let input = layout.parts.input;
+    draw_composer(f, app, pane, (layout.parts.input, view), insert);
+    title_w
+}
+
+/// `pane`'s composer in `input`: the prompt, then what is written (the cursor in it while it is
+/// written in), or what the empty composer says.
+fn draw_composer(f: &mut Frame, app: &App, pane: &Pane, (input, view): (Rect, &View), insert: bool) {
+    let t = &app.theme;
     let prompt = Rect { x: input.x + 1, width: 2.min(input.width), ..input };
     f.render_widget(Paragraph::new("›").style(if insert { t.accent() } else { t.faint() }), prompt);
     let text_area = Rect { x: input.x + 3, width: input.width.saturating_sub(4), ..input };
     if app.work.draft(pane).is_empty() && !insert {
-        let hint = composer_hint(app, thread);
+        let hint = composer_hint(app, pane);
         f.render_widget(Paragraph::new(clip(&hint, usize::from(text_area.width))).style(t.faint()), text_area);
-        return title_w;
+        return;
     }
     let h = usize::from(text_area.height);
     let top = (view.cursor.0 + 1).saturating_sub(h);
     for (k, l) in view.lines.iter().skip(top).take(h).enumerate() {
         let row = Rect { y: text_area.y + k as u16, height: 1, ..text_area };
         f.render_widget(Paragraph::new(l.as_str()).style(t.text()), row);
+    }
+    // Empty while written in: what Enter does, and the key for a new line here.
+    if insert && app.work.draft(pane).is_empty() {
+        let row = Rect { height: 1, ..text_area };
+        f.render_widget(Paragraph::new(clip(&insert_hint(app), usize::from(row.width))).style(t.faint()), row);
     }
     if insert {
         let x = text_area.x + (view.cursor.1 as u16).min(text_area.width.saturating_sub(1));
@@ -246,7 +265,6 @@ fn draw_pane(f: &mut Frame, app: &App, pane: &Pane, (layout, view): (&PaneLayout
     }
     // Width of what is drawn never exceeds the area: the composer wraps at its width.
     debug_assert!(view.lines.iter().all(|l| width(l) <= usize::from(text_area.width.max(2))));
-    title_w
 }
 
 pub(super) use crate::app::model::breadcrumb;
@@ -331,16 +349,12 @@ fn fit(spans: Vec<Span<'_>>, w: usize) -> Vec<Span<'_>> {
     out
 }
 
-/// The divider over `pane`'s composer, joined to its border (`├─ Message #backend ───┤`), and the
-/// count of messages that came live below a view the user holds, said faintly at the pane's
-/// bottom edge: on the divider, or on the border where there is none (then `false`).
-fn draw_divider(
-    f: &mut Frame,
-    app: &App,
-    pane: &Pane,
-    (area, divider): (Rect, Option<u16>),
-    (name, focused): (String, bool),
-) -> bool {
+/// The divider over `pane`'s composer, joined to its border (`├─ Message #backend ───┤`): where
+/// what is written there goes ([`destination`]), and near the most one message sends how many
+/// characters it holds ([`counter`]); and the count of messages that came live below a view the
+/// user holds, said faintly at the pane's bottom edge: on the divider, or on the border where
+/// there is none (then `false`).
+fn draw_divider(f: &mut Frame, app: &App, pane: &Pane, (area, divider): (Rect, Option<u16>), focused: bool) -> bool {
     let t = &app.theme;
     let new = new_below(app, pane);
     let new = (new > 0).then(|| format!(" {} ", app.i18n.msg(&Msg::PaneNewBelow { count: new as u64 })));
@@ -352,24 +366,93 @@ fn draw_divider(
         }
         return false;
     };
-    let label = if pane.is_thread() {
-        app.i18n.label(Label::ComposerReply).to_string()
-    } else {
-        app.i18n.msg(&Msg::ComposerMessage { name }).to_string()
-    };
+    let label = destination(app, pane);
     let w = usize::from(area.width);
-    let label = clip(&format!(" {label} "), w.saturating_sub(5));
-    let new = new.filter(|n| 3 + width(&label) + width(n) + 2 <= w);
-    let rule = "─".repeat(w.saturating_sub(3 + width(&label) + new.as_deref().map_or(0, |n| width(n) + 1)));
+    // The count near the limit has room before the words.
+    let count = counter(app, pane);
+    let count_w = count.as_ref().map_or(0, |(c, _)| width(c) + 1);
+    let label = clip(&format!(" {label} "), w.saturating_sub(5 + count_w));
+    let new = new.filter(|n| 3 + width(&label) + width(n) + 2 + count_w <= w);
+    let new_w = new.as_deref().map_or(0, |n| width(n) + 1);
+    let rule = "─".repeat(w.saturating_sub(3 + width(&label) + new_w + count_w));
     // One color, the pane's border's, so the tees join it.
     let style = t.border(focused);
     let mut spans = vec![Span::styled("├─", style), Span::styled(label, style), Span::styled(rule, style)];
     if let Some(n) = new {
         spans.extend([Span::styled(n, t.faint()), Span::styled("─", style)]);
     }
+    if let Some((c, look)) = count {
+        spans.extend([Span::styled(c, look), Span::styled("─", style)]);
+    }
     spans.push(Span::styled("┤", style));
     f.render_widget(Paragraph::new(Line::from(spans)), Rect { y: divider, height: 1, ..area });
     true
+}
+
+/// What an empty composer says while it is written in: `Enter sends · Ctrl+J newline`, naming
+/// the newline key that works in this terminal (one that needs a keyboard protocol it may not
+/// speak is never named), or without the kitty keyboard protocol that `Shift+Enter` sends
+/// ([`shift_enter_sends`]); while sending is off, that `Enter` keeps the text.
+fn insert_hint(app: &App) -> String {
+    if !app.messages_allowed() {
+        return app.i18n.label(Label::ComposerSendingOff).to_string();
+    }
+    shift_enter_sends(app)
+        .unwrap_or_else(|| app.i18n.msg(&Msg::ComposerInsertHint { newline: newline_key(app) }).to_string())
+}
+
+/// The newline key that works in this terminal (`Ctrl+J`).
+fn newline_key(app: &App) -> String {
+    let newline = Action::Composer(ComposerAction::Newline);
+    super::empty::key_of(app, newline, Ctx::ComposerInsert).unwrap_or_default()
+}
+
+/// Without the kitty keyboard protocol a terminal sends `Shift+Enter` as `Enter`, which sends,
+/// and slakio cannot tell the two apart: what the composer and the first send's question say of
+/// it (`Shift+Enter sends here · Ctrl+J newline`, with the newline key that works). `None` with
+/// the protocol on, where `Shift+Enter` is a new line.
+pub(super) fn shift_enter_sends(app: &App) -> Option<String> {
+    let said = || app.i18n.msg(&Msg::ComposerShiftEnterSends { newline: newline_key(app) }).to_string();
+    (!app.keymap.kitty()).then(said)
+}
+
+/// From this many characters (90 % of the most one message sends) the composer counts them.
+const COUNT_FROM: usize = MESSAGE_MAX / 10 * 9;
+
+/// How many characters `pane`'s composer holds as they are sent (escaped), against the most one
+/// message sends (`3,650 / 4,000`): muted from [`COUNT_FROM`], in the warning colour past the
+/// most; `None` below. The numbers are grouped as everywhere, in every language.
+fn counter(app: &App, pane: &Pane) -> Option<(String, ratatui::style::Style)> {
+    let chars = escaped_chars(&Typed::new(app.work.draft(pane).text()));
+    if chars < COUNT_FROM {
+        return None;
+    }
+    let look = if chars > MESSAGE_MAX { app.theme.warning() } else { app.theme.muted() };
+    Some((format!(" {} / {} ", fmt_count(chars as u64), fmt_count(MESSAGE_MAX as u64)), look))
+}
+
+/// Where what `pane`'s composer holds goes, in words: `Message #general`, `Message Minsu Kim`, a
+/// thread's `Reply in thread · #general`; with more than one workspace signed in, the workspace's
+/// name too (`Message #general · Acme`); a DM's handle where another person of the workspace has
+/// the name (`Minsu Kim (@minsu.k)`); `· shared with another organisation` for a conversation
+/// shared so. Every name as the list draws it.
+fn destination(app: &App, pane: &Pane) -> String {
+    let d = app.model.destination(&app.i18n, &pane.target);
+    let name = d.named();
+    let mut words = match (&d.workspace, pane.is_thread()) {
+        (_, true) => app.i18n.msg(&Msg::ComposerReplyTo { name }).to_string(),
+        (Some(workspace), false) => {
+            app.i18n.msg(&Msg::ComposerMessageIn { name, workspace: workspace.clone() }).to_string()
+        }
+        (None, false) => app.i18n.msg(&Msg::ComposerMessage { name }).to_string(),
+    };
+    if let Some(workspace) = d.workspace.filter(|_| pane.is_thread()) {
+        words = format!("{words} \u{B7} {workspace}");
+    }
+    if d.shared {
+        words = format!("{words} \u{B7} {}", app.i18n.label(Label::ComposerShared));
+    }
+    words
 }
 
 /// How many messages came below the view `pane` holds since it held it: live, or spliced in by a
@@ -381,15 +464,19 @@ fn new_below(app: &App, pane: &Pane) -> usize {
     items.iter().rev().take_while(|m| m.ts > bottom).filter(|m| new(m.ts)).count()
 }
 
-/// What an empty composer says: how to write (or reply), or, where nothing can be sent, that.
-fn composer_hint(app: &App, thread: bool) -> String {
-    if app.read_only() {
-        return app.i18n.label(Label::ComposerReadOnly).to_string();
+/// What `pane`'s empty composer says: how to write (or reply); where it may not be written in,
+/// why not; while sending is off, that `Enter` keeps the text.
+fn composer_hint(app: &App, pane: &Pane) -> String {
+    if let Err(why) = app.can_compose(&pane.target) {
+        return app.i18n.msg(&why).to_string();
+    }
+    if !app.messages_allowed() {
+        return app.i18n.label(Label::ComposerSendingOff).to_string();
     }
     let insert_key = super::empty::key_of(app, Action::Pane(PaneAction::Insert), Ctx::PaneNormal);
     insert_key
         .map(|keys| {
-            let hint = if thread { Msg::ComposerReplyHint { keys } } else { Msg::ComposerHint { keys } };
+            let hint = if pane.is_thread() { Msg::ComposerReplyHint { keys } } else { Msg::ComposerHint { keys } };
             app.i18n.msg(&hint).to_string()
         })
         .unwrap_or_default()

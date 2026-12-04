@@ -126,7 +126,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     // The which-key popup lists the keys itself.
     let mut resolved: Vec<(String, Label)> = place(app)
         .filter(|_| !app.which_key_visible(now))
-        .map(|(p, ctx)| hints::resolve_offered(&app.keymap, p, ctx, app.read_only()))
+        .map(|(p, ctx)| hints::resolve_offered(&app.keymap, p, ctx, &|a| app.offers(a)))
         .unwrap_or_default();
     // The paste screen takes a paste first (the terminal's own key, not one of the app's); the
     // desktop picker takes one too, after its own keys (`p` among them); while a sign-in is
@@ -232,14 +232,17 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         Some(Span::styled("▌", t.workspace(w.color)))
     });
     let stripe_w = usize::from(notice_stripe.is_some());
-    // Whether a click writes: `reactions on` (in the accent, to stand out) while one may, else
-    // `read only`.
+    // Whether Enter or a click writes to Slack, in the accent to stand out: `writes on` while a
+    // message may be sent, `reactions on` while only a reaction may; else `read only`. A backend
+    // that can write nothing and is not read-only either (one made for tests) has no mark.
     let demo = app.backend.and_then(|c| {
         let (mark, look) = if c.demo {
             (Label::StatusDemo, t.warm())
-        } else if app.writes_allowed() {
+        } else if app.messages_allowed() {
+            (Label::StatusWritesOn, t.accent())
+        } else if app.reactions_allowed() {
             (Label::StatusReactionsOn, t.accent())
-        } else if c.read_only {
+        } else if c.read_only || c.messages || c.reactions {
             (Label::StatusReadOnly, t.warm())
         } else {
             return None;

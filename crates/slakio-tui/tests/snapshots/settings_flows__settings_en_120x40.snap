@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/settings_flows.rs
-assertion_line: 73
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭────────────────────────────────────────────────────────────────────────────────────────╮
@@ -22,9 +21,10 @@ expression: d.snap()
 │   # big-│ Connection                                                                                       │         │
 │   # long│   Network          ‹ on                 ›  applies on next launch                                │         │
 │         │   Reactions        ‹ on                 ›                                                        │         │
-│ ▾ Channe│   Live updates     ‹ on                 ›  applies on next launch                                │         │
-│   # anno│   Restore tabs     ‹ on                 ›  applies on next launch                                │         │
-│   # desi│   Message cache    ‹ on                 ›  applies on next launch                                │         │
+│ ▾ Channe│   Messages         ‹ on                 ›                                                        │         │
+│   # anno│   Live updates     ‹ on                 ›  applies on next launch                                │         │
+│   # desi│   Restore tabs     ‹ on                 ›  applies on next launch                                │         │
+│   # feed│   Message cache    ‹ on                 ›  applies on next launch                                │         │
 │   # feed│ Sidebar                                                                                          │         │
 │   # feed│   Channel order    ‹ alphabetical       ›  By name                                               │         │
 │   # feed│   DM order         ‹ recent             ›  Newest first                                          │         │
@@ -34,7 +34,6 @@ expression: d.snap()
 │   # feed│ Set with :set theme=…                                                                            │         │
 │   # feed│ Saved to /home/me/.config/slakio/config.toml                                                     │         │
 │   # feed│ More settings in /home/me/.config/slakio/config.toml                                             │         │
-│   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │

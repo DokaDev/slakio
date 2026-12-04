@@ -9,10 +9,12 @@ mod demo;
 
 use demo::Demo;
 use slakio_core::backend::{
-    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Request, SavedChange,
+    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Post, Request,
+    SavedChange, WriteOutcome,
 };
 use slakio_core::i18n::Lang;
-use slakio_core::model::{ConversationId, SavedId, Target, WorkspaceId};
+use slakio_core::model::{ClientMsgId, ConversationId, SavedId, Target, WorkspaceId};
+use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_tui::app::model::{Row, SignedIn};
 use slakio_tui::app::{App, Settings};
 use slakio_tui::demo::DemoBackend;
@@ -22,7 +24,7 @@ use slakio_tui::{exchange, many};
 use slakio_world::World;
 use std::time::{Duration, Instant};
 
-const READ_ONLY: Capabilities = Capabilities { demo: false, read_only: true, reactions: false };
+const READ_ONLY: Capabilities = Capabilities { demo: false, read_only: true, reactions: false, messages: false };
 
 fn rt() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
@@ -37,7 +39,7 @@ fn ids() -> (WorkspaceId, WorkspaceId) {
 /// A workspace's backend over the demo world, as read-only (or not) as asked.
 fn world(read_only: bool) -> BackendHandle {
     let mut h = exchange::serve(Box::new(DemoBackend::new(World::demo())));
-    h.capabilities = Capabilities { demo: false, read_only, reactions: false };
+    h.capabilities = Capabilities { demo: false, read_only, reactions: false, messages: false };
     h
 }
 
@@ -435,5 +437,34 @@ fn a_full_queue_of_one_workspace_is_busy_for_it_alone() {
         assert!(matches!(got[0].event, Event::Failed { kind: FailKind::Busy, .. }), "{:?}", got[0]);
         assert_eq!(got[0].generation, Generation(2));
         assert!(matches!(&got[1].event, Event::Booted(s) if s.workspaces.len() == 1 && s.workspaces[0].id == ids().0));
+    });
+}
+
+#[test]
+fn a_post_with_no_workspace_signed_in_is_answered_posted_refused() {
+    rt().block_on(async {
+        let (b, mut b_end) = BackendHandle::pair(Capabilities { messages: true, ..READ_ONLY }, 8);
+        let h = many::serve(vec![(ids().1, b)]);
+        let target = Target::Conversation { workspace: ids().0, conversation: ConversationId::new("C1") };
+        let text = OutgoingText::from_typed(&Typed::new("hello"), Broadcast::Plain).unwrap();
+        let post =
+            Command::Post(Box::new(Post { target: target.clone(), text, client: ClientMsgId::from_bytes([7; 16]) }));
+        // For no workspace, or one not signed in: refused, answered as a post.
+        for (id, workspace) in [(1, None), (2, Some(ids().0))] {
+            let request = Request { id: Generation(id), workspace, command: post.clone() };
+            h.tx.send(request).await.unwrap();
+        }
+        let mut h = h;
+        for want in 1..=2 {
+            let e = h.rx.recv().await.unwrap();
+            assert_eq!(e.generation, Generation(want));
+            let Event::Posted(p) = &e.event else { panic!("a post is answered as one: {e:?}") };
+            assert!(matches!(p.outcome, WriteOutcome::Refused { kind: FailKind::Auth, .. }), "{p:?}");
+            assert_eq!((p.request, &p.target, p.ts), (Generation(want), &target, None));
+        }
+        // Asked for B, it goes to B, whatever place it names (B's backend refuses one not its own).
+        h.tx.send(Request { id: Generation(3), workspace: Some(ids().1), command: post }).await.unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(2), b_end.rx.recv()).await.unwrap().unwrap();
+        assert_eq!(got.id, Generation(3));
     });
 }

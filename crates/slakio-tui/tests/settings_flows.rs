@@ -231,7 +231,7 @@ fn a_theme_file_that_cannot_be_used_is_shown_never_kept() {
 
 #[test]
 fn set_errors_say_what_is_wrong_in_both_languages() {
-    let keys = "theme, density, nav_rows, icons, avatars, images, animate, language, downloads, download_max_mb, network, reactions, live, restore, cache, channel_sort, dm_sort";
+    let keys = "theme, density, nav_rows, icons, avatars, images, animate, language, downloads, download_max_mb, network, reactions, messages, live, restore, cache, channel_sort, dm_sort";
     let cases = [
         ("set colour=red", format!("No setting colour (one of {keys})")),
         ("set live=maybe", "live cannot be maybe (one of on, off)".to_string()),
@@ -553,9 +553,10 @@ fn rows_are_named_by_label_and_the_selected_one_says_its_set_key() {
         }
     }
     let en = "Theme | Density | View rows | Nerd Font icons | Avatars | Images | Animate | Language | Download folder | \
-              Download limit | Network | Reactions | Live updates | Restore tabs | Message cache | Channel order | DM order";
+              Download limit | Network | Reactions | Messages | Live updates | Restore tabs | Message cache | \
+              Channel order | DM order";
     let ko = "＊＊ | ＊＊ | ＊＊ ＊ | Nerd Font ＊＊＊ | ＊＊＊ | ＊＊＊ | ＊＊＊ | ＊＊ ＊＊ | ＊＊＊＊ ＊＊ | ＊＊＊＊ ＊＊ | ＊＊＊＊ | ＊＊ | \
-              ＊＊＊ ＊＊＊＊ | ＊ ＊＊ | ＊＊＊ ＊＊ | ＊＊ ＊＊ | DM ＊＊";
+              ＊＊＊ | ＊＊＊ ＊＊＊＊ | ＊ ＊＊ | ＊＊＊ ＊＊ | ＊＊ ＊＊ | DM ＊＊";
     assert_eq!(got, [en, ko, en, ko], "at 80 and 120 columns, in English and Korean");
     // The keys stay findable: `:images` and `:avatars` in the help.
     for word in [":images", ":avatars"] {
@@ -649,6 +650,37 @@ fn the_network_switched_off_by_the_environment_reads_off_in_the_muted_colour() {
                 assert_eq!(buf[(x + dx, y as u16)].fg, d.app.theme.fg_muted, "{w} {lang:?} at {dx}");
             }
             assert!(screen.contains("SLAKIO_NETWORK=off"), "{w} {lang:?}: what it means says why\n{screen}");
+        }
+    }
+}
+
+#[test]
+fn writes_switched_off_by_the_environment_read_off_in_the_muted_colour() {
+    use slakio_tui::app::settings::table::{SETTINGS, find};
+    for key in ["reactions", "messages"] {
+        let k = find(key).unwrap();
+        for (w, h) in [(80, 24), (120, 40)] {
+            for lang in [Lang::En, Lang::Ko] {
+                let mut d = booted(w, h, lang, shown_config(), true);
+                d.app.prefs.writes_env = Some("off".to_string());
+                d.command("theme nord");
+                // The row under it selected: the row in view, not under the selection bar.
+                d.keys(&format!("space , {}", "j ".repeat(k + 1)));
+                // Unmasked: masked, other rows' names end as this one's does in Korean.
+                let screen = d.screen();
+                let label = d.app.i18n.label(SETTINGS[k].label).to_string();
+                assert_eq!(value_of(&screen, &label).trim(), "off", "{key} {w} {lang:?}");
+                let y = screen
+                    .lines()
+                    .position(|l| l.split_once('‹').is_some_and(|(name, _)| name.trim_end().ends_with(&label)))
+                    .unwrap();
+                let buf = d.buffer();
+                let x = (0..w).find(|&x| buf[(x, y as u16)].symbol() == "‹").unwrap();
+                for dx in 0..5 {
+                    assert_eq!(buf[(x + dx, y as u16)].fg, d.app.theme.fg_muted, "{key} {w} {lang:?} at {dx}");
+                }
+                assert!(screen.contains("SLAKIO_WRITES=off"), "{key} {w} {lang:?}: what it means says why\n{screen}");
+            }
         }
     }
 }

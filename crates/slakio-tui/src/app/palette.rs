@@ -210,7 +210,7 @@ impl App {
         if open_arg(line).is_some_and(|a| !a.is_empty()) {
             return Some(Item::Open);
         }
-        if let Some(add) = react::of_line(line).filter(|_| self.backend.is_some() && self.writes_allowed()) {
+        if let Some(add) = react::of_line(line).filter(|_| self.backend.is_some() && self.reactions_allowed()) {
             return Some(Item::React(add));
         }
         // `:download cancel`: stop the downloads on their way.
@@ -271,7 +271,7 @@ impl App {
         for (i, s) in REGISTRY.iter().enumerate() {
             // What works here: a command, or a key from where the keyboard is.
             let works = offered(s.action, backend)
-                && (!s.action.changes() || !self.read_only())
+                && self.offers(s.action)
                 && (s.action != Action::App(AppAction::Retry) || self.failed_here().is_some())
                 && self.action_offered(s.action)
                 && (!matches!(s.action, Action::App(AppAction::ToggleNetwork | AppAction::SignInAgain))
@@ -433,7 +433,7 @@ impl App {
             _ if self.exact_set(&text) => self.run_set(text, now),
             // `:react`, `:unreact` or `:undo` typed whole while no reaction may be sent: not
             // offered, but run, it says why nothing is sent.
-            _ if react::sends(&text) && self.backend.is_some() && !self.writes_allowed() => {
+            _ if react::sends(&text) && self.backend.is_some() && !self.reactions_allowed() => {
                 self.cmdline.close();
                 self.warn(self.writes_off_why(), now);
             }

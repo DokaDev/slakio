@@ -142,7 +142,7 @@ fn action_words(app: &App, action: Action, name: &str) -> String {
 /// adds the user's own, removes it, or nothing yet (the last one on its way or not settled).
 fn click_hint(app: &App, id: PaneId, spot: &TipSpot) -> Option<String> {
     let Tip::Reaction(i) = spot.tip else { return None };
-    if !app.writes_allowed() {
+    if !app.reactions_allowed() {
         return None;
     }
     let pane = app.work.pane(id)?;

@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/reading_flows.rs
-assertion_line: 60
 expression: s.d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌⌗partner-shared ──────────────────────────────╮
@@ -23,7 +22,7 @@ expression: s.d.snap()
 │   # long-threads           ││     production budget someone dashboard can    │
 │                            ││     for                                        │
 │ ▾ Channels                 ││     👍 5                                       │
-│   # announcements          │├─ Message #partner-shared ──────────────────────┤
+│   # announcements          │├─ Message #partner-shared · A company · share…──┤
 │   # design-review          ││ › Read only: nothing can be sent               │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #partner-shared     │ k messages · ? help │ ◐ │ read only

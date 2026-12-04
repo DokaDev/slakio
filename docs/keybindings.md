@@ -202,6 +202,10 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `m f` | Download a file shared in a message | `pane.files` |
 | `m u` | Undo last reaction | `pane.undo_reaction` |
 | `m m` | All actions on the message | `pane.message_menu` |
+| `m s` | Send again | `pane.send_again` |
+| `m i` | Edit | `pane.edit_unsent` |
+| `m d` | Discard | `pane.discard_unsent` |
+| `m l` | Check again | `pane.check_again` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |
 | `v` | Split right (thread, else same) | `pane.split_right` |
@@ -232,9 +236,9 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | Keys | Action | Id |
 |---|---|---|
 | `Enter` | Send | `composer.send` |
-| `Alt+Enter` | New line | `composer.newline` |
-| `Ctrl+J` | New line | `composer.newline` |
 | `Shift+Enter` | New line | `composer.newline` |
+| `Ctrl+J` | New line | `composer.newline` |
+| `Alt+Enter` | New line | `composer.newline` |
 | `Esc` | Stop writing (Normal mode) | `composer.leave` |
 | `Ctrl+C` | Stop writing (Normal mode) | `composer.leave` |
 | `Ctrl+W` | Delete the word before the cursor | `composer.delete_word` |
@@ -402,7 +406,7 @@ Type `:` and the command, then `Enter`.
 
 ## Keys that need the kitty keyboard protocol or Option as Alt
 
-Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M` as `Enter`, `Ctrl+[` as `Esc`, and on some terminals `Backspace` as `Ctrl+H`; on macOS, `Alt` keys need "Option as Alt" (Ghostty: `macos-option-as-alt = true`). Each of these keys has another key that works everywhere.
+Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M` and `Shift+Enter` as `Enter`, `Ctrl+[` as `Esc`, and on some terminals `Backspace` as `Ctrl+H`; on macOS, `Alt` keys need "Option as Alt" (Ghostty: `macos-option-as-alt = true`). Each of these keys has another key that works everywhere.
 
 | Keys | Action | Also |
 |---|---|---|
@@ -419,4 +423,5 @@ Without the kitty keyboard protocol a terminal sends `Ctrl+I` as `Tab`, `Ctrl+M`
 | `Alt+7` | Tab 7 | `Space 7` |
 | `Alt+8` | Tab 8 | `Space 8` |
 | `Alt+9` | Tab 9 | `Space 9` |
-| `Alt+Enter` | New line | `Ctrl+J` `Shift+Enter` |
+| `Shift+Enter` (bound only with the kitty keyboard protocol) | New line | `Ctrl+J` |
+| `Alt+Enter` | New line | `Ctrl+J` |

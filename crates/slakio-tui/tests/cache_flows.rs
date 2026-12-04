@@ -219,11 +219,15 @@ fn a_warm_start_with_the_network_on_is_refreshed_and_no_longer_marked_cached() {
     let Some(words) = first_run(&m) else { return };
     let before = m.requests();
     let Some(mut run) = m.start(2, &[]) else { return };
-    run.wait_for("the refreshed list", |t| {
-        t.contains("backend") && t.contains("reactions on") && !t.contains("cached")
-    });
+    run.wait_for("the refreshed list", |t| t.contains("backend") && t.contains("writes on") && !t.contains("cached"));
     run.type_bytes(b"\r");
-    run.wait_for("the refreshed messages", |t| words.iter().any(|w| t.contains(w.as_str())) && !t.contains("cached"));
+    // The conversation came back with the keyboard, and Enter there writes in its composer now
+    // that it may be written in: out of it before quitting.
+    run.wait_for("the refreshed messages, written in", |t| {
+        words.iter().any(|w| t.contains(w.as_str())) && !t.contains("cached") && t.contains("INSERT")
+    });
+    run.type_bytes(b"\x1b");
+    run.wait_for("Normal mode", |t| t.contains("NORMAL"));
     run.quit();
     let methods: Vec<String> = m.fake.methods()[before..].to_vec();
     assert!(

@@ -1,6 +1,6 @@
 //! `:react <name>` and `:unreact <name>`: the user's reaction on the selected message added or
-//! removed ([`App::react_typed`]); and the entries of the registry that send a reaction, offered
-//! only while one may be sent.
+//! removed ([`App::react_typed`]); and the entries of the registry that send something to Slack,
+//! each offered only while its kind of write may be sent ([`gate`]).
 
 use super::{App, Row};
 use crate::action::{Action, PaneAction, REGISTRY};
@@ -30,18 +30,29 @@ pub(super) fn name_of(line: &str) -> &str {
     line.trim_start().split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim())
 }
 
-/// `action` sends a reaction: offered only while one may be sent.
-pub(in crate::app) fn writes(action: Action) -> bool {
-    matches!(
-        action,
+/// The kind of write an action sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// A reaction: offered only while one may be sent.
+    Reactions,
+    /// A message: offered only while one may be sent.
+    Messages,
+}
+
+/// The kind of write `action` sends to Slack, if it sends one.
+pub fn gate(action: Action) -> Option<Gate> {
+    match action {
         Action::Pane(
             PaneAction::React
-                | PaneAction::Unreact
-                | PaneAction::UndoReaction
-                | PaneAction::EmojiPick
-                | PaneAction::QuickReact(_)
-        ) | Action::EmojiPick(_)
-    )
+            | PaneAction::Unreact
+            | PaneAction::UndoReaction
+            | PaneAction::EmojiPick
+            | PaneAction::QuickReact(_),
+        )
+        | Action::EmojiPick(_) => Some(Gate::Reactions),
+        Action::Pane(PaneAction::SendAgain) => Some(Gate::Messages),
+        _ => None,
+    }
 }
 
 impl App {

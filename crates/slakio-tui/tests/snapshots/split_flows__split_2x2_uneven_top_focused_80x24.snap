@@ -11,7 +11,7 @@ expression: d.snap()
 ├─▾──────────────────────────┤│                       │ Deploy Bot app  07:50  │
 │ ▾ Starred                  ││ Sam Rivera  07:14     │ Again is after broken  │
 │   # backend                ││ Meeting moved to 3pm  │ index                  │
-│   # incidents           3  │├─ Message #backend ────┼─ Message #deploys ─────┤
+│   # incidents           3  │├─ Message #backend ·…──┼─ Message #deploys ·…───┤
 │                            ││ › Press i to write    │ › Press i to write     │
 │ ▾ Ops                      │├ ▌#incidents ─────────┬ ▌#long-threads ─────────┤
 │   # deploys                ││ check branch metrics │ review branch for       │

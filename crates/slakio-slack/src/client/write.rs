@@ -70,8 +70,8 @@ impl Client {
         };
         let raw = match raw {
             Ok(raw) => raw,
-            // The wire's own allowlist refuses before it connects: nothing left.
-            Err(e @ SlackError::NotAllowed { .. }) => return WriteOutcome::Refused(e),
+            // Refused by the wire's own rails, or the server not reached: nothing left.
+            Err(e) if e.sent_nothing() => return WriteOutcome::Refused(e),
             Err(e) => return WriteOutcome::Unknown(e),
         };
         let outcome = outcome(&raw);

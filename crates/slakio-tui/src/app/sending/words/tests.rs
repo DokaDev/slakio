@@ -1,0 +1,58 @@
+use super::*;
+use std::time::Duration;
+
+fn api(code: &str) -> FailKind {
+    FailKind::Api { code: code.to_string() }
+}
+
+fn label(l: Label) -> Msg {
+    Msg::Label(l)
+}
+
+#[test]
+fn each_refusal_is_said_by_its_family() {
+    let cases = [
+        (FailKind::Offline, "sending messages is switched off", false, label(Label::SendOffSetting)),
+        (FailKind::Offline, "writes are switched off for this run", true, label(Label::SendOffEnv)),
+        (FailKind::Offline, "writes are switched off for this run", false, label(Label::SendRunOff)),
+        (FailKind::Offline, "the network is switched off", false, label(Label::SendNetOff)),
+        (FailKind::CapReached, "the message cap of this run is reached", false, label(Label::SendRunOff)),
+        (FailKind::CapReached, "the write cap of this run is reached", false, label(Label::SendRunOff)),
+        (FailKind::CapReached, "the per-minute message cap is reached", false, label(Label::SendCap)),
+        (
+            FailKind::CapReached,
+            "messages to this conversation are sent too fast; slow down",
+            false,
+            label(Label::SendCap),
+        ),
+        (FailKind::Network, "could not connect", false, label(Label::SendUnreached)),
+        (FailKind::ReadOnly, "", false, label(Label::SendNotAllowed)),
+        (FailKind::ReadOnly, "a conversation not read this session", false, label(Label::SendReadAgain)),
+        (FailKind::ReadOnly, "a thread not read this session", false, label(Label::SendReadAgain)),
+        (api("not_in_channel"), "", false, label(Label::SendNotIn)),
+        (api("channel_not_found"), "", false, label(Label::SendNotIn)),
+        (api("is_archived"), "", false, label(Label::SendArchived)),
+        (api("restricted_action_read_only_channel"), "", false, label(Label::SendNotAllowed)),
+        (api("restricted_action_thread_locked"), "", false, label(Label::SendNotAllowed)),
+        (api("msg_too_long"), "", false, Msg::SendRefused { code: "msg_too_long".to_string() }),
+        (FailKind::Auth, "", false, label(Label::FailAuth)),
+    ];
+    for (kind, detail, env, want) in cases {
+        assert_eq!(refused(&kind, detail, env), want, "{kind:?} {detail:?}");
+    }
+    let slow = FailKind::RateLimited { retry_after: Some(Duration::from_secs(12)) };
+    assert_eq!(refused(&slow, "", false), Msg::SendSlowDown { secs: "12".to_string() });
+    let slow = FailKind::RateLimited { retry_after: None };
+    assert_eq!(refused(&slow, "", false), Msg::SendSlowDown { secs: "30".to_string() });
+}
+
+#[test]
+fn a_code_is_sanitised_and_cut() {
+    let Msg::SendRefused { code } =
+        refused(&api("odd\u{1b}[2J\u{202E}code_that_goes_on_and_on_and_on_and_on"), "", false)
+    else {
+        panic!("a code of its own");
+    };
+    assert!(!code.chars().any(|c| c.is_control() || c == '\u{202E}'), "{code:?}");
+    assert!(crate::text::width(&code) <= CODE_MAX, "{code:?}");
+}

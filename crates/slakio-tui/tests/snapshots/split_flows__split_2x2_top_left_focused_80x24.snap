@@ -11,7 +11,7 @@ expression: d.snap()
 ├─▾──────────────────────────┤│                       │ Deploy Bot app  07:50  │
 │ ▾ Starred                  ││ Sam Rivera  07:14     │ Again is after broken  │
 │   # backend                ││ Meeting moved to 3pm  │ index                  │
-│   # incidents           3  │├─ Message #backend ────┼─ Message #deploys ─────┤
+│   # incidents           3  │├─ Message #backend ·…──┼─ Message #deploys ·…───┤
 │                            ││ › Press i to write    │ › Press i to write     │
 │ ▾ Ops                      │├ ▌#long-threads ───────┼ ▌#incidents ───────────┤
 │   # deploys                ││ staging review branch │ branch metrics latency │
@@ -22,7 +22,7 @@ expression: d.snap()
 │▎  # long-threads           ││ We customer migration │ schema can on deploy   │
 │                            ││ now now budget still  │ check now release      │
 │ ▾ Channels                 ││ staging               │ tracing on invoice     │
-│   # announcements          │├─ Message #long-thre…──┼─ Message #incidents ───┤
+│   # announcements          │├─ Message #long-thre…──┼─ Message #incidents…───┤
 │   # design-review          ││ › Press i to write    │ › Press i to write     │
 ╰────────────────────────────╯╰───────────────────────┴────────────────────────╯
  NORMAL  ▌A compa… › #backend │ i write · Esc list · ? help · Space more │ demo

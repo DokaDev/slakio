@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/settings_flows.rs
-assertion_line: 73
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭────────────────────────────────────────────────────────────────────────────────────────╮
@@ -22,9 +21,10 @@ expression: d.snap()
 │   # big-│ ＊＊                                                                                             │         │
 │   # long│   ＊＊＊＊          ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
 │         │   ＊＊              ‹ on                 ›                                                       │         │
-│ ▾ ＊＊  │   ＊＊＊ ＊＊＊＊   ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│   # anno│   ＊ ＊＊           ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
-│   # desi│   ＊＊＊ ＊＊       ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│ ▾ ＊＊  │   ＊＊＊            ‹ on                 ›                                                       │         │
+│   # anno│   ＊＊＊ ＊＊＊＊   ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│   # desi│   ＊ ＊＊           ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
+│   # feed│   ＊＊＊ ＊＊       ‹ on                 ›  ＊＊ ＊＊＊＊ ＊＊                                   │         │
 │   # feed│ ＊＊＊＊                                                                                         │         │
 │   # feed│   ＊＊ ＊＊         ‹ alphabetical       ›  ＊＊＊                                               │         │
 │   # feed│   DM ＊＊           ‹ recent             ›  ＊＊＊                                               │         │
@@ -34,7 +34,6 @@ expression: d.snap()
 │   # feed│ ＊＊＊＊ ＊＊＊: :set theme=…                                                                    │         │
 │   # feed│ /home/me/.config/slakio/config.toml＊ ＊＊＊＊＊                                                 │         │
 │   # feed│ ＊ ＊＊ ＊＊: /home/me/.config/slakio/config.toml                                                │         │
-│   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │
 │   # feed│                                                                                                  │         │

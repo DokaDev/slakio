@@ -453,7 +453,7 @@ fn the_hint_line_fits_where_the_keyboard_is_and_its_keys_work() {
     d.keys("esc enter");
     assert!(hints(&d).contains("i reply · k messages · Esc main · Ctrl+W close"), "{}", hints(&d));
     d.keys("i");
-    assert!(hints(&d).contains("Enter send · Alt+Enter newline · Esc stop typing"), "{}", hints(&d));
+    assert!(hints(&d).contains("Enter send · Ctrl+J newline · Esc stop typing"), "{}", hints(&d));
     d.keys("esc :");
     assert!(hints(&d).contains("Enter run · Esc cancel"), "{}", hints(&d));
     // Narrow: hints of least worth go first, the workspace's name stays; the badge and `demo`

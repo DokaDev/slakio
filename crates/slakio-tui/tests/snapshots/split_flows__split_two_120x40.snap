@@ -38,7 +38,7 @@ expression: d.snap()
 │   # feed-design-83         ││                                           │     Budget invoice on is schema can on     │
 │   # feed-draft-142         ││ SR  Sam Rivera  07:14                     │     deploy check now release tracing on    │
 │   # feed-draft-58          ││     Meeting moved to 3pm                  │     invoice                                │
-│   # feed-draft-84          │├─ Message #backend ────────────────────────┼─ Message #incidents ───────────────────────┤
+│   # feed-draft-84          │├─ Message #backend · A company ────────────┼─ Message #incidents · A company ───────────┤
 │   # feed-index-199      2  ││ › Press i to write                        │ › Press i to write                         │
 ╰────────────────────────────╯╰───────────────────────────────────────────┴────────────────────────────────────────────╯
  NORMAL  ▌A company › #incidents          │ i write · k messages · Esc list · Ctrl+R views · ? help · Space more │ demo

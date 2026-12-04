@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/split_flows.rs
-assertion_line: 303
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ────────────┬ ▌#incidents ───────────╮
@@ -12,7 +11,7 @@ expression: d.snap()
 ├─▾──────────────────────────┤│ roadmap broken should │▎a rollback             │
 │ ▾ Starred                  ││ for                   │                        │
 │   # backend                ││                       │ Grafana app  13:51     │
-│▎  # incidents           3  ││ ＊＊＊  06:59         ├─ Message #incidents ───┤
+│▎  # incidents           3  ││ ＊＊＊  06:59         ├─ Message #incidents…───┤
 │                            ││ Confirmed             │ › Press i to write     │
 │ ▾ Ops                      ││                       ├ ▌⤷ Thread · #incid…─ × ┤
 │   # deploys                ││ Kate Nam  07:05       │ ───── 2026-01-05 ───── │
@@ -23,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││                       │ a rollback             │
 │                            ││ Sam Rivera  07:14     │                        │
 │ ▾ Channels                 ││ Meeting moved to 3pm  │ No replies yet         │
-│   # announcements          │├─ Message #backend ────┼─ Reply ────────────────┤
+│   # announcements          │├─ Message #backend ·…──┼─ Reply in thread · #…──┤
 │   # design-review          ││ › Press i to write    │ › Press i to reply     │
 ╰────────────────────────────╯╰───────────────────────┴────────────────────────╯
  NORMAL  ▌A compa… › #incidents › ⤷ Thread │ i reply · Esc list · ? help │ demo

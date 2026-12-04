@@ -1,14 +1,58 @@
 //! What is being written to each conversation and thread: one composer per [`Target`], shared
 //! by the panes that show it and kept when they close, so a draft is there again when its
 //! target is opened again (for as long as the app runs). A draft with text is never dropped.
+//!
+//! A draft that took back the text of a message Slack may have already (one sent whose arrival
+//! is not known, or one Slack did not show) is marked: at each such Edit it remembers that text
+//! and its own whole text right after, each with the messages it came from. Sending it asks
+//! first when it sends as any of them, trimmed as sent, decided at the `Enter`
+//! ([`DraftStore::taken`]): changed, it is a message of its own; changed back (a letter typed and
+//! deleted, one of two texts taken back deleted), it asks again. One whose message turned out
+//! sent since still asks (Slack has it then). The marks go only with the text sent
+//! ([`DraftStore::take`]) or with the draft. Its `Debug` print says how many drafts there are,
+//! never what they hold or where they go.
 
 use super::composer::Composer;
-use slakio_core::model::Target;
+use slakio_core::model::{ClientMsgId, Target};
+use slakio_core::outgoing::Typed;
 use std::collections::HashMap;
+use std::fmt;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct DraftStore {
     drafts: HashMap<Target, Composer>,
+    /// The drafts that took back text Slack may have: each text taken and the whole draft right
+    /// after each Edit, with what it came from.
+    marks: HashMap<Target, Vec<Mark>>,
+}
+
+/// What a draft took back from messages sent before that Slack may have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// The messages not known to have arrived whose text it took, by the id each was sent with.
+    pub unknown: Vec<ClientMsgId>,
+    /// It took the text of a message Slack did not show (its row is gone).
+    pub absent: bool,
+}
+
+impl Taken {
+    /// Nothing taken back.
+    pub fn is_empty(&self) -> bool {
+        self.unknown.is_empty() && !self.absent
+    }
+}
+
+/// A text a draft may send that Slack may have already, and the messages it came from.
+#[derive(Clone)]
+struct Mark {
+    taken: Taken,
+    text: Typed,
+}
+
+impl fmt::Debug for DraftStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DraftStore").field("drafts", &self.drafts.len()).finish()
+    }
 }
 
 impl DraftStore {
@@ -21,9 +65,46 @@ impl DraftStore {
         self.drafts.entry(target.clone()).or_default()
     }
 
+    /// Take the text of `target`'s draft to send it: the draft is empty, and no longer holds the
+    /// text of a message sent.
+    pub fn take(&mut self, target: &Target) -> String {
+        self.marks.remove(target);
+        self.entry(target).take()
+    }
+
+    /// `target`'s draft took back `text` from a message sent before (`own`: its id while Slack may
+    /// have it, or that Slack did not show it), and its whole text now holds `all` (`own` and what
+    /// it took before and still holds as taken). Both are remembered beside the texts before; one
+    /// with nothing taken is not.
+    pub fn took(&mut self, target: &Target, text: &str, own: Taken, all: Taken) {
+        let whole = Typed::new(self.entry(target).text());
+        for (text, taken) in [(Typed::new(text), own), (whole, all)] {
+            if !taken.is_empty() {
+                self.marks.entry(target.clone()).or_default().push(Mark { taken, text });
+            }
+        }
+    }
+
+    /// What `target`'s draft took back from messages Slack may have, for every text remembered
+    /// that it sends as now (again too, after a change undone); nothing when it is none of them.
+    pub fn taken(&self, target: &Target) -> Taken {
+        let mut out = Taken::default();
+        let (Some(marks), Some(c)) = (self.marks.get(target), self.drafts.get(target)) else { return out };
+        for m in marks.iter().filter(|m| m.text.sends_as(c.text())) {
+            for id in &m.taken.unknown {
+                if !out.unknown.contains(id) {
+                    out.unknown.push(*id);
+                }
+            }
+            out.absent |= m.taken.absent;
+        }
+        out
+    }
+
     /// Keep only the drafts `keep` says yes to.
     pub fn retain(&mut self, mut keep: impl FnMut(&Target, &Composer) -> bool) {
         self.drafts.retain(|t, c| keep(t, c));
+        self.marks.retain(|t, _| self.drafts.contains_key(t));
     }
 
     /// Any draft holds text that was not sent.

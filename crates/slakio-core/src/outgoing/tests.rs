@@ -83,6 +83,17 @@ fn trailing_blank_lines_are_trimmed_and_blank_text_is_not_sendable() {
 }
 
 #[test]
+fn two_texts_go_out_as_one_message_only_when_equal_once_trimmed_as_sent() {
+    let typed = Typed::new("  hello\nthere");
+    for same in ["  hello\nthere", "  hello\nthere \n\n", "\n \n  hello\r\nthere\t"] {
+        assert!(typed.sends_as(same), "{same:?}");
+    }
+    for other in ["hello\nthere", "  hello\nthere!", "  hello there", "  hello\n\nthere", ""] {
+        assert!(!typed.sends_as(other), "{other:?}");
+    }
+}
+
+#[test]
 fn the_escaped_length_is_what_the_40000_limit_counts() {
     let fits = "a".repeat(TEXT_MAX);
     assert_eq!(OutgoingText::from_typed(&Typed::new(fits), Broadcast::Plain).map(|t| t.chars()), Ok(TEXT_MAX));
@@ -137,4 +148,68 @@ fn only_the_users_own_copy_in_the_same_place_with_the_id_or_ts_settles_a_sent_me
     // Its Debug print names nothing.
     let shown = format!("{placed:?}");
     assert!(!shown.contains("C1") && !shown.contains("0f8e") && !shown.contains('9'), "{shown}");
+}
+
+#[test]
+fn the_widest_broadcast_word_is_everyone_then_channel_then_here() {
+    use BroadcastWord::{Channel, Everyone, Here};
+    assert!(Here < Channel && Channel < Everyone, "ordered by how many they notify");
+    assert_eq!([Here, Channel, Everyone].map(BroadcastWord::word), ["@here", "@channel", "@everyone"]);
+    assert_eq!(widest("nothing to tell anyone, name@here"), None);
+    assert_eq!(widest("(@here)"), Some(Here));
+    assert_eq!(widest("@channel, then @here"), Some(Channel));
+    assert_eq!(widest("@here ... @EVERYONE and @Channel"), Some(Everyone), "any case, any order");
+    assert_eq!(widest("`@everyone` and ```@channel``` but @here"), Some(Here), "never in code");
+}
+
+proptest! {
+    #[test]
+    fn escaped_chars_is_the_length_of_the_wire_text_as_sent(
+        s in "([ a-z<>&@`\n\r\t\u{AC00}]|@here|@channel|@everyone){0,30}"
+    ) {
+        let n = escaped_chars(&Typed::new(s.clone()));
+        // A broadcast word goes only as confirmed (there is no plain choice for it); without one
+        // the two are the same text.
+        match OutgoingText::from_typed(&Typed::new(s), Broadcast::Confirmed) {
+            Ok(t) => prop_assert_eq!(n, t.chars()),
+            Err(NotSendable::Empty) => prop_assert_eq!(n, 0),
+            Err(NotSendable::TooLong { over }) => prop_assert_eq!(n, TEXT_MAX + over),
+        }
+    }
+}
+
+#[test]
+fn escaped_chars_counts_what_the_limits_count() {
+    assert_eq!(escaped_chars(&Typed::new("")), 0);
+    assert_eq!(escaped_chars(&Typed::new(" \n\t\r\n ")), 0, "blank");
+    assert_eq!(escaped_chars(&Typed::new("a < b & c")), "a &lt; b &amp; c".chars().count());
+    // Trimmed as it is sent: blank lines first and blank space last are not counted, a line
+    // end is one character, the first line's indent is.
+    assert_eq!(escaped_chars(&Typed::new("\n\n  x\r\ny \n")), "  x\ny".chars().count());
+    assert_eq!(escaped_chars(&Typed::new("\u{AC00}\u{AC01}")), 2, "characters, not bytes");
+    // Each `&` is five once escaped: at the message limit, and one over.
+    let at = "&".repeat(MESSAGE_MAX / 5);
+    assert_eq!(escaped_chars(&Typed::new(at.clone())), MESSAGE_MAX);
+    assert_eq!(escaped_chars(&Typed::new(format!("{at}x"))), MESSAGE_MAX + 1);
+    // Past what Slack keeps: the count says by how much, as the encoder refuses it.
+    let long = "<".repeat(TEXT_MAX / 4 + 1);
+    assert_eq!(escaped_chars(&Typed::new(long.clone())), TEXT_MAX + 4);
+    assert_eq!(OutgoingText::from_typed(&Typed::new(long), Broadcast::Plain), Err(NotSendable::TooLong { over: 4 }));
+}
+
+#[test]
+fn escaped_chars_counts_a_broadcast_word_as_the_sequence_it_is_sent_as() {
+    // 4,000 typed: `@channel` goes as `<!channel>`, two more.
+    let typed = Typed::new(format!("@channel {}", "a".repeat(MESSAGE_MAX - 9)));
+    assert_eq!(typed.text().chars().count(), MESSAGE_MAX);
+    assert_eq!(escaped_chars(&typed), MESSAGE_MAX + 2);
+    assert_eq!(escaped_chars(&typed), OutgoingText::from_typed(&typed, Broadcast::Confirmed).unwrap().chars());
+    // Each word is two more, whichever it is, in any case.
+    assert_eq!(
+        escaped_chars(&Typed::new("@here @Everyone & @CHANNEL")),
+        "<!here> <!everyone> &amp; <!channel>".chars().count()
+    );
+    // In a code span it is no broadcast word: counted as typed.
+    assert_eq!(escaped_chars(&Typed::new("`@here`")), 7);
+    assert_eq!(escaped_chars(&Typed::new("name@channel @channels")), 22, "not a word on its own");
 }

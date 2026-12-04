@@ -1,12 +1,14 @@
 //! The Slack backend behind a [`BackendHandle`]: a task that owns the [`BackendEnd`], reads the
 //! UI's requests and answers each one exactly once (its event, or `Failed`), never with
 //! silence. A command its capabilities do not allow is refused before anything is sent: a save
-//! always (the backend is read-only), a reaction unless it may react ([`react`]), and then
-//! unless it is for this backend's own workspace and a conversation read this session. A newer
+//! always (the backend is read-only), a reaction unless it may react ([`react`]) and a message
+//! unless it may post ([`post`]), and either unless it is for this backend's own workspace and a
+//! conversation read this session (a reply: its thread read this session). A newer
 //! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
-//! `Failed(Busy)`; a catch-up, or a message read again to settle a reaction (`Reread`), never
-//! cancels nor is cancelled. Pages of other targets never cancel each other: the panes of a layout opened
+//! `Failed(Busy)`; a catch-up, a message read again to settle a reaction (`Reread`), or a
+//! conversation or thread read back to settle a post ([`recheck`]), never cancels nor is
+//! cancelled. Pages of other targets never cancel each other: the panes of a layout opened
 //! again ask for theirs at once, and each gets its own. They all go through the governor, which
 //! paces them. A newer search supersedes the one on its way the same way, and so does a newer
 //! page of Activity. When the UI is gone
@@ -71,11 +73,17 @@ pub const PICTURES_MAX: usize = 16;
 /// whatever the UI asks: one more is answered `Failed(Busy)`.
 pub const PREVIEWS_MAX: usize = 4;
 
-/// What the backend can do: read, never change, and never react.
-pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true };
+/// What the backend can do: read, react and post; it never saves.
+pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true, messages: true };
 
 mod files;
+mod pages;
+mod post;
 mod react;
+mod recheck;
+
+pub use pages::SKIPPED_MAX;
+use pages::{around, older};
 
 /// Run the backend of `client` on a task of its own (inside a Tokio runtime), without live
 /// updates: it answers requests only.
@@ -121,8 +129,12 @@ pub(crate) struct Session {
     pub(crate) threads: Threads,
     /// Told each time a boot succeeded (the live updates wait for the first).
     pub(crate) booted: tokio::sync::Notify,
-    /// The conversations the UI read this session: the live updates name new authors only there.
+    /// The conversations the UI read this session: the live updates name new authors only there,
+    /// and a write goes only to one of them.
     pub(crate) opened: std::sync::Mutex<std::collections::HashSet<ConversationId>>,
+    /// The threads the UI read this session (conversation, the thread's own message): a reply
+    /// goes only under one of them.
+    pub(crate) threads_opened: std::sync::Mutex<std::collections::HashSet<(ConversationId, Ts)>>,
     /// What places the conversations of the last boot in the sidebar's sections.
     pub(crate) placing: std::sync::Mutex<crate::sidebar::Placing>,
     /// Slack's code when it refused the user groups ([`crate::groups`]): never asked again.
@@ -199,7 +211,8 @@ pub(crate) async fn reacted(client: &Client, ctx: &Session, tx: &mpsc::Sender<En
     }
 }
 
-/// The conversation `command` reads, remembered as read this session.
+/// The conversation `command` reads, and the thread when it reads one, remembered as read this
+/// session.
 fn opened(session: &Session, command: &Command) {
     if let Command::History { target, .. }
     | Command::Catchup { target, .. }
@@ -208,7 +221,24 @@ fn opened(session: &Session, command: &Command) {
     | Command::Reread { target, .. } = command
     {
         session.opened.lock().unwrap_or_else(PoisonError::into_inner).insert(target.conversation().clone());
+        if let Target::Thread { conversation, thread, .. } = target {
+            session
+                .threads_opened
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert((conversation.clone(), *thread));
+        }
     }
+}
+
+/// Why `request` must not be carried out by this backend (for the error log), if it must not:
+/// a save always (nothing here saves, whatever the capabilities say); else when `caps` do not
+/// allow it, or it is a write that is not this backend's to send ([`react`], [`post`]).
+fn unsendable(caps: Capabilities, client: &Client, session: &Session, request: &Request) -> Option<&'static str> {
+    if matches!(request.command, Command::Save { .. }) {
+        return Some("");
+    }
+    react::unsendable(caps, client, session, request).or_else(|| post::unsendable(client, session, request))
 }
 
 async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, caps: Capabilities) {
@@ -222,7 +252,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
     let (mut downloading, mut pictures): (Vec<files::Downloading>, Vec<(InFlight, bool)>) = (Vec::new(), Vec::new());
     while let Some(request) = end.rx.recv().await {
         while tasks.try_join_next().is_some() {}
-        if let Some(why) = react::unsendable(caps, &client, &session, &request) {
+        if let Some(why) = unsendable(caps, &client, &session, &request) {
             if end.tx.send(refused(&request, FailKind::ReadOnly, why)).await.is_err() {
                 return;
             }
@@ -284,14 +314,12 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             // The user groups ([`crate::groups`]), on a task of their own.
             Command::Groups => _ = spawn_once(&mut tasks, tx, id, None, crate::groups::groups(client, ctx)),
             Command::React { conversation, ts, name, add } => {
-                react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add));
+                react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add))
             }
-            // Nothing here saves: refused before anything is sent, whatever the capabilities say.
-            Command::Save { .. } => {
-                if end.tx.send(Envelope::failed(id, FailKind::ReadOnly, "")).await.is_err() {
-                    return;
-                }
-            }
+            Command::Post(post) => post::spawn(&mut tasks, client, tx, id, *post),
+            Command::Recheck { target, oldest } => recheck::spawn(&mut tasks, (client, ctx), tx, id, (target, oldest)),
+            // Refused before it came here ([`unsendable`]).
+            Command::Save { .. } => {}
         }
         in_flight.retain(|_, f| !f.task.is_finished());
         searching = searching.filter(|f| !f.task.is_finished());
@@ -496,88 +524,4 @@ async fn reread(client: Arc<Client>, ctx: Arc<Session>, target: Target, at: Ts) 
     let (messages, bots) = read(history.messages.unwrap_or_default(), me.as_ref());
     let page = Page { target, messages, complete: false, users: Vec::new(), cut: true, cached_before: None };
     Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::Background).await)
-}
-
-/// The messages of `target` around the one at `at`, oldest first, in the user's share of the
-/// request budget: a conversation's by two `conversations.history` requests, the message and
-/// those before it (`latest`, `inclusive`), then those after it (`oldest`). Slack lists the
-/// newest first, so the newer ones join only when Slack says none is left past them: then the
-/// page reaches the newest; else they are left out and the page says its newest messages are
-/// not read ([`Page::cut`]), so no gap is ever hidden; so too when the second request fails. A
-/// thread is read as when it opens.
-async fn around(client: &Client, ctx: &Session, target: Target, at: Ts, limit: u32) -> Result<Page, SlackError> {
-    let Target::Conversation { conversation, .. } = &target else {
-        return history(client, ctx, target, None, limit).await;
-    };
-    let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let (channel, count, at_text) = (conversation.as_str(), limit.clamp(1, PAGE_MAX).to_string(), at.to_string());
-    let older = [
-        ("channel", channel),
-        ("latest", at_text.as_str()),
-        ("inclusive", "true"),
-        ("limit", count.as_str()),
-        ("ignore_replies", "true"),
-    ];
-    let older: wire::History = client.call(&Call::form(Method::ConversationsHistory, &older), Priority::User).await?;
-    let newer =
-        [("channel", channel), ("oldest", at_text.as_str()), ("limit", count.as_str()), ("ignore_replies", "true")];
-    // The newer ones not read (but for the sign-in, which every request would fail with): the
-    // message and those before it are shown all the same, as a page whose newest are not read.
-    let newer =
-        match client.call::<wire::History>(&Call::form(Method::ConversationsHistory, &newer), Priority::User).await {
-            Err(e @ SlackError::Auth { .. }) => return Err(e),
-            newer => newer.ok(),
-        };
-    // Unknown is not complete: only Slack's own "no more" says the start (or the newest) is in.
-    let complete = older.has_more == Some(false);
-    let reaches = newer.as_ref().is_some_and(|n| n.has_more == Some(false));
-    let mut raw = older.messages.unwrap_or_default();
-    if reaches {
-        raw.extend(newer.and_then(|n| n.messages).unwrap_or_default());
-    }
-    let (mut messages, bots) = read(raw, me.as_ref());
-    // `read` puts them in order, each once.
-    messages.retain(|m| m.ts <= at || reaches);
-    let page = Page { target, messages, complete, users: Vec::new(), cut: !reaches, cached_before: None };
-    Ok(named(client, ctx, page, None, bots, me.as_ref(), Priority::User).await)
-}
-
-/// Pages of deleted messages only read past at most, in one older page.
-pub const SKIPPED_MAX: usize = 4;
-
-/// Up to `limit` messages of `channel` older than `before`, oldest first; whether its start is
-/// among them; the bots that posted. A page whose messages are all deleted is passed over (up to
-/// [`SKIPPED_MAX`] of them): the next older one is read, from the oldest of them on.
-async fn older(
-    client: &Client,
-    me: Option<&UserId>,
-    channel: &str,
-    before: Ts,
-    limit: u32,
-    priority: Priority,
-) -> Result<(Vec<Message>, bool, Bots), SlackError> {
-    let count = limit.to_string();
-    let mut latest = before;
-    for skipped in 0..=SKIPPED_MAX {
-        let at = latest.to_string();
-        let params =
-            [("channel", channel), ("latest", at.as_str()), ("limit", count.as_str()), ("ignore_replies", "true")];
-        let history: wire::History = client.call(&Call::form(Method::ConversationsHistory, &params), priority).await?;
-        let has_more = history.has_more;
-        let raw = history.messages.unwrap_or_default();
-        let oldest = raw.iter().filter_map(|m| wire::ts(&m.ts)).map(Ts).filter(|t| *t < latest).min();
-        let (mut messages, bots) = read(raw, me);
-        messages.retain(|m| m.ts < before);
-        match oldest {
-            Some(o) if messages.is_empty() && has_more == Some(true) && skipped < SKIPPED_MAX => latest = o,
-            // Unknown is not complete: only Slack's own "no more" says the start is in this
-            // page; but an older page with nothing in it has nothing older to give either
-            // (asking again would ask for the same).
-            _ => {
-                let complete = has_more == Some(false) || messages.is_empty();
-                return Ok((messages, complete, bots));
-            }
-        }
-    }
-    Ok((Vec::new(), true, Bots::new()))
 }

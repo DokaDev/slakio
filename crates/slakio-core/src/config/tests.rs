@@ -219,6 +219,18 @@ fn reactions_are_on_unless_turned_off() {
 }
 
 #[test]
+fn messages_defaults_on_and_takes_on_or_off() {
+    assert_eq!(Config::default().messages, "on");
+    assert_eq!(parse("messages = \"OFF\"").unwrap().messages, "off");
+    let cfg = parse("messages = \"on\"\nreactions = \"off\"\n").unwrap();
+    assert_eq!((cfg.messages.as_str(), cfg.reactions.as_str()), ("on", "off"), "each switch is its own");
+    assert_eq!(MESSAGES, ["on", "off"]);
+    for bad in ["messages = true", "messages = \"later\"", "messages = 0"] {
+        assert!(matches!(parse(bad), Err(ConfigError::Value { .. })), "{bad}");
+    }
+}
+
+#[test]
 fn moving_pictures_are_on_unless_turned_off() {
     assert_eq!(Config::default().animate, "on");
     assert_eq!(parse("animate = \"OFF\"").unwrap().animate, "off");

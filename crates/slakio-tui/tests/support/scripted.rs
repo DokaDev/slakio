@@ -29,7 +29,7 @@ pub struct ScriptedBackend {
 impl ScriptedBackend {
     pub fn new(read_only: bool) -> Self {
         Self {
-            caps: Capabilities { demo: false, read_only, reactions: false },
+            caps: Capabilities { demo: false, read_only, reactions: false, messages: !read_only },
             held: Vec::new(),
             log: Vec::new(),
             snapshot: None,
@@ -46,7 +46,11 @@ impl ScriptedBackend {
             return Envelope { generation: request.id, event };
         }
         self.world.send(request);
-        self.world.poll().expect("the world answers at once")
+        let answer = self.world.poll().expect("the world answers at once");
+        // What the world pushes after its answer (the live copy of a message posted) is not
+        // handed over: a scripted backend's live updates are the test's to push.
+        while self.world.poll().is_some() {}
+        answer
     }
 
     /// Answer the held request `i` (its index in `held`) now.

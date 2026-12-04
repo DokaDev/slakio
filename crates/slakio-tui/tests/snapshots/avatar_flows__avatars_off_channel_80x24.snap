@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/avatar_flows.rs
-assertion_line: 131
 expression: mask_hangul(&small.snap())
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────╮
@@ -23,7 +22,7 @@ expression: mask_hangul(&small.snap())
 │   # long-threads           ││                                                │
 │                            ││ Sam Rivera · 07:14                             │
 │ ▾ Channels                 ││   Meeting moved to 3pm                         │
-│   # announcements          │├─ Message #backend ─────────────────────────────┤
+│   # announcements          │├─ Message #backend · A company ─────────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A compa… › #backend │ i write · Esc list · ? help · Space more │ demo

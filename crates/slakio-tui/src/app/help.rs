@@ -3,13 +3,17 @@
 //! open first; the others are folded with their number of keys. The commands no key runs
 //! (`:avatars`, `:images`, …) are listed under *Everywhere*, their command in place of keys. `/`
 //! filters the rows; `Enter` runs the action of a row (or opens a section). The actions that send
-//! a reaction are listed only while one may be sent. An action whose key
+//! a reaction or a message (send again) are listed only while one may be sent; the other actions
+//! on a message sent from here always, as its row offers them. The composer's section first says
+//! how a message is sent and that a sent one cannot be taken back (while none may be sent: that
+//! `Enter` keeps the text). An action whose key
 //! is a Shift letter a Korean input source cannot type ([`COMMAND_TOO`]) shows its command too.
 
 use super::{App, Guide};
-use crate::action::{self, Action, HelpAction, PaneAction};
+use crate::action::{self, Action, ComposerAction, HelpAction, PaneAction};
+use crate::keymap::hints::key_label;
 use crate::keymap::{Ctx, Keymap, keys};
-use slakio_core::i18n::{I18n, Label};
+use slakio_core::i18n::{I18n, Label, Msg};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::time::Instant;
@@ -25,6 +29,9 @@ pub enum Row {
     Section { ctx: Ctx, open: bool, count: usize },
     /// An action of a context and every key that runs it there (` / ` between them).
     Entry { ctx: Ctx, action: Action, label: Label, keys: String },
+    /// Words at the top of a context's section, with no action: what `Enter` does in a
+    /// composer, and that a sent message stays sent. Not one of the section's keys.
+    Note { ctx: Ctx, text: String },
 }
 
 #[derive(Clone, Debug)]
@@ -61,9 +68,11 @@ impl Help {
     }
 
     /// The rows now. With a filter, only the keys whose label or keys contain it (any case),
-    /// under their open sections. The actions that send a reaction only when `writes` (one may
-    /// be sent now).
-    pub fn rows(&self, km: &Keymap, i18n: &I18n, writes: bool) -> Vec<Row> {
+    /// under their open sections. An action that sends something only when `open` says its kind
+    /// of write may be sent now ([`App::write_open`]); the composer's words on sending only while
+    /// `sending` (a message may be sent now, [`App::messages_allowed`]), else its words that
+    /// `Enter` keeps the text.
+    pub fn rows(&self, km: &Keymap, i18n: &I18n, open: &dyn Fn(Action) -> bool, sending: bool) -> Vec<Row> {
         let needle = self.filter.to_lowercase();
         let mut out = Vec::new();
         for ctx in self.order() {
@@ -94,14 +103,14 @@ impl Help {
             if ctx == Ctx::Root {
                 entries.extend(commands_only(km));
             }
-            if !writes {
-                entries.retain(|e| !matches!(e, Row::Entry { action, .. } if super::palette::react::writes(*action)));
-            }
+            entries.retain(|e| !matches!(e, Row::Entry { action, .. } if !open(*action)));
+            let mut entries = [notes(ctx, km, i18n, sending), entries].concat();
             if !needle.is_empty() {
                 entries.retain(|e| match e {
                     Row::Entry { label, keys, .. } => {
                         i18n.label(*label).to_lowercase().contains(&needle) || keys.to_lowercase().contains(&needle)
                     }
+                    Row::Note { text, .. } => text.to_lowercase().contains(&needle),
                     Row::Section { .. } => false,
                 });
             }
@@ -109,7 +118,8 @@ impl Help {
                 continue;
             }
             let open = !needle.is_empty() || self.open.contains(&ctx);
-            out.push(Row::Section { ctx, open, count: entries.len() });
+            let count = entries.iter().filter(|e| matches!(e, Row::Entry { .. })).count();
+            out.push(Row::Section { ctx, open, count });
             if open {
                 out.extend(entries);
             }
@@ -142,6 +152,28 @@ impl Help {
     }
 }
 
+/// What the composer's section says before its keys: while a message may be sent (`sending`),
+/// how (`Enter`, and `Shift+Enter` too without the kitty keyboard protocol, which sends it as
+/// `Enter`; the newline key that works in this terminal, never one that needs a keyboard
+/// protocol it may not speak; a paste never sends) and that a sent one cannot be taken back;
+/// else that `Enter` keeps the text. Nothing in other sections.
+fn notes(ctx: Ctx, km: &Keymap, i18n: &I18n, sending: bool) -> Vec<Row> {
+    if ctx != Ctx::ComposerInsert {
+        return Vec::new();
+    }
+    let texts = if sending {
+        let newline = key_label(km, Action::Composer(ComposerAction::Newline), ctx).unwrap_or_default();
+        let keys = match km.kitty() {
+            true => Msg::HelpSendKeys { newline },
+            false => Msg::HelpSendKeysShiftEnter { newline },
+        };
+        vec![i18n.msg(&keys).to_string(), i18n.label(Label::HelpSendFinal).to_string()]
+    } else {
+        vec![i18n.label(Label::ComposerSendingOff).to_string()]
+    };
+    texts.into_iter().map(|text| Row::Note { ctx, text }).collect()
+}
+
 /// The rows of the actions no key runs, only their command (`:avatars`), in the registry's order.
 fn commands_only(km: &Keymap) -> impl Iterator<Item = Row> + '_ {
     action::REGISTRY
@@ -171,7 +203,7 @@ impl App {
             return;
         }
         let Some(mut h) = self.help.take() else { return };
-        let rows = h.rows(&self.keymap, &self.i18n, self.writes_allowed());
+        let rows = h.rows(&self.keymap, &self.i18n, &|a| self.write_open(a), self.messages_allowed());
         let page = h.height.get().max(1) as isize;
         match a {
             HelpAction::Open | HelpAction::Close => return,
@@ -203,7 +235,7 @@ impl App {
                     }
                     return;
                 }
-                None => {}
+                Some(Row::Note { .. }) | None => {}
             },
         }
         self.help = Some(h);
@@ -221,7 +253,7 @@ mod tests {
         let km = Keymap::default();
         let i18n = I18n::new(Lang::En);
         let h = Help::new(Ctx::List);
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true, true);
         assert_eq!(rows[0], Row::Section { ctx: Ctx::List, open: true, count: rows_of(&rows, Ctx::List) });
         let next = rows
             .iter()
@@ -245,15 +277,16 @@ mod tests {
         let i18n = I18n::new(Lang::En);
         let mut h = Help::new(Ctx::List);
         h.filter = "HELP".into();
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true, true);
         assert!(rows.iter().all(|r| match r {
             Row::Entry { label, keys, .. } =>
                 i18n.label(*label).to_lowercase().contains("help") || keys.contains("help"),
+            Row::Note { text, .. } => text.to_lowercase().contains("help"),
             Row::Section { open, .. } => *open,
         }));
         assert!(rows.iter().any(|r| matches!(r, Row::Entry { action: Action::Help(HelpAction::Open), .. })));
         h.filter = "no such key".into();
-        assert!(h.rows(&km, &i18n, true).is_empty());
+        assert!(h.rows(&km, &i18n, &|_| true, true).is_empty());
     }
 
     #[test]
@@ -261,13 +294,13 @@ mod tests {
         let km = Keymap::default();
         let i18n = I18n::new(Lang::En);
         let mut h = Help::new(Ctx::List);
-        let rows = h.rows(&km, &i18n, true);
+        let rows = h.rows(&km, &i18n, &|_| true, true);
         h.cursor = 2;
         h.set_open(&rows, false);
         assert_eq!(h.cursor, 0, "the cursor goes to the header");
-        let folded = h.rows(&km, &i18n, true);
+        let folded = h.rows(&km, &i18n, &|_| true, true);
         assert!(matches!(folded[0], Row::Section { open: false, .. }));
         h.set_open(&folded, true);
-        assert_eq!(h.rows(&km, &i18n, true), rows);
+        assert_eq!(h.rows(&km, &i18n, &|_| true, true), rows);
     }
 }

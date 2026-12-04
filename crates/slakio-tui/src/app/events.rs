@@ -1,6 +1,8 @@
 //! Terminal events into the app: keys (a Hangul jamo outside text read as the QWERTY key at its
 //! place), pastes, the mouse, the size and the focus; then what each event may have changed.
+//! Events come in bursts ([`super::burst`]), each handled here one by one.
 
+use super::dialog::typed;
 use super::{App, Guide, WHICH_KEY_DELAY};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
@@ -9,8 +11,14 @@ use slakio_core::i18n::Msg;
 use std::time::Instant;
 
 impl App {
-    /// Handle a terminal event at `now`. `true` when the screen may have changed.
+    /// Handle a terminal event at `now`: a burst of one ([`App::handle_events`]). `true` when the
+    /// screen may have changed.
     pub fn handle_event(&mut self, ev: Event, now: Instant) -> bool {
+        self.handle_events(vec![ev], now)
+    }
+
+    /// One event of a burst, then what it may have changed.
+    pub(super) fn handle_one(&mut self, ev: Event, now: Instant) -> bool {
         let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
         let mouse = matches!(ev, Event::Mouse(_));
         let changed = self.handle(ev, now);
@@ -41,6 +49,19 @@ impl App {
                     return false;
                 }
                 self.tips.hush();
+                // A question whose yes sends reads the key itself: no binding, no jamo mapping.
+                // A key that types a character closes it, nothing sent, and types it in the
+                // composer the message was written in, as it would there.
+                if self.asks_to_send() {
+                    let Some(c) = typed(key) else {
+                        self.send_question_key(key, now);
+                        return true;
+                    };
+                    if let Some(target) = self.typed_on(now) {
+                        self.work.drafts.entry(&target).append(c.encode_utf8(&mut [0; 4]));
+                        return true;
+                    }
+                }
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
                 // several keys, each resolved where the previous one left off.
@@ -50,11 +71,22 @@ impl App {
                 };
                 match mapped {
                     Some(keys) => {
-                        for k in keys {
+                        for (i, k) in keys.into_iter().enumerate() {
+                            self.burst.same_key = i > 0;
                             self.feed(KeyChord::char(k), now);
                         }
+                        self.burst.same_key = false;
                     }
                     None => self.feed(key, now),
+                }
+                true
+            }
+            // Pasted text over a question whose yes sends closes it, nothing sent, and goes into
+            // the composer the message was written in, as typing does.
+            Event::Paste(text) if self.asks_to_send() => {
+                match self.typed_on(now) {
+                    Some(target) => self.work.drafts.entry(&target).append(&text),
+                    None => self.paste(text),
                 }
                 true
             }
@@ -109,10 +141,17 @@ impl App {
             return;
         }
         let pending = self.keys.pending().len();
+        // A key that begins a sequence: whether it came after another key of its jamo or
+        // syllable, which the action the sequence runs is told ([`App::echo_guard`]).
+        if pending == 0 || self.keys.ctx() != Some(ctx) {
+            self.burst.begun_inside = self.burst.same_key;
+        }
         match self.keymap.feed(&mut self.keys, ctx, key) {
             Resolved::Action(a) => {
                 self.guide = Guide::default();
+                self.burst.run_inside = self.burst.begun_inside;
                 self.dispatch(a, now);
+                self.burst.run_inside = false;
             }
             Resolved::Pending => {
                 if pending == 0 {

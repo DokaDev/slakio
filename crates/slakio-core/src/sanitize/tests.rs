@@ -150,6 +150,43 @@ fn invisible_and_blank_looking_characters_go() {
 }
 
 #[test]
+fn composer_text_drops_controls_and_bidi_keeps_newlines_and_expands_tabs() {
+    let cases = [
+        ("a\x1b[31;1mb\x1b[0m", "ab"),
+        ("a\x1b]0;title\x07b", "ab"),
+        ("a\x1b]52;c;ZXZpbA==\x1b\\b", "ab"),
+        ("bell\x07", "bell"),
+        ("nul\0l", "null"),
+        ("c1\u{80}\u{9c}\u{8d}", "c1"),
+        ("del\x7f", "del"),
+        ("invoice_\u{202E}fdp.exe", "invoice_fdp.exe"),
+        ("\u{2066}isolated\u{2069}", "isolated"),
+        ("one\r\ntwo\rthree", "one\ntwo\nthree"),
+        ("one\ntwo", "one\ntwo"),
+        ("c1\tc2", "c1    c2"),
+        ("icon\u{E000}\u{F02DC}\u{FFFE}", "icon"),
+        ("\u{D55C}\u{AE00} \u{1F469}\u{200D}\u{1F4BB}", "\u{D55C}\u{AE00} \u{1F469}\u{200D}\u{1F4BB}"),
+    ];
+    for (typed, kept) in cases {
+        assert_eq!(sanitize_composer(typed).as_str(), kept, "{typed:?}");
+    }
+    // What the composer keeps never holds a mark of something dropped.
+    assert!(!sanitize_composer("a\0\x01\x7f\u{85}\u{9f}\u{E000}b").as_str().contains('\u{FFFD}'));
+    // Other text is still marked where something was.
+    assert_eq!(block("a\0b"), "a\u{FFFD}b");
+}
+
+#[test]
+fn composer_text_past_its_limit_is_cut_without_a_mark() {
+    let long = "a".repeat(BLOCK_MAX_CHARS + 5);
+    let kept = sanitize_composer(&long).into_string();
+    assert_eq!(kept.chars().count(), BLOCK_MAX_CHARS);
+    assert!(kept.chars().all(|c| c == 'a'), "nothing the user did not type");
+    // Other text is still marked where it was cut.
+    assert!(block(&long).ends_with(CUT), "a mark where remote text was cut");
+}
+
+#[test]
 fn hebrew_and_arabic_mark_floods_are_cut_to_two_marks() {
     let hebrew = format!("\u{05D0}{}", "\u{05B8}\u{0591}".repeat(200));
     assert_eq!(line(&hebrew), "\u{05D0}\u{05B8}\u{0591}");
@@ -253,6 +290,14 @@ proptest! {
         prop_assert_eq!(line(&l), l.clone());
         let b = block(&s);
         prop_assert_eq!(block(&b), b);
+    }
+
+    #[test]
+    fn composer_text_holds_the_invariants_and_marks_nothing(s in hostile_text()) {
+        let out = sanitize_composer(&s).into_string();
+        check(&out, true);
+        prop_assert!(out.matches('\u{FFFD}').count() <= s.matches('\u{FFFD}').count(), "{:?}", out);
+        prop_assert_eq!(sanitize_composer(&out).into_string(), out.clone());
     }
 
     #[test]

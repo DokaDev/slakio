@@ -22,7 +22,7 @@ expression: s.d.snap()
 │   # long-threads           ││     ⇩ Q3-report.pdf  PDF · 1.2 MB              │
 │                            ││     ⇩ login-screen.png  PNG · 346 KB           │
 │ ▾ Channels                 ││     ⇗ Shared plan  Google Docs · not on Slack  │
-│   # announcements          │├─ Message #deploys ─────────────────────────────┤
+│   # announcements          │├─ Message #deploys · A company ─────────────────┤
 │   # design-review          ││ › Read only: nothing can be sent               │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #deploys          │ j/k move · Enter download │ read only

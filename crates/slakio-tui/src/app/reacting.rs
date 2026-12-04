@@ -132,7 +132,7 @@ impl App {
 
     /// Add (`add`) or remove the user's reaction `name` on the message at `ts` of pane `pane`:
     /// sent once, drawn at once. Nothing is sent, and the status line says why, while reactions
-    /// may not be sent ([`App::writes_allowed`]), for a name Slack would not take as the
+    /// may not be sent ([`App::reactions_allowed`]), for a name Slack would not take as the
     /// workspace's ([`sendable`]), or while one on the same message and emoji is on its way or
     /// not settled. `true` when the screen changed.
     pub(crate) fn react_to(&mut self, pane: PaneId, ts: Ts, name: EmojiName, add: bool, now: Instant) -> bool {
@@ -143,7 +143,7 @@ impl App {
 
     /// [`App::react_to`] for `key`, from pane `pane` (showing `target`).
     fn send_reaction(&mut self, key: Key, pane: PaneId, target: Target, add: bool, now: Instant) -> bool {
-        if !self.writes_allowed() {
+        if !self.reactions_allowed() {
             self.warn(self.writes_off_why(), now);
             return true;
         }

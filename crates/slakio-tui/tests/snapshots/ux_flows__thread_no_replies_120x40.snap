@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/ux_flows.rs
-assertion_line: 224
 expression: "demo::mask_hangul(&s)"
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────┬ ▌⤷ Thread · #backend ────────── × ╮
@@ -39,7 +38,7 @@ expression: "demo::mask_hangul(&s)"
 │   # feed-design-83         ││                                                    │                                   │
 │   # feed-draft-142         ││▎SR  Sam Rivera  07:14          👍 👀 ✅ [+] > ...  │                                   │
 │   # feed-draft-58          ││▎    Meeting moved to 3pm                           │                                   │
-│   # feed-draft-84          │├─ Message #backend ─────────────────────────────────┼─ Reply ───────────────────────────┤
+│   # feed-draft-84          │├─ Message #backend · A company ─────────────────────┼─ Reply in thread · #backend · A…──┤
 │   # feed-index-199      2  ││ › Press i to write                                 │ › Press i to reply                │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────┴───────────────────────────────────╯
  NORMAL  ▌A company › #backend › ⤷ Thread              │ i reply · k messages · Esc main · Ctrl+W close · ? help │ demo

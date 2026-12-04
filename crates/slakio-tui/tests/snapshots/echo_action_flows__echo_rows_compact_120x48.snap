@@ -1,0 +1,52 @@
+---
+source: crates/slakio-tui/tests/echo_action_flows.rs
+expression: s.d.snap()
+---
+╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────────────────────────────────────────╮
+│▎Home                   @24 ││ ＊ ＊＊＊        PR is up                                                        05:31 │
+│ DMs                    ●11 ││                                                                                        │
+│ Activity               @36 ││ MK Minsu Kim     For staging latency tomorrow index after staging                05:43 │
+│ Files                      ││                                                                                        │
+│ To-dos                   6 ││ DY Dana Yoon     see https://docs.example.com/runbooks/latency                   05:48 │
+├─▾──────────────────────────┤│                                                                                        │
+│ ▾ Starred                  ││ JP Jiho Park     Meeting for staging please someone someone on maybe timeout     05:51 │
+│▎  # backend                ││                  retry a we design can sprint production                               │
+│   # incidents           3  ││                                                                                        │
+│                            ││ JH Jiwon Han     Rolling back                                                    05:58 │
+│ ▾ Ops                      ││                                                                                        │
+│   # deploys                ││ HJ Hyunwoo Jung  Schema production after invoice cache is should                 06:05 │
+│   # alerts                 ││                                                                                        │
+│   ⌗ partner-shared         ││ KN Kate Nam      Suspect the DB pool 🎉                                          06:13 │
+│   # hostile-strings        ││                                                                                        │
+│   # big-history            ││ LJ Lily Jeon     Dashboard schema budget draft please is now waiting fine a      06:19 │
+│   # long-threads           ││                  lunch production someone cache release done                           │
+│                            ││                                                                                        │
+│ ▾ Channels                 ││ KN Kate Nam      Check a customer should maybe                                   06:26 │
+│   # announcements          ││                                                                                        │
+│   # design-review          ││ MJ Mia Jang      Budget metrics merge design rollback alert alert should draft   06:35 │
+│   # feed-alert-134         ││                  after alert on staging tomorrow                                       │
+│   # feed-alert-8           ││                                                                                        │
+│   # feed-budget-162        ││ TK Tom Ko        On waiting migration someone index can staging should           06:41 │
+│   # feed-budget-33         ││                                                                                        │
+│   # feed-build-50          ││ KN Kate Nam      Production roadmap customer build alert now latency fine review 06:51 │
+│   # feed-cache-119         ││                  latency roadmap broken should for                                     │
+│   # feed-customer-161      ││                                                                                        │
+│   # feed-customer-167   1  ││ ＊ ＊＊＊        Confirmed                                                       06:59 │
+│   # feed-dashboard-22      ││                                                                                        │
+│   # feed-dashboard-41      ││ KN Kate Nam      Ticket review pager pager production on build alert the on      07:05 │
+│   # feed-design-34         ││                  draft                                                                 │
+│   # feed-design-83         ││                                                                                        │
+│   # feed-draft-142         ││ SR Sam Rivera    Meeting moved to 3pm                                            07:14 │
+│   # feed-draft-58          ││                                                                                        │
+│   # feed-draft-84          ││ ───────────────────────────────────── 2030-03-17 ───────────────────────────────────── │
+│   # feed-index-199      2  ││ M  Me            Refused, and a longer text that wraps onto a second row of the        │
+│   # feed-index-39          ││                  pane                                                                  │
+│   # feed-index-5        1  ││                  Not sent: you are not in this conversation                            │
+│   # feed-invoice-16        ││                  Not known · Not sure it was sent · checking                           │
+│   # feed-invoice-168       ││                  Not placed · Sent                                                     │
+│   # feed-latency-144       ││                  Sent, waiting for its copy                                      17:47 │
+│   # feed-meeting-82        ││                  On its way · Sending…                                                 │
+│   # feed-merge-192         │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
+│   # feed-merge-54          ││ › Press i to write                                                                     │
+╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
+ NORMAL  ▌A company › #backend │ Not sure the message was sent: checking    │ i write · ? help · Space more │ writes on

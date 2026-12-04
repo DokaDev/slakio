@@ -22,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││                                                │
 │                            ││ DB  Deploy Bot app  07:50                      │
 │ ▾ Channels                 ││     Again is after broken index                │
-│   # announcements          │├─ Message #deploys ─────────────────────────────┤
+│   # announcements          │├─ Message #deploys · A company ─────────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #deploys │ Zoomed: z shows every pane again        │ demo

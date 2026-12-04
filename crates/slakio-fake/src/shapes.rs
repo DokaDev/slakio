@@ -289,8 +289,13 @@ fn history(world: &World, request: &Logged) -> Value {
     let Some(c) = channel(request).filter(|c| world.message_count(c) > 0) else {
         return json!({"ok": false, "error": "channel_not_found"});
     };
+    let Some(skip) = history_cursor(request) else {
+        return json!({"ok": false, "error": "invalid_cursor"});
+    };
     // Slack's bounds: after `oldest`, before `latest` (each message itself too when
-    // `inclusive`); of those the newest `limit`, and whether more are left within them.
+    // `inclusive`); of those the newest `limit` past the `skip` the pages before gave (the posts
+    // kept are put in front and the page cut from them, `posts::show`), and whether
+    // more are left within them.
     let inclusive = field(request, "inclusive").as_deref() == Some("true");
     let bound = |key: &str, past: bool| {
         let t = field(request, key).as_deref().and_then(ts_of)?;
@@ -298,11 +303,24 @@ fn history(world: &World, request: &Logged) -> Value {
     };
     let end = bound("latest", inclusive).unwrap_or_else(|| world.message_count(&c));
     let from = bound("oldest", !inclusive).unwrap_or(0);
-    let start = end.saturating_sub(limit(request, "limit")).max(from);
+    let start = end.saturating_sub(skip + limit(request, "limit")).max(from);
     let messages = (start..end).filter_map(|i| world.message(&c, i)).collect();
     let mut out = page(messages, start <= from);
     out["ok"] = json!(true);
     out
+}
+
+/// The cursor of a history page after the first: how many messages the pages before it gave,
+/// spelled as Slack's opaque cursors are.
+pub(crate) const HISTORY_CURSOR: &str = "aGlzdG9yeQ:";
+
+/// How many messages the pages before this `conversations.history` page gave (its `cursor`;
+/// none for the first): `None` for a cursor this fake never gave.
+pub(crate) fn history_cursor(request: &Logged) -> Option<usize> {
+    match field(request, "cursor").filter(|c| !c.is_empty()) {
+        None => Some(0),
+        Some(c) => c.strip_prefix(HISTORY_CURSOR)?.parse().ok(),
+    }
 }
 
 /// A thread, as Slack pages it: forward from its own message, `limit` at a time, the next page

@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/tab_flows.rs
-assertion_line: 65
 expression: d.snap()
 ---
 ╭ ▌A company ▾ · B @9 ───────╮ 1 #backend ×  2 #incidents ×
@@ -23,7 +22,7 @@ expression: d.snap()
 │   # long-threads           ││ MJ  Mia Jang  03:33                            │
 │                            ││     Budget invoice on is schema can on deploy  │
 │ ▾ Channels                 ││     check now release tracing on invoice       │
-│   # announcements          │├─ Message #incidents ───────────────────────────┤
+│   # announcements          │├─ Message #incidents · A company ───────────────┤
 │   # design-review          ││ › Press i to write                             │
 ╰────────────────────────────╯╰────────────────────────────────────────────────╯
  NORMAL  ▌A company › #incidents         │ i write · ? help · Space more │ demo

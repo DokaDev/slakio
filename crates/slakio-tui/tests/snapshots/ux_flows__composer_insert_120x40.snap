@@ -1,6 +1,5 @@
 ---
 source: crates/slakio-tui/tests/ux_flows.rs
-assertion_line: 229
 expression: s
 ---
 ╭ ▌A company ▾ · B @9 ───────╮╭ ▌#backend ─────────────────────────────────────────────────────────────────────────────╮
@@ -39,7 +38,7 @@ expression: s
 │   # feed-design-83         ││                                                                                        │
 │   # feed-draft-142         ││  SR   Sam Rivera  07:14                                                                │
 │   # feed-draft-58          ││       Meeting moved to 3pm                                                             │
-│   # feed-draft-84          │├─ Message #backend ─────────────────────────────────────────────────────────────────────┤
+│   # feed-draft-84          │├─ Message #backend · A company ─────────────────────────────────────────────────────────┤
 │   # feed-index-199      2  ││ › Hello there                                                                          │
 ╰────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────╯
- INSERT  ▌A company › #backend                                │ Enter send · Alt+Enter newline · Esc stop typing │ demo
+ INSERT  ▌A company › #backend                       │ Enter/Shift+Enter send · Ctrl+J newline · Esc stop typing │ demo
