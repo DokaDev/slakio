@@ -224,6 +224,9 @@ images, and settings. This README only lists what works; it will grow with each 
     line over it says where the message goes (`Message #general`, `Reply in thread · #general`,
     with the workspace when several are signed in, and `shared with another organisation` for
     a shared channel). `Enter` sends the message to Slack as you (in the demo it goes nowhere).
+    So does a click on `↵ Send` at the end of the composer's last row, there while it holds text
+    that may be sent (the same checks and questions; a click just as it shows or moves, or just
+    after the terminal gets the focus back, sends nothing).
     Under a thread pane's composer, `[ ] Also send to #general` (`Also send to the conversation`
     in a DM's thread): `Ctrl+T` there or a click on it turns it on (`[x]`), and the reply then
     shows in the conversation too, as Slack's "Also send to #channel" does; it is off again after
