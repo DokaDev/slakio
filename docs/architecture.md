@@ -510,9 +510,11 @@ the one that has the keyboard when it runs. The app checks, in order, that the c
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as
 sent (`outgoing::MESSAGE_MAX`: escaped, a broadcast word as Slack's sequence); else nothing is sent, the text stays and the status line says
-why. Then it asks, one dialog each and in this order: the first send in each workspace (a flag
-per team in `<state>/first-send/`, holding no text, written only after a yes, removed by `slakio
-logout`, never in the demo), a broadcast word (`@here`, `@channel`, `@everyone`;
+why. Then it asks, one dialog each and in this order: the first send of each account in each
+workspace (a flag per team and user, `<state>/first-send/<team>.<user>`, holding no text, written
+only after a yes and only while `workspaces.toml` names that team with that user, removed by
+`slakio logout`, never in the demo; a flag named by the team alone, from before, is never read),
+a broadcast word (`@here`, `@channel`, `@everyone`;
 `outgoing::widest`), and a send of a message Slack may already have: text an Edit took back
 from a message sent before, not known or not found: each such Edit remembers the text it took
 back and the draft's whole text right after it, and the draft asks when it sends as any text

@@ -233,8 +233,8 @@ images, and settings. This README only lists what works; it will grow with each 
     without bracketed paste sends pasted text as keys: then only up to three characters and an
     `Enter`, read together (as an input method commits a syllable), count as typing, never with
     another key (`Esc`, an arrow, `Ctrl+U`) or a click before the `Enter`. The first
-    `Enter` in each workspace asks once whether to send as you, naming the workspace (`slakio
-    logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
+    `Enter` asks once per account in each workspace whether to send as you, naming the workspace
+    (`slakio logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
     and only after a short pause, and `Esc` goes back to the text. Typing on (`y` or a Korean
     syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
