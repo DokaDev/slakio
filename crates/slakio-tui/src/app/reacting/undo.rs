@@ -36,7 +36,9 @@ impl App {
     /// the palette's entry (`anywhere`) for [`UNDO_FOR`]. Else the status line says there is
     /// nothing to undo, and nothing is sent.
     pub(crate) fn undo_reaction(&mut self, anywhere: bool, now: Instant) {
-        let shown = |a: &Self, u: &Undo| a.status.notice(now).is_some_and(|n| n.msg == u.msg);
+        // The words last for [`UNDO_SHOWN`]; so do those that a `u` was dropped, once.
+        let shown =
+            |a: &Self, u: &Undo| now < u.at + 2 * UNDO_SHOWN && a.status.notice(now).is_some_and(|n| n.msg == u.msg);
         let undo = self.reacting.undo.clone().filter(|u| {
             if anywhere {
                 now < u.at + UNDO_FOR
@@ -48,6 +50,13 @@ impl App {
             self.info(Msg::Label(Label::ReactNothingToUndo), now);
             return;
         };
+        if self.drops_write(now) {
+            // Its words are these now: `u` pressed again undoes it.
+            if let Some(u) = self.reacting.undo.as_mut() {
+                u.msg = Msg::Label(Label::WritePasted);
+            }
+            return;
+        }
         let sent = self.reacting.sent.len();
         self.send_reaction(u.key, u.pane, u.target, !u.add, now);
         // Sent: the undo is used (undoing it again is undoing the undo).

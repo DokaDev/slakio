@@ -229,9 +229,9 @@ impl App {
     }
 
     /// `item` sent (the user's own taken back, another one added), and the picker closed. From
-    /// pasted input nothing is sent and the picker stays ([`App::write_is_pasted`]).
+    /// pasted input nothing is sent and the picker stays ([`App::drops_write`]).
     fn pick_item(&mut self, item: Item, now: Instant) {
-        if self.write_is_pasted() {
+        if self.drops_write(now) {
             return;
         }
         let Some(pick) = self.reacting.pick.take() else { return };

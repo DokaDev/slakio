@@ -14,14 +14,22 @@
 //!
 //! A click on what writes (a Send button, a reaction chip, a quick reaction, the row under a
 //! thread's composer) and `Ctrl+T` look at pasted input ([`App::pasted_input`]): a burst that
-//! reads as pasted, holds a bracketed paste or more than [`HAND_EVENTS`] keys and pointer events,
-//! and every burst read within [`PASTE_TAIL`] of the end of such a one. It is kept apart from how an
+//! reads as pasted, holds a bracketed paste or more than [`HAND_EVENTS`] events, and every burst
+//! read within [`PASTE_TAIL`] of the end of such a one. It is kept apart from how an
 //! `Enter` reads: an `Enter` typed right after a bracketed paste sends.
 //!
-//! A key that writes (a reaction, its undo, a message sent again) is held to more
-//! ([`App::write_is_pasted`], asked where the write goes out): nothing is written from pasted
-//! input, nor once an event before it in its burst may have moved the keyboard there
-//! ([`strays`]) or did (out of the composer, into a popup). `m1` typed fast still reacts.
+//! A key that writes (a reaction, its undo, a message sent again) is judged where the write goes
+//! out ([`App::drops_write`]). It writes nothing
+//!
+//! * in a burst pasted on its own evidence (as above, but for the tail), or within
+//!   [`PASTE_TAIL`] of the end of one;
+//! * once an event before it in its burst may have moved the keyboard ([`strays`]) or did (out
+//!   of the composer, into a popup), or within [`STRAY_TAIL`] of the end of such a burst;
+//! * while bursts keep coming faster than a hand types ([`RUSH`]) after either.
+//!
+//! What a hand types meanwhile never makes that last longer, so steady typing writes again soon.
+//! Not told from typing: up to [`AROUND`] printable keys alone, and a paste the terminal hands
+//! over with longer pauses.
 //!
 //! When the Enter sends, the keys right after it that type a character outside ASCII (an input
 //! method's commit, which some terminals deliver after the Enter) join the text first, so they
@@ -49,10 +57,16 @@ use std::time::{Duration, Instant};
 pub(crate) const AROUND: usize = 3;
 /// A burst read this soon after a pasted one ran out is pasted text too.
 pub(crate) const PASTE_TAIL: Duration = Duration::from_millis(200);
-/// The most keys and pointer events a burst of a hand's holds: the loop reads as events come, so
-/// a hand's press or release comes with a few moves at most (more only when a stalled loop queued
-/// them: that click does nothing, and is clicked again); a paste of pointer bytes, or of keys
-/// that type nothing, fills its reads with many.
+/// After a burst that may have moved the keyboard, a key read this soon writes nothing: longer
+/// than the gaps a terminal leaves inside a short paste, shorter than a hand takes from `Esc`, a
+/// click or the key that opens a popup to the key that writes.
+const STRAY_TAIL: Duration = Duration::from_millis(40);
+/// The least time a hand takes for a key or a button (the fastest key repeat: 15 ms): bursts that
+/// come faster than this for each one they hold belong together.
+const RUSH: Duration = Duration::from_millis(10);
+/// The most events, of any kind, a burst of a hand's holds: the loop reads as events come, so a
+/// hand's press or release comes with a few moves at most (more only when a stalled loop queued
+/// them: that click does nothing, and is clicked again); a paste larger than one read fills it.
 const HAND_EVENTS: usize = 16;
 
 /// How a burst reads.
@@ -91,9 +105,21 @@ pub(crate) struct Burst {
     /// Keys typed in it closed a question whose yes sends ([`App::typed_on`]): an `Enter` in the
     /// composer after them is a new line.
     pub(crate) typed_on: bool,
-    /// An event of it that ran may have moved the keyboard ([`strays`]), or did: no key after it
-    /// writes ([`App::write_is_pasted`]).
+    /// An event of it that ran may have moved the keyboard ([`strays`]), or did: nothing after it
+    /// writes ([`App::drops_write`]).
     strayed: bool,
+    /// It is pasted on its own evidence, not only read soon after one that was.
+    evident: bool,
+    /// Its keys write nothing: it is `evident`, or was read before `held_until`.
+    held: bool,
+    /// Until when the keys of a burst write nothing ([`Burst::hold`]).
+    held_until: Option<Instant>,
+    /// It came right after the one before it, faster than a hand ([`RUSH`]).
+    rushed: bool,
+    /// When the last burst holding a key, a button or a paste was read, and how many it held.
+    last: Option<(Instant, u32)>,
+    /// The event running is a key.
+    by_key: bool,
     /// What is left of it to run.
     left: Left,
 }
@@ -107,6 +133,30 @@ struct Left {
     at: Option<Instant>,
     send_at: Option<usize>,
     from: Option<Target>,
+}
+
+impl Burst {
+    /// This burst of `events` was read at `now`: whether its keys may write.
+    fn judge(&mut self, events: &[Event], evident: bool, now: Instant) {
+        let acts = events.iter().filter(|ev| printable(ev) || strays(ev)).count() as u32;
+        self.evident = evident;
+        self.held = evident || self.held_until.is_some_and(|until| now <= until);
+        self.rushed = self.last.is_some_and(|(at, n)| now.saturating_duration_since(at) <= RUSH * n);
+        if acts > 0 {
+            self.last = Some((now, acts));
+        }
+    }
+
+    /// This burst ran out at `now`: how long the keys read after it write nothing. Only its own
+    /// evidence holds them for [`PASTE_TAIL`]; one held that a hand may have typed adds nothing.
+    fn hold(&mut self, now: Instant) {
+        let tail = match self.evident {
+            true => PASTE_TAIL,
+            false if self.strayed || (self.held && self.rushed) => STRAY_TAIL,
+            false => return,
+        };
+        self.held_until = self.held_until.max(Some(now + tail));
+    }
 }
 
 /// A key press (the only key events this app asks the terminal for).
@@ -202,13 +252,13 @@ impl App {
         debug_assert!(self.burst.left.events.is_empty(), "the burst before ran whole");
         let read = read(&events);
         self.begin_burst(read, now);
-        let pointer = events.iter().filter(|ev| matches!(ev, Event::Mouse(_))).count();
+        let evident =
+            read == Read::Paste || events.len() > HAND_EVENTS || events.iter().any(|ev| matches!(ev, Event::Paste(_)));
         let b = &mut self.burst;
+        b.judge(&events, evident, now);
         b.keys = events.iter().filter(|ev| press(ev).is_some()).count();
-        b.input_pasted = b.paste
-            || events.iter().any(|ev| matches!(ev, Event::Paste(_)))
-            || b.keys + pointer > HAND_EVENTS
-            || b.input_pasted_at.is_some_and(|at| now.saturating_duration_since(at) <= PASTE_TAIL);
+        b.input_pasted =
+            b.paste || evident || b.input_pasted_at.is_some_and(|at| now.saturating_duration_since(at) <= PASTE_TAIL);
         let send_at = match read {
             Read::SendAt(e) if !self.burst.paste => Some(e),
             _ => None,
@@ -236,7 +286,9 @@ impl App {
         left.send_at = left.send_at.and_then(|n| n.checked_sub(1));
         let changed = left.events.pop_front().map(|ev| {
             let (strays, place) = (strays(&ev), self.keys_go());
+            self.burst.by_key = matches!(ev, Event::Key(_));
             let changed = self.handle_one(ev, at);
+            self.burst.by_key = false;
             self.burst.strayed |= strays || place != self.keys_go();
             changed
         });
@@ -248,8 +300,9 @@ impl App {
             if self.burst.input_pasted {
                 self.burst.input_pasted_at = Some(now);
             }
-            (self.burst.paste, self.burst.input_pasted) = (false, false);
-            (self.burst.typed_on, self.burst.strayed) = (false, false);
+            self.burst.hold(now);
+            (self.burst.paste, self.burst.input_pasted, self.burst.typed_on) = (false, false, false);
+            (self.burst.strayed, self.burst.held) = (false, false);
         }
         changed
     }
@@ -262,20 +315,26 @@ impl App {
     }
 
     /// The input of the burst being handled is pasted: it reads as pasted, holds a bracketed
-    /// paste or more than [`HAND_EVENTS`] keys and pointer events, or was read within [`PASTE_TAIL`] of
-    /// the end of a burst of pasted input (a paste the terminal delivered in several reads, its
-    /// text cut short or none in it). A press on what writes (a Send button, a reaction chip, a
-    /// quick reaction) in it is never armed. An `Enter` does not look at it ([`Burst::paste`]).
+    /// paste or more than [`HAND_EVENTS`] events, or was read within [`PASTE_TAIL`] of the end of
+    /// a burst of pasted input (a paste the terminal delivered in several reads, its text cut
+    /// short or none in it). A press on what writes (a Send button, a reaction chip, a quick
+    /// reaction) in it is never armed. An `Enter` does not look at it ([`Burst::paste`]).
     pub(super) fn pasted_input(&self) -> bool {
         self.burst.input_pasted
     }
 
-    /// Nothing is written to Slack by the event running: its input is pasted
-    /// ([`App::pasted_input`]), or an event before it in its burst may have moved the keyboard or
-    /// did ([`Burst::strayed`]). Asked where a reaction goes out or a message is sent again,
-    /// whatever key asked for it; a popup asks first, to stay open for the key typed again.
-    pub(super) fn write_is_pasted(&self) -> bool {
-        self.burst.input_pasted || self.burst.strayed
+    /// The write the event running asks for is dropped, and the status line says so: it may come
+    /// from a paste (a key: [`Burst::held`]; a click: [`App::pasted_input`]), or an event before
+    /// it in its burst may have moved the keyboard ([`Burst::strayed`]). Asked where a reaction
+    /// goes out or a message is sent again, whatever asked for it; a popup asks first, to stay
+    /// open for the key typed again.
+    pub(super) fn drops_write(&mut self, now: Instant) -> bool {
+        let b = &self.burst;
+        let drops = b.strayed || if b.by_key { b.held } else { b.input_pasted };
+        if drops {
+            self.info(Msg::Label(Label::WritePasted), now);
+        }
+        drops
     }
 
     /// Where a key goes: its context, and whether the message menu takes it first.

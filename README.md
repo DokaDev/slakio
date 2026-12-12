@@ -227,11 +227,12 @@ images, and settings. This README only lists what works; it will grow with each 
     So does a click on `↵ Send` at the end of the composer's last row, there while it holds text
     that may be sent (the same checks and questions; a click just as it shows or moves, just
     after the terminal gets the focus back, read with pasted text or within 200 ms of it, among
-    more than 16 keys and pointer events, or in one piece with its release, as pasted bytes come, sends
-    nothing; nor does such a click on a reaction). Keys in pasted text never react, undo or send
-    a message again either: `m1` typed fast reacts, but not when read in one piece after a
-    click, `Esc`, a `Ctrl` key or the key that opened a menu, the emoji picker or the palette
-    (which stays open: press the key again).
+    more than 16 events, or in one piece with its release, as pasted bytes come, sends
+    nothing; nor does such a click on a reaction). Keys that look pasted do not react, undo or
+    send a message again: the status line says so, a menu, the emoji picker or the palette stays
+    open, and the key pressed again works. Keys typed by hand can look so too when slakio reads
+    several at once, as after a lag: `k k m1`, or an arrow and then `m1`. Not told from typing: a
+    paste of up to three letters or digits alone, and one the terminal hands over slowly.
     Under a thread pane's composer, while a reply may be sent, `[ ] Also send to #general`
     (`Also send to the DM` in a DM's or a group DM's thread): `Ctrl+T` there or a click on it
     turns it on (`[x]`) or off, and the status line says where the reply goes. On, the reply

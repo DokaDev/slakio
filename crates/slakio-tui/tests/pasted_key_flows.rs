@@ -1,7 +1,7 @@
-//! Keys that write, in pasted input, over a scripted backend: a short paste without bracketed
-//! paste that leaves the composer or opens a popup never reacts, undoes, picks an emoji or sends
-//! a message again with the keys after it. The same keys typed do, two of them read together, a
-//! key held and a Korean input source included.
+//! Keys that write, in pasted input, over a scripted backend: a paste without bracketed paste
+//! never reacts, undoes, picks an emoji or sends a message again, read in one piece or in
+//! several, and the status line says so. The same keys typed by hand do: fast, held, after a lag,
+//! and with a Korean input source.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -23,6 +23,9 @@ use slakio_tui::app::query::PaneKind;
 use slakio_tui::keymap::{Ctx, parse_keys};
 use std::time::Duration;
 
+/// What the status line says of a write dropped.
+const DROPPED: &str = "Looked like a paste, so nothing was sent";
+
 /// Longer than pasted input lasts, and than a row just changed or a question holds its keys.
 const LATER: Duration = Duration::from_millis(600);
 
@@ -37,6 +40,7 @@ fn reading() -> Scripted {
     open(&mut s, vec![("first", Vec::new()), ("hello", reactions(&["tada"]))]);
     s.d.app.select_message(1);
     s.d.screen();
+    s.d.now += LATER;
     s
 }
 
@@ -46,6 +50,7 @@ fn writing() -> Scripted {
     s.keys("i");
     assert!(s.d.app.typing_text(), "in the composer");
     s.d.screen();
+    s.d.now += LATER;
     s
 }
 
@@ -61,7 +66,8 @@ fn refused_row() -> Scripted {
     s.d.now += LATER;
     s.keys("G j j");
     assert!(s.d.app.selected_echo().is_some(), "the refused row is selected");
-    s.d.now += LATER;
+    // The warning that it was refused gone: it outweighs a notice.
+    s.d.now += Duration::from_secs(10);
     s
 }
 
@@ -98,6 +104,19 @@ fn read_together(s: &mut Scripted, events: Vec<Term>) {
     }
 }
 
+/// Each of `reads` read on its own, `gap` ms apart.
+fn read_apart(s: &mut Scripted, reads: Vec<Vec<Term>>, gap: u64) {
+    for read in reads {
+        s.d.now += Duration::from_millis(gap);
+        read_together(s, read);
+    }
+}
+
+/// One event a read.
+fn one_by_one(events: Vec<Term>) -> Vec<Vec<Term>> {
+    events.into_iter().map(|ev| vec![ev]).collect()
+}
+
 /// Keys in config notation, one event each.
 fn keys(notation: &str) -> Vec<Term> {
     parse_keys(notation).expect("keys").into_iter().map(|k| Term::Key(k.to_event())).collect()
@@ -114,103 +133,111 @@ fn click(b: MouseButton, (column, row): (u16, u16)) -> Vec<Term> {
     vec![at(MouseEventKind::Down(b)), at(MouseEventKind::Up(b))]
 }
 
+/// The pointer moving over the messages.
+fn moved() -> MouseEvent {
+    MouseEvent { kind: MouseEventKind::Moved, column: 60, row: 8, modifiers: KeyModifiers::NONE }
+}
+
 /// A cell of message `i` of the conversation, as drawn.
 fn message_at(s: &Scripted, i: usize) -> (u16, u16) {
     let rows = s.d.pane(PaneKind::Conversation).expect("a pane").drawn_rows();
     (60, rows.into_iter().find(|r| r.0 == i).expect("the message drawn").1)
 }
 
-#[test]
-fn a_click_on_a_message_then_m1_read_together_writes_nothing() {
-    let mut s = writing();
-    let at = message_at(&s, 0);
-    read_together(&mut s, [click(MouseButton::Left, at), keys("m 1")].concat());
-    assert_eq!(writes(&s), 0);
-    // The same keys typed after it do.
-    s.d.now += LATER;
-    s.keys("m 1");
-    assert_eq!(writes(&s), 1);
+type Start = fn() -> Scripted;
+
+/// What a short paste brings: what it does first, then the keys that would write.
+fn short_pastes() -> Vec<(&'static str, Start, Vec<Term>, &'static str)> {
+    let s = writing();
+    let (first, hello) = (message_at(&s, 0), message_at(&s, 1));
+    vec![
+        ("out of the composer by a click", writing as Start, click(MouseButton::Left, first), "m 1"),
+        ("the menu by a click", writing, click(MouseButton::Right, hello), "1"),
+        ("out of the composer by a chord", writing, keys("ctrl+c"), "m 1"),
+        ("out of the composer by Esc", writing, keys("esc"), "m 1"),
+        ("the menu", reading, keys("m m"), "1"),
+        ("the menu of a row not sent", refused_row, keys("m m"), "s"),
+        ("the emoji picker", reading, keys("e"), "enter"),
+        ("the palette's undo", reacted, keys(": u n"), "enter"),
+    ]
 }
 
 #[test]
-fn a_right_click_then_a_menu_key_read_together_writes_nothing_and_the_menu_stays() {
-    let mut s = writing();
-    let at = message_at(&s, 1);
-    read_together(&mut s, [click(MouseButton::Right, at), keys("1")].concat());
-    assert_eq!(writes(&s), 0);
-    assert!(s.d.app.message_menu().is_some(), "the menu takes the next key");
-    s.d.now += LATER;
-    s.keys("1");
-    assert_eq!(writes(&s), 1);
-}
-
-#[test]
-fn ctrl_c_or_esc_then_m1_read_together_in_the_composer_writes_nothing() {
-    for leave in ["ctrl+c", "esc"] {
-        let mut s = writing();
-        read_together(&mut s, keys(&format!("{leave} m 1")));
-        assert!(!s.d.app.typing_text(), "{leave}: out of the composer");
-        assert_eq!(writes(&s), 0, "{leave}");
+fn a_short_paste_writes_nothing_in_one_read_and_the_same_key_typed_later_does() {
+    for (what, start, first, then) in short_pastes() {
+        let mut s = start();
+        let sent = writes(&s);
+        read_together(&mut s, [first, keys(then)].concat());
+        assert_eq!(writes(&s), sent, "{what}");
+        assert!(s.d.status_line().contains(DROPPED), "{what}: {}", s.d.status_line());
+        // Whatever it opened is still there for the key.
         s.d.now += LATER;
-        s.keys("m 1");
-        assert_eq!(writes(&s), 1, "{leave}: typed, it reacts");
+        s.keys(then);
+        assert_eq!(writes(&s), sent + 1, "{what}: typed later");
+    }
+}
+
+#[test]
+fn a_short_paste_split_over_reads_writes_nothing() {
+    for gap in [2, 10] {
+        for (what, start, first, then) in short_pastes() {
+            let mut s = start();
+            let sent = writes(&s);
+            read_apart(&mut s, vec![first.clone(), keys(then)], gap);
+            assert_eq!(writes(&s), sent, "{what}: two reads, {gap} ms apart");
+            let mut s = start();
+            read_apart(&mut s, one_by_one([first, keys(then)].concat()), gap);
+            assert_eq!(writes(&s), sent, "{what}: a read for each, {gap} ms apart");
+        }
+        // Longer than the hold after a popup opens, each key right after the one before.
+        let mut s = reading();
+        read_apart(&mut s, one_by_one([text(":react rocket"), keys("enter")].concat()), gap);
+        assert_eq!(writes(&s), 0, "a line, {gap} ms a key");
+    }
+}
+
+#[test]
+fn the_same_keys_typed_fast_by_hand_write() {
+    // [`demo::KEY`] apart: 50 ms.
+    for (what, start, first, then) in short_pastes() {
+        let mut s = start();
+        let sent = writes(&s);
+        read_apart(&mut s, one_by_one(first), 50);
+        s.keys(then);
+        assert_eq!(writes(&s), sent + 1, "{what}");
     }
 }
 
 #[test]
 fn no_key_that_writes_does_in_pasted_input() {
-    type Start = fn() -> Scripted;
-    // What was open before, the keys, and what brings them in as no person's.
-    let cases: &[(&str, Start, &str)] = &[
-        ("a quick reaction", reading, "m 1"),
-        ("the undo", reacted, "u"),
-        ("the undo under m", reacted, "m u"),
-        ("a row sent again", refused_row, "m s"),
+    let cases: &[(&str, Start, &str, &[&str])] = &[
+        ("a quick reaction", reading, "m 1", &["f9", "tab shift+tab", "k j k j", "k k k k j"]),
+        ("the undo", reacted, "u", &["f9", "tab shift+tab", "k j k j"]),
+        ("the undo under m", reacted, "m u", &["f9", "tab shift+tab", "k j k j"]),
+        ("a row sent again", refused_row, "m s", &["f9", "tab shift+tab"]),
     ];
-    for (what, start, typed) in cases {
-        for before in ["f9", "tab shift+tab", "j j j j", "k k k k j"] {
+    for (what, start, typed, pasted) in cases {
+        for before in *pasted {
             let mut s = start();
             let sent = writes(&s);
             read_together(&mut s, keys(&format!("{before} {typed}")));
             assert_eq!(writes(&s), sent, "{what} after {before}");
+            // Control: what comes before it leaves the key what to write to.
+            let mut s = start();
+            s.keys(before);
+            s.keys(typed);
+            assert_eq!(writes(&s), sent + 1, "{what} after {before}, typed");
         }
         let mut s = start();
         let sent = writes(&s);
         read_together(&mut s, vec![Term::Paste("x".to_string())]);
         s.keys(typed);
         assert_eq!(writes(&s), sent, "{what} right after a bracketed paste");
-        // Control: typed, it writes.
-        let mut s = start();
-        let sent = writes(&s);
-        s.keys(typed);
-        assert_eq!(writes(&s), sent + 1, "{what} typed");
     }
 }
 
 #[test]
-fn a_popup_takes_no_key_that_writes_from_the_read_that_opened_it_and_stays_open() {
-    type Start = fn() -> Scripted;
-    let cases: &[(&str, Start, &str, &str, Ctx)] = &[
-        ("the menu", reading, "m m", "1", Ctx::PaneNormal),
-        ("the menu of a row not sent", refused_row, "m m", "s", Ctx::PaneNormal),
-        ("the emoji picker", reading, "e", "enter", Ctx::EmojiPick),
-        ("the palette's undo", reacted, ": u n", "enter", Ctx::CommandLine),
-    ];
-    for (what, start, opens, writing, ctx) in cases {
-        let mut s = start();
-        let sent = writes(&s);
-        read_together(&mut s, [keys(opens), keys(writing)].concat());
-        assert_eq!(writes(&s), sent, "{what}: read together");
-        assert_eq!(s.d.app.key_context(), *ctx, "{what}: stays");
-        assert_eq!(s.d.app.message_menu().is_some(), *ctx == Ctx::PaneNormal, "{what}: stays");
-        s.d.now += LATER;
-        s.keys(writing);
-        assert_eq!(writes(&s), sent + 1, "{what}: typed then, it writes");
-    }
-}
-
-#[test]
-fn react_and_unreact_typed_whole_in_one_read_write_nothing_and_typed_do() {
+fn a_whole_command_pasted_writes_nothing_and_an_enter_typed_then_runs_it() {
     let mut s = reading();
     for (line, sent) in [(":react rocket", 1), (":unreact rocket", 2)] {
         read_together(&mut s, [text(line), keys("enter")].concat());
@@ -225,15 +252,102 @@ fn react_and_unreact_typed_whole_in_one_read_write_nothing_and_typed_do() {
 }
 
 #[test]
-fn a_read_packed_with_chords_keeps_the_keys_read_right_after_it_from_writing() {
-    let mut s = writing();
-    read_together(&mut s, vec![keys("ctrl+c").remove(0); 30]);
-    s.d.now += Duration::from_millis(5);
-    read_together(&mut s, keys("m 1"));
-    assert_eq!(writes(&s), 0, "a paste read in two pieces");
+fn a_long_paste_read_in_pieces_writes_nothing_to_its_end() {
+    // A first read that shows it is a paste, then small ones that do not, for 600 ms.
+    for gap in [2, 10] {
+        let mut s = reading();
+        read_together(&mut s, text("kkkk"));
+        read_apart(&mut s, vec![keys("m 1 k"); 600 / gap as usize], gap);
+        assert_eq!(writes(&s), 0, "{gap} ms apart");
+        s.d.now += LATER;
+        s.keys("m 1");
+        assert_eq!(writes(&s), 1, "typed later");
+    }
+}
+
+#[test]
+fn a_read_packed_with_events_of_any_kind_is_pasted_input() {
+    let resize = Term::Resize(120, 40);
+    for filler in [keys("ctrl+c").remove(0), Term::FocusGained, resize] {
+        let mut s = writing();
+        read_together(&mut s, [keys("ctrl+c"), vec![filler.clone(); 30]].concat());
+        // Past the hold of a key that left the composer: the read itself shows the paste.
+        s.d.now += Duration::from_millis(100);
+        read_together(&mut s, keys("m 1"));
+        assert_eq!(writes(&s), 0, "{filler:?}");
+        s.d.now += LATER;
+        read_together(&mut s, keys("m 1"));
+        assert_eq!(writes(&s), 1, "{filler:?}: typed later");
+    }
+}
+
+#[test]
+fn typing_on_after_a_lag_writes() {
+    // The first letters of a command read together after a lag, the rest typed on.
+    for gap in [30, 80, 120, 180] {
+        let mut s = reading();
+        s.keys(":");
+        s.d.now += LATER;
+        read_together(&mut s, text("reac"));
+        read_apart(&mut s, one_by_one([text("t rocket"), keys("enter")].concat()), gap);
+        assert_eq!(writes(&s), 1, "{gap} ms a key");
+    }
+    // A key held through a lag, at two repeat rates, then a reaction.
+    for gap in [15, 30] {
+        let mut s = reading();
+        read_together(&mut s, keys("k k k k k k"));
+        read_apart(&mut s, vec![keys("k"); 40], gap);
+        read_apart(&mut s, one_by_one(keys("m 1")), 30);
+        assert_eq!(writes(&s), 1, "held, {gap} ms a key");
+    }
+    // A paste, then the pointer moving on.
+    let mut s = reading();
+    read_together(&mut s, vec![Term::Paste("x".to_string())]);
+    read_apart(&mut s, vec![vec![Term::Mouse(moved())]; 50], 100);
+    read_apart(&mut s, one_by_one(keys("m 1")), 50);
+    assert_eq!(writes(&s), 1, "after the pointer moved for 5 s");
+}
+
+#[test]
+fn a_write_dropped_is_said_once_and_the_undo_still_works() {
+    // Pasted keys that write nothing say nothing: the words of the last reaction stay.
+    let mut s = reacted();
+    read_together(&mut s, keys("k k k k"));
+    assert!(s.d.status_line().contains("u undo"), "{}", s.d.status_line());
+    // A reaction dropped replaces them.
     s.d.now += LATER;
-    read_together(&mut s, keys("m 1"));
-    assert_eq!(writes(&s), 1, "typed later");
+    read_together(&mut s, keys("k k k k m 2"));
+    assert_eq!(writes(&s), 1);
+    let line = s.d.status_line();
+    assert!(line.contains(DROPPED) && !line.contains("u undo"), "{line}");
+    // An undo dropped: pressed again, it undoes, once.
+    let mut s = reacted();
+    read_together(&mut s, keys("f9 u"));
+    assert_eq!(writes(&s), 1);
+    assert!(s.d.status_line().contains(DROPPED), "{}", s.d.status_line());
+    s.d.now += LATER;
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "pressed again");
+    answer_all(&mut s);
+    // Long after the reaction it does not, whatever was dropped meanwhile.
+    let mut s = reacted();
+    read_together(&mut s, keys("f9 u"));
+    s.d.now += Duration::from_secs(12);
+    read_together(&mut s, keys("f9 m 2"));
+    s.d.now += LATER;
+    s.keys("u");
+    assert_eq!(writes(&s), 1, "too late");
+}
+
+#[test]
+fn the_menus_emoji_picker_opens_from_keys_read_together_and_picks_nothing_then() {
+    let mut s = reading();
+    read_together(&mut s, keys("m m e enter"));
+    assert_eq!(s.d.app.key_context(), Ctx::EmojiPick, "it only opens");
+    assert_eq!(writes(&s), 0);
+    s.d.now += LATER;
+    s.keys("enter");
+    assert_eq!(writes(&s), 1);
 }
 
 #[test]
@@ -263,8 +377,7 @@ fn keys_typed_fast_held_or_with_a_korean_input_source_still_write() {
     read_together(&mut s, keys("m 1"));
     assert_eq!(writes(&s), 1, "m1 read together");
     let mut s = reading();
-    let moved = MouseEvent { kind: MouseEventKind::Moved, column: 60, row: 8, modifiers: KeyModifiers::NONE };
-    read_together(&mut s, [vec![Term::Mouse(moved); 3], keys("m 1")].concat());
+    read_together(&mut s, [vec![Term::Mouse(moved()); 3], keys("m 1")].concat());
     assert_eq!(writes(&s), 1, "the pointer moving");
     // Moving to a message, then reacting.
     let mut s = reading();

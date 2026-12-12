@@ -134,9 +134,9 @@ impl App {
     /// conversation too goes there too again): at once when Slack refused it; when Slack does
     /// not show it, once asked (it may have it after all). A word in it that notifies everyone
     /// asks first again, as for any message sent: without its yes nothing goes. Nothing goes from
-    /// pasted input ([`App::write_is_pasted`]).
+    /// pasted input ([`App::drops_write`]).
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
-        if self.write_is_pasted() {
+        if self.drops_write(now) {
             return;
         }
         let Some(e) = self.sending.echoes.get(client) else { return };

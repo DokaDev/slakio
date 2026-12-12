@@ -7,9 +7,9 @@
 //! With the mouse: a release over the row pressed runs it, a press outside closes it; a row that
 //! sends something follows the chips' guards ([`crate::app::mouse::chips`]): not just after the
 //! terminal got the focus back, not the first press after a long idle, not let go in the read of
-//! its press or in pasted input ([`App::released_apart`]); so does a key on such a row, which does
-//! nothing in pasted input or in the read that opened the menu ([`App::write_is_pasted`]). The terminal losing the
-//! focus closes it. It takes the keys before any context, as the list of files does
+//! its press or in pasted input ([`App::released_apart`]); and a key on such a row does nothing in
+//! pasted input or right as the menu opens ([`App::drops_write`]). The terminal losing the focus
+//! closes it. It takes the keys before any context, as the list of files does
 //! ([`crate::app::files`]), so a Korean input source's jamo work too. On the row of a message
 //! sent from here it lists that row's actions instead ([`MenuOn::Echo`]).
 use super::{App, MENU, MessageAction, QUICK, offered};
@@ -210,7 +210,9 @@ impl App {
             _ => m.items.iter().position(|a| self.menu_key_of(a.action) == Some(key)),
         };
         if let Some(i) = row {
-            if m.items.get(i).is_some_and(|a| a.write) && self.write_is_pasted() {
+            // The emoji picker's row only opens it: the picker holds its own keys.
+            let writes = |a: &&MessageAction| a.write && a.action != Action::Pane(PaneAction::EmojiPick);
+            if m.items.get(i).is_some_and(writes) && self.drops_write(now) {
                 self.menu = Some(m);
                 return;
             }
