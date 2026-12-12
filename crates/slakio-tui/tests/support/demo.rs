@@ -23,6 +23,9 @@ pub struct Demo {
     pub now: Instant,
 }
 
+/// From one key to the next, typed fast by hand: keys read closer together may be a paste.
+pub const KEY: std::time::Duration = std::time::Duration::from_millis(50);
+
 impl Demo {
     pub fn new(w: u16, h: u16) -> Self {
         Self::with(w, h, Lang::En, Settings::default())
@@ -44,9 +47,10 @@ impl Demo {
         slakio_tui::exchange::exchange(&mut self.app, &mut self.backend, self.now);
     }
 
-    /// Press keys written in config notation (`space w h`, `G`, `ctrl+l`).
+    /// Press keys written in config notation (`space w h`, `G`, `ctrl+l`), [`KEY`] apart.
     pub fn keys(&mut self, notation: &str) {
         for k in parse_keys(notation).unwrap() {
+            self.now += KEY;
             self.app.handle_event(Event::Key(k.to_event()), self.now);
         }
         self.pump();
@@ -175,10 +179,11 @@ impl Demo {
         self.app.focus_list_row(at);
     }
 
-    /// Type text as key presses (what an IME's commits arrive as).
+    /// Type text as key presses (what an IME's commits arrive as), [`KEY`] apart.
     pub fn type_text(&mut self, text: &str) {
         use ratatui::crossterm::event::{KeyCode, KeyEvent};
         for c in text.chars() {
+            self.now += KEY;
             let ev = Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
             self.app.handle_event(ev, self.now);
         }

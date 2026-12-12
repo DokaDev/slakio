@@ -798,6 +798,7 @@ fn m_s_acts_only_on_the_selected_failed_echo_and_has_the_first_key_guard() {
     assert_eq!((all.len(), all[2].client), (3, one));
     // Right after a row changed: dropped (one is refused again just now).
     answer_post(&mut s, not_in(), None);
+    let refused_again = s.d.now;
     s.keys("k");
     assert_eq!(s.d.app.selected_echo(), Some(two));
     s.keys("m s");
@@ -805,6 +806,7 @@ fn m_s_acts_only_on_the_selected_failed_echo_and_has_the_first_key_guard() {
     assert_eq!((all.len(), all[3].client), (4, two), "two was refused long ago");
     s.keys("k");
     assert_eq!(s.d.app.selected_echo(), Some(one));
+    s.d.now = refused_again;
     s.keys("m s");
     assert_eq!(posts(&s).len(), 4, "one changed a moment ago");
     s.d.now += HOLD;

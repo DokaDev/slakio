@@ -58,7 +58,9 @@ fn gg_again_and_again_asks_one_page_at_a_time_and_paced() {
     let mut s = big();
     let first = loaded(&s);
     // Fifty `gg` at once, every page answered at once: one page, not fifty.
+    let at = s.d.now;
     for _ in 0..50 {
+        s.d.now = at;
         s.keys("g g");
         answer_older(&mut s);
     }
@@ -66,7 +68,7 @@ fn gg_again_and_again_asks_one_page_at_a_time_and_paced() {
     assert_eq!(loaded(&s), first + 200);
     // A minute of `gg` every 100 ms: at most one page per pace step, never a burst.
     for _ in 0..600 {
-        s.d.now += Duration::from_millis(100);
+        // The two keys take the 100 ms.
         s.keys("g g");
         answer_older(&mut s);
     }
