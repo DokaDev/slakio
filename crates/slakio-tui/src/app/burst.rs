@@ -72,8 +72,8 @@ const HAND_EVENTS: usize = 16;
 /// How soon after the key that wrote (or the last one dropped since) the same key is still held:
 /// terminals repeat a held key as presses, first after a delay (about half a second by default,
 /// on every system), then many times a second. Each is dropped, so it writes once and what is
-/// under a popup that closed never takes it; the same key after a pause this long, or any other
-/// key, is the user's again.
+/// under a popup that closed never takes it; the same key after a pause this long, another key or
+/// a click is the user's again.
 const HELD_KEY: Duration = Duration::from_millis(700);
 
 /// How a burst reads.
@@ -351,24 +351,30 @@ impl App {
     /// The input of the burst being handled is pasted: it reads as pasted, holds a bracketed
     /// paste or more than [`HAND_EVENTS`] events, or may be the rest of such a paste the terminal
     /// delivered in several reads ([`Burst::judge`]): within [`PASTE_TAIL`] of it, longer while
-    /// reads come faster than a hand's, or with a button among other events. A press on what writes (a Send button, a reaction chip, a quick
-    /// reaction) in it is never armed. An `Enter` does not look at it ([`Burst::paste`]).
+    /// reads come faster than a hand's, or with a button among other events. A press on what
+    /// writes (a Send button, a reaction chip, a quick reaction) in it is never armed. An `Enter`
+    /// does not look at it ([`Burst::paste`]).
     pub(super) fn pasted_input(&self) -> bool {
         self.burst.input_pasted
     }
 
-    /// The input of the burst being handled may be pasted, as a click that can post a message
-    /// takes it: [`App::pasted_input`], or read within [`PASTE_TAIL`] of any read of such input,
+    /// The input of the burst being handled may be pasted, as a click that can post a message, or
+    /// what changes where one goes (the row under a thread's composer, `Ctrl+T`), takes it:
+    /// [`App::pasted_input`], or read within [`PASTE_TAIL`] of any read of such input,
     /// whatever it holds. A hand that never rests on its way from a paste to the button cannot be
     /// told from a paste handed over slowly: its click is ignored until the pointer rested.
-    fn pasted_post(&self) -> bool {
+    pub(super) fn pasted_post(&self) -> bool {
         let b = &self.burst;
         b.input_pasted || b.paste || b.chained
     }
 
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
-    /// could post a message there ([`App::posts_at`]), which the status line says.
+    /// could post a message there ([`App::posts_at`]), which the status line says. One that
+    /// cannot be pasted lets the key that wrote write again ([`App::key_held`]).
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
+        if !self.pasted_post() && !self.burst.strayed {
+            self.burst.wrote = None;
+        }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {
             self.info(Msg::Label(Label::WritePastedClick), now);
@@ -411,8 +417,8 @@ impl App {
         }
     }
 
-    /// `key`, at `now`, is the one that wrote, still held: dropped. Any other key, or the same
-    /// one after [`HELD_KEY`], ends that.
+    /// `key`, at `now`, is the one that wrote, still held: dropped. Any other key, the same one
+    /// after [`HELD_KEY`], or a hand's click ([`App::drops_button`]) ends that.
     pub(super) fn key_held(&mut self, key: KeyChord, now: Instant) -> bool {
         let held = self.burst.wrote.is_some_and(|(k, at)| k == key && now.saturating_duration_since(at) < HELD_KEY);
         self.burst.wrote = held.then_some((key, now));

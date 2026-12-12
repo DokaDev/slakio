@@ -36,7 +36,8 @@ impl App {
     /// the palette's entry (`anywhere`) for [`UNDO_FOR`]. Else the status line says there is
     /// nothing to undo, and nothing is sent.
     pub(crate) fn undo_reaction(&mut self, anywhere: bool, now: Instant) {
-        // The words last for [`UNDO_SHOWN`]; so do those that a write was dropped meanwhile, once.
+        // The words last for [`UNDO_SHOWN`]; so do those that a write was dropped, meanwhile or once
+        // they went.
         let shown =
             |a: &Self, u: &Undo| now < u.at + 2 * UNDO_SHOWN && a.status.notice(now).is_some_and(|n| n.msg == u.msg);
         let undo = self.reacting.undo.clone().filter(|u| {

@@ -25,7 +25,7 @@ use slakio_tui::keymap::{Ctx, parse_keys};
 use std::time::Duration;
 
 /// What the status line says of a write dropped.
-const DROPPED: &str = "Looked like a paste";
+const DROPPED: &str = "Looked like a paste: not sent";
 
 /// Longer than pasted input lasts, and than a row just changed or a question holds its keys.
 const LATER: Duration = Duration::from_millis(600);
@@ -494,6 +494,38 @@ fn the_same_key_after_another_is_a_press_of_its_own() {
     let mut s = reading();
     s.keys("e enter k e enter");
     assert_eq!(writes(&s), 2, "the picker on two messages");
+}
+
+#[test]
+fn a_click_by_hand_lets_the_key_that_wrote_write_again_and_a_pasted_one_does_not() {
+    // `u`, a click on a message, `u`, all well within the time a key counts as held.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, one_by_one(click(MouseButton::Left, at)), 80);
+    s.keys("u");
+    assert_eq!(writes(&s), 3, "by hand");
+    // A paste, the pointer moving on past its 200 ms, then the buttons alone: a hand's or not,
+    // the key is still held.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, vec![vec![Term::Paste("x".to_string())]], 10);
+    read_apart(&mut s, vec![vec![Term::Mouse(moved())]; 6], 50);
+    read_apart(&mut s, one_by_one(click(MouseButton::Left, at)), 50);
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "after a paste");
+    // Nor does a click read in one piece with pasted input.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, vec![[vec![Term::Mouse(moved()); 20], click(MouseButton::Left, at)].concat()], 10);
+    s.d.now += Duration::from_millis(300);
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "in a packed read");
 }
 
 #[test]

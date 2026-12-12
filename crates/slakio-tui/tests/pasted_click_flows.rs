@@ -374,6 +374,48 @@ fn a_click_that_posts_waits_for_the_pointer_to_rest_after_a_paste_and_says_so() 
     }
 }
 
+/// The row of a message refused selected, the palette open with `typed`.
+fn palette_over_a_refused_row(typed: &str) -> Scripted {
+    let mut s = writing();
+    s.accept_first_sends();
+    s.type_text("refused words");
+    s.keys("enter");
+    answer_post(&mut s, refused(FailKind::Api { code: "not_in_channel".to_string() }), None);
+    s.keys("esc G j j");
+    assert!(s.d.app.selected_echo().is_some(), "the refused row is selected");
+    // The warning that it was refused gone: it outweighs a notice.
+    s.d.now += Duration::from_secs(10);
+    s.keys(":");
+    s.type_text(typed);
+    s.d.screen();
+    s.d.now += Duration::from_secs(1);
+    s
+}
+
+#[test]
+fn a_click_on_the_palettes_send_again_waits_for_the_pointer_to_rest_after_a_paste() {
+    // By hand it sends again.
+    let mut s = palette_over_a_refused_row("again");
+    let entry = click(MouseButton::Left, menu_row_of(&s, "Send again"));
+    one_by_one(&mut s, entry);
+    assert_eq!(writes(&s), ["a post", "a post"], "by hand");
+    // The paste ends the word that finds the entry.
+    for (pad, gap) in SLOW {
+        let mut s = palette_over_a_refused_row("aga");
+        read_once(&mut s, vec![Term::Paste("in".into())]);
+        let entry = click(MouseButton::Left, menu_row_of(&s, "Send again"));
+        let mut reads = vec![vec![moved(&entry[0]); pad]; 1000 / gap as usize];
+        reads.extend(entry.into_iter().map(|ev| vec![ev]));
+        for read in reads {
+            s.d.now += Duration::from_millis(gap);
+            read_once(&mut s, read);
+        }
+        assert_eq!(writes(&s), ["a post"], "{pad} moves every {gap} ms");
+        let notice = s.d.app.notice(s.d.now).map(|n| s.d.app.i18n.msg(&n.msg).to_string());
+        assert_eq!(notice.as_deref(), Some("Looked like a paste: click again"), "{pad} moves every {gap} ms");
+    }
+}
+
 #[test]
 fn any_other_click_works_once_the_paste_is_over_while_the_pointer_moves_on() {
     for aim in AIMS.into_iter().filter(|a| !a.posts()) {

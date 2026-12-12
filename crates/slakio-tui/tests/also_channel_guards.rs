@@ -448,3 +448,27 @@ fn a_click_on_the_row_waits_for_the_pointer_to_rest_after_a_paste_and_says_so() 
     click(&mut s, (x, y));
     assert!(s.d.app.also_channel(&thread), "rested: {}", s.d.screen());
 }
+
+#[test]
+fn ctrl_t_waits_for_the_pointer_to_rest_after_a_paste() {
+    // Moves a read, and ms between reads, for a second after the paste.
+    for (pad, gap) in [(1, 20), (1, 100), (1, 150), (3, 50), (5, 80), (10, 130), (16, 170)] {
+        let mut s = Scripted::posting();
+        let thread = replying(&mut s);
+        let (x, y) = on(also_row(&s));
+        let moved =
+            Term::Mouse(MouseEvent { kind: MouseEventKind::Moved, column: x, row: y, modifiers: KeyModifiers::NONE });
+        s.d.now += HOLD;
+        s.burst(vec![Term::Paste(" pasted".into())]);
+        for _ in 0..1000 / gap {
+            s.d.now += Duration::from_millis(gap);
+            s.burst(vec![moved.clone(); pad]);
+        }
+        s.d.now += Duration::from_millis(gap);
+        s.burst(vec![ctrl_t()]);
+        assert!(!s.d.app.also_channel(&thread), "{pad} moves every {gap} ms: {}", s.d.screen());
+        s.d.now += HOLD;
+        s.burst(vec![ctrl_t()]);
+        assert!(s.d.app.also_channel(&thread), "rested");
+    }
+}
