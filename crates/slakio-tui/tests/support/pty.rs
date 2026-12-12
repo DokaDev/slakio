@@ -133,6 +133,20 @@ impl Run {
         stdin.flush().unwrap();
     }
 
+    /// `line` in the palette, then `Enter` on its own once the line shows: an `Enter` written
+    /// with it, or read within 200 ms of it, is pasted input, which writes nothing.
+    pub fn type_line(&mut self, line: &str) {
+        self.type_bytes(line.as_bytes());
+        self.wait_for("the line typed", |t| t.contains(line.trim_start_matches(':')));
+        self.enter_apart();
+    }
+
+    /// `Enter`, read well after what was typed before it.
+    pub fn enter_apart(&mut self) {
+        std::thread::sleep(Duration::from_millis(400));
+        self.type_bytes(b"\r");
+    }
+
     /// `:qa`, and the binary gone.
     pub fn quit(mut self) {
         self.type_bytes(b":qa\r");

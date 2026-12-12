@@ -110,10 +110,10 @@ fn react_and_unreact_round_trip_against_the_fake() {
     let Some(mut run) = m.start() else { return };
     m.open_deploys(&mut run);
     assert!(!run.output().contains(SLOTH), "no such reaction before");
-    run.type_bytes(b":react sloth\r");
+    run.type_line(":react sloth");
     run.wait_for("applied", |t| t.contains("Reacted with :sloth:") && chip(t, 1));
     assert_eq!(m.calls("reactions.add"), 1);
-    run.type_bytes(b":unreact :sloth:\r");
+    run.type_line(":unreact :sloth:");
     run.wait_for("removed", |t| t.contains("Removed your :sloth:") && !t.contains(SLOTH));
     assert_eq!(m.calls("reactions.remove"), 1);
     // The echoes of both come over the socket: counted once, nothing more sent.
@@ -133,7 +133,7 @@ fn pick_an_emoji_by_korean_name_and_it_reaches_the_fake() {
     // The sloth's Korean name, typed as text.
     run.type_bytes("\u{B098}\u{BB34}\u{B298}\u{BCF4}".as_bytes());
     run.wait_for("found", |t| t.contains(":sloth:"));
-    run.type_bytes(b"\r");
+    run.enter_apart();
     run.wait_for("applied", |t| t.contains("Reacted with :sloth:") && chip(t, 1));
     let adds: Vec<_> = m.fake.log().into_iter().filter(|l| l.method() == "reactions.add").collect();
     assert_eq!(adds.len(), 1);
@@ -150,7 +150,7 @@ fn net_off_mid_write_shows_unknown() {
     // The write is answered only long after every wait below gives up: only switching the
     // network off ends it, however slow the machine is.
     m.fake.fail_next("reactions.add", Fault::Late(Duration::from_secs(120)));
-    run.type_bytes(b":react sloth\r");
+    run.type_line(":react sloth");
     wait_until("the write sent", || m.calls("reactions.add") == 1);
     run.wait_for("drawn at once", |t| chip(t, 1));
     run.type_bytes(b":net off\r");

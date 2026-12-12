@@ -57,9 +57,9 @@ fn a_demo_reaction_sends_nothing_to_a_listening_fake() {
     run.wait_for("its messages", |t| t.contains("Message #deploys") && !t.contains("Loading"));
     run.type_bytes(b"k");
     assert!(!run.output().contains(SLOTH), "no such reaction before");
-    run.type_bytes(b":react sloth\r");
+    run.type_line(":react sloth");
     run.wait_for("the chip", |t| t.contains("Reacted with :sloth:") && chip(t, 1));
-    run.type_bytes(b":unreact sloth\r");
+    run.type_line(":unreact sloth");
     run.wait_for("the chip gone", |t| t.contains("Removed your :sloth:") && !t.contains(SLOTH));
     std::thread::sleep(Duration::from_millis(500));
     run.quit();

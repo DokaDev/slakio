@@ -211,7 +211,9 @@ impl App {
         let view = self.emoji_pick_view();
         let Some(item) = view.and_then(|v| v.built.items.get(v.highlighted()?).cloned()) else { return };
         self.pick_item(item, now);
-        self.reacting.picked_enter = Some(now);
+        if self.reacting.pick.is_none() {
+            self.reacting.picked_enter = Some(now);
+        }
     }
 
     /// `key`, at `now`, is the `Enter` that picked still held: dropped. Any other key, or an
@@ -226,8 +228,12 @@ impl App {
         held
     }
 
-    /// `item` sent (the user's own taken back, another one added), and the picker closed.
+    /// `item` sent (the user's own taken back, another one added), and the picker closed. From
+    /// pasted input nothing is sent and the picker stays ([`App::write_is_pasted`]).
     fn pick_item(&mut self, item: Item, now: Instant) {
+        if self.write_is_pasted() {
+            return;
+        }
         let Some(pick) = self.reacting.pick.take() else { return };
         match EmojiName::parse(&item.name) {
             Some(name) => {

@@ -256,6 +256,10 @@ fn a_pasted_newline_is_text_and_never_submits() {
     assert!(picker_open(&s), "a paste never closes it");
     assert!(s.d.screen().contains("> sloth"), "{}", s.d.screen());
     assert!(sent(&s).is_empty(), "nor sends");
+    // Read within 200 ms of the paste, an Enter may be part of it.
+    s.keys("enter");
+    assert!(picker_open(&s) && sent(&s).is_empty(), "nor an Enter read with it");
+    s.d.now += std::time::Duration::from_millis(300);
     s.keys("enter");
     assert_eq!(sent(&s), [("sloth".to_string(), true)], "Enter does");
 }

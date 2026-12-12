@@ -437,7 +437,12 @@ impl App {
                 self.cmdline.close();
                 self.warn(self.writes_off_why(), now);
             }
+            // In pasted input nothing is sent: the palette stays for an `Enter` typed.
+            Some(Item::React(_)) if self.write_is_pasted() => {}
             Some(Item::Command(i) | Item::Action(i)) if REGISTRY[i].action == react::UNDO => {
+                if self.write_is_pasted() {
+                    return;
+                }
                 self.cmdline.close();
                 self.undo_reaction(true, now);
             }
