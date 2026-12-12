@@ -433,7 +433,7 @@
 "dialog.icons_yes" = "Yes, icons"
 "dialog.keys" = "y {yes} · n {no} · Enter choose"
 "dialog.send_keys" = "Enter {yes} · Esc {no}"
-"dialog.send_held" = "Let go of Enter, then press it again to send"
+"dialog.send_held" = "Let go of Enter, wait a second, then press it again"
 "dialog.icons_later" = "You can change this later: :icons, or icons in the config file."
 
 # Tabs.

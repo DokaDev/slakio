@@ -260,7 +260,7 @@ fn the_words_to_click_again_go_once_a_message_is_sent() {
 
 #[test]
 fn the_question_says_to_let_go_once_an_enter_is_dropped_at_80_columns() {
-    for (lang, words) in [(Lang::En, "Let go of Enter, then press it again to send"), (Lang::Ko, "")] {
+    for (lang, words) in [(Lang::En, "Let go of Enter, wait a second, then press it again"), (Lang::Ko, "")] {
         for (what, open, code, _) in OPENED {
             let mut s = open();
             s.d.app.i18n = I18n::new(lang);
