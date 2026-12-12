@@ -138,8 +138,8 @@ fn the_list_panel_marks_the_workspace_with_its_band_and_mentions_only_in_red() {
 fn the_which_key_popup_dims_the_screen_and_hides_the_hints() {
     let mut d = tokyo(120, 40);
     let before = d.buffer();
-    let t0 = d.now;
     d.keys("space");
+    let t0 = d.now;
     d.now = t0 + WHICH_KEY_DELAY;
     d.app.on_tick(d.now);
     let after = d.buffer();

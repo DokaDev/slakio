@@ -141,7 +141,8 @@ impl App {
         self.send_reaction(key, pane, target, add, now)
     }
 
-    /// [`App::react_to`] for `key`, from pane `pane` (showing `target`).
+    /// [`App::react_to`] for `key`, from pane `pane` (showing `target`). Every reaction and undo
+    /// goes out here: none from pasted input ([`App::drops_write`]).
     fn send_reaction(&mut self, key: Key, pane: PaneId, target: Target, add: bool, now: Instant) -> bool {
         if !self.reactions_allowed() {
             self.warn(self.writes_off_why(), now);
@@ -156,6 +157,9 @@ impl App {
         }
         if let Some(busy) = self.busy(&key) {
             return self.say(busy, now);
+        }
+        if self.drops_write(now) {
+            return true;
         }
         let (conversation, ts, name) = (key.1.clone(), key.2, key.3.clone());
         let request = self.work.requests.ask(Some(ws), Command::React { conversation, ts, name, add });

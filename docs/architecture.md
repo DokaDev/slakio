@@ -514,7 +514,7 @@ not within 400 ms of the button coming or moving nor 150 ms of it coming before 
 pressed or let go just after the terminal got the focus back, not the first press after 2 s with
 no input where the terminal says nothing of the focus, not twice within a double click's time,
 not pressed in pasted input nor let go in it or in the read of the press (`App::pasted_input`: a
-read that is pasted, holds a bracketed paste or more than 16 pointer events, and every read within
+read that is pasted, holds a bracketed paste or more than 16 events of any kind, and every read within
 200 ms of the end of such a one, apart from the `Enter`'s rule; `App::released_apart`: typed or
 pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
@@ -523,7 +523,17 @@ counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
 focus changing or a question ends a press, and the mouse is ignored while a dialog is up. A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
-release read apart from its press. The app checks, in order, that the composer may be written in
+release read apart from its press. A key that writes besides the composer's `Enter` (a quick
+reaction, the menu's and the emoji picker's keys, `u`, `m s`, `:react`, `:unreact`, `:undo`) is
+judged where the write goes out (`App::drops_write`, in `App::send_reaction` and
+`App::send_again`). It is dropped, and the status line says so, in a read that shows by itself
+that it is pasted and for 200 ms after one; after an event that may have moved the keyboard (a key
+that types no character, a mouse button, a paste, a popup opening), in its read and for 40 ms
+after it; and for as long as reads then keep coming faster than a hand types (10 ms a key). Slower
+typing never makes either last longer, so a lag holds keys for 200 ms at most. The popups ask
+first and stay open. Limits: moves and a write read together after a lag are dropped (`k k m 1`,
+an arrow and `m 1`); up to three printable keys pasted alone read as typed, as does a paste handed
+over with pauses longer than these. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is
 one of the user's), that messages may be sent (`App::messages_allowed`: the `messages` setting,
 `SLAKIO_WRITES`, the network), and that the text is not empty and at most 4,000 characters as

@@ -130,9 +130,10 @@ impl Scripted {
         slakio_tui::exchange::exchange(&mut self.d.app, &mut self.b, self.d.now)
     }
 
-    /// Press keys (config notation), then one turn of the loop.
+    /// Press keys (config notation), [`crate::demo::KEY`] apart, then one turn of the loop.
     pub fn keys(&mut self, notation: &str) {
         for k in parse_keys(notation).unwrap() {
+            self.d.now += crate::demo::KEY;
             self.d.app.handle_event(ratatui::crossterm::event::Event::Key(k.to_event()), self.d.now);
         }
         self.pump();

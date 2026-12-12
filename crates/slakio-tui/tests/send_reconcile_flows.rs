@@ -47,8 +47,8 @@ fn sent(s: &mut Scripted, text: &str, outcome: WriteOutcome, ts: Option<Ts>) -> 
 #[test]
 fn unknown_reads_once_after_5s_and_settles_sent_or_absent_or_stays_unknown_on_a_failed_read() {
     let mut s = Scripted::posting();
-    let ended = s.d.now;
     let (target, newest) = sent(&mut s, "maybe", unknown(), None);
+    let ended = s.d.now;
     assert!(matches!(state(&s, &target), EchoState::Unknown { .. }));
     // The loop wakes for it, and not before 5 s does it read.
     assert!(s.d.app.deadline().is_some_and(|at| at <= ended + Duration::from_secs(5)), "{:?}", s.d.app.deadline());

@@ -133,8 +133,12 @@ impl App {
     /// Send message `client` again, as it was sent and under its id (a reply sent to its
     /// conversation too goes there too again): at once when Slack refused it; when Slack does
     /// not show it, once asked (it may have it after all). A word in it that notifies everyone
-    /// asks first again, as for any message sent: without its yes nothing goes.
+    /// asks first again, as for any message sent: without its yes nothing goes. Nothing goes from
+    /// pasted input ([`App::drops_write`]).
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
+        if self.drops_write(now) {
+            return;
+        }
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed, absent) = (e.target.clone(), e.typed.clone(), e.state == EchoState::Absent);
         let also_channel = e.also_channel;

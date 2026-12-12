@@ -56,9 +56,11 @@ impl Scripted {
         panic!("reads keep coming");
     }
 
-    /// Type `text` as key presses, each one a burst of its own (typed, not pasted).
+    /// Type `text` as key presses, each one a burst of its own, [`crate::demo::KEY`] apart
+    /// (typed, not pasted).
     pub fn type_text(&mut self, text: &str) {
         for c in text.chars() {
+            self.d.now += crate::demo::KEY;
             self.d.app.handle_event(Term::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)), self.d.now);
         }
         self.pump();

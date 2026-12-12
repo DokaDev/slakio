@@ -291,8 +291,8 @@ fn ctrl_c_cancels_and_says_how_to_quit() {
 #[test]
 fn the_which_key_popup_shows_after_a_short_wait_and_not_before() {
     let mut d = Demo::new(120, 40);
-    let t0 = d.now;
     d.keys("space");
+    let t0 = d.now;
     assert_eq!(d.app.deadline(), Some(t0 + WHICH_KEY_DELAY), "the loop wakes up for it, once");
     d.now = t0 + WHICH_KEY_DELAY - Duration::from_millis(1);
     assert!(!d.screen().contains("Space — Leader"));
@@ -323,8 +323,8 @@ fn the_which_key_popup_shows_after_a_short_wait_and_not_before() {
 #[test]
 fn the_which_key_popup_fits_an_80x24_terminal_and_question_mark_opens_the_help() {
     let mut d = Demo::new(80, 24);
-    let t0 = d.now;
     d.keys("space");
+    let t0 = d.now;
     d.now = t0 + WHICH_KEY_DELAY;
     d.app.on_tick(d.now);
     insta::assert_snapshot!("whichkey_space_80x24", d.snap());
@@ -337,8 +337,8 @@ fn every_window_key_shows_in_the_popup_at_80x24_in_both_languages() {
     use slakio_tui::keymap::guide;
     for lang in [Lang::En, Lang::Ko] {
         let mut d = Demo::with(80, 24, lang, Settings::default());
-        let t0 = d.now;
         d.keys("space w");
+        let t0 = d.now;
         d.now = t0 + WHICH_KEY_DELAY;
         d.app.on_tick(d.now);
         let next = guide::next(&d.app.keymap, d.app.keys.ctx().unwrap(), d.app.keys.pending());
