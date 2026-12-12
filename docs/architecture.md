@@ -519,7 +519,7 @@ read that is pasted, holds a bracketed paste or more than 16 events of any kind,
 (10 ms an event), and, while reads come within 200 ms of each other, one that holds a button among
 other events; so a pointer moving on keeps no button pressed alone, except on what can post a message (a Send
 button, the "Also send to" row and its `Ctrl+T`, "Send again" in the menu or the palette), where every read within 200 ms of the one
-before counts and the status line says to click again; apart from the `Enter`'s rule; `App::released_apart`: typed or
+before counts; the status line says to click again (an ignored `Ctrl+T` says nothing); apart from the `Enter`'s rule; `App::released_apart`: typed or
 pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
@@ -569,7 +569,9 @@ laid out before the composer's lines (`screen::pane_parts`), so it shows whereve
 does. The first send's dialog then says the reply goes to the conversation too. A send dialog reads
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
-only 300 ms after it opened or after the last other key. A key that types a character or a paste
+only 700 ms after it opened or after the last key it did not take, longer than a held key takes to
+repeat, whatever opened it and whatever the mouse does (300 ms where the terminal says the `Enter`
+was let go, as Windows does); an `Enter` dropped so is said in the question. A key that types a character or a paste
 (`y`, a Hangul syllable or jamo, the next line typed on; in the input that opened it too) never
 answers it: the dialog goes, nothing is sent, and the keyboard goes back to the composer, where
 the text goes as typed (`App::typed_on`; an `Enter` later in that input is a new line). What a yes

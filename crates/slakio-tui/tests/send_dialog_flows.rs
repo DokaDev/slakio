@@ -1,7 +1,7 @@
 //! The questions a message sent from the composer may call for: the first send in a workspace
 //! asks once ("Enter now sends to Slack as you"), `Esc` sends nothing and asks again next time;
 //! only `Enter` sends, never from the keys that opened the question, from pasted text, nor
-//! within 300 ms of it or of any other key (a held `Enter`, `Tab`); typing on or a paste (`y`, a
+//! within 700 ms of it or of any other key (a held `Enter`, `Tab`); typing on or a paste (`y`, a
 //! syllable, in the keys that opened it too) closes it, sends nothing and goes into the text.
 
 #[path = "support/demo.rs"]
@@ -20,7 +20,7 @@ use slakio_tui::app::sending::echo::EchoState;
 use std::time::Duration;
 
 /// Past the hold of a question whose yes sends.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 
 #[test]
 fn the_first_send_in_a_workspace_asks_once_and_esc_sends_nothing_and_asks_again() {
@@ -74,7 +74,7 @@ fn the_first_send_in_a_workspace_asks_once_and_esc_sends_nothing_and_asks_again(
 }
 
 #[test]
-fn a_dialog_ignores_sending_keys_for_300ms_and_keys_of_the_opening_burst() {
+fn a_dialog_ignores_sending_keys_for_700ms_and_keys_of_the_opening_burst() {
     let mut s = Scripted::asking();
     s.writing("backend");
     s.type_text("hold");
@@ -93,8 +93,8 @@ fn a_dialog_ignores_sending_keys_for_300ms_and_keys_of_the_opening_burst() {
     s.burst(vec![key(KeyCode::Left)]);
     assert_eq!(s.d.app.question(), Some(Question::FirstSend), "nothing answered");
     assert!(posts(&s).is_empty());
-    // 300 ms after the last: Enter sends what the question asked about.
-    s.d.now += Duration::from_millis(300);
+    // 700 ms after the last: Enter sends what the question asked about.
+    s.d.now += Duration::from_millis(700);
     s.burst(vec![key(KeyCode::Enter)]);
     assert_eq!(s.d.app.question(), None);
     assert_eq!(sent_texts(&s), ["hold\u{315B}"]);
@@ -254,7 +254,7 @@ fn the_broadcast_dialog_has_no_plain_text_choice_and_esc_keeps_the_text() {
 #[test]
 fn keys_that_type_no_character_never_answer_a_send_question_and_only_enter_says_yes() {
     // The first send: the keys that move the focus and others that type no character, each
-    // after a pause: none answers, and each holds the yes for 300 ms more.
+    // after a pause: none answers, and each holds the yes for 700 ms more.
     let mut s = Scripted::asking();
     s.writing("backend");
     s.type_text("note one");

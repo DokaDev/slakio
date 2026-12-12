@@ -36,7 +36,7 @@ const OFF: &str = "[ ] Also send to #long-threads";
 const ON: &str = "[x] Also send to #long-threads";
 
 /// Past the hold of a question whose yes sends, and past the tail of a paste.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 
 const DOWN: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
 const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);

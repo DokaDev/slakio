@@ -74,7 +74,7 @@ const HAND_EVENTS: usize = 16;
 /// on every system), then many times a second. Each is dropped, so it writes once and what is
 /// under a popup that closed never takes it; the same key after a pause this long, another key or
 /// a click is the user's again.
-const HELD_KEY: Duration = Duration::from_millis(700);
+pub(crate) const HELD_KEY: Duration = Duration::from_millis(700);
 
 /// How a burst reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,9 +370,10 @@ impl App {
 
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
-    /// cannot be pasted lets the key that wrote write again ([`App::key_held`]).
+    /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
+    /// question whose yes sends is asked: the mouse does nothing there.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed {
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() {
             self.burst.wrote = None;
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
@@ -423,6 +424,11 @@ impl App {
         let held = self.burst.wrote.is_some_and(|(k, at)| k == key && now.saturating_duration_since(at) < HELD_KEY);
         self.burst.wrote = held.then_some((key, now));
         held
+    }
+
+    /// `key` was let go ([`App::key_released`]): its next press is a new one.
+    pub(super) fn forget_held(&mut self, key: KeyChord) {
+        self.burst.wrote = self.burst.wrote.filter(|(k, _)| *k != key);
     }
 
     /// Where a key goes: its context, and whether the message menu takes it first.

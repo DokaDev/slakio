@@ -32,7 +32,7 @@ use slakio_tui::app::{Mode, WHICH_KEY_DELAY};
 use std::time::Duration;
 
 /// Past the hold of a question whose yes sends, and of a row that just changed.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 
 /// "not_in_channel": refused, nothing sent.
 fn not_in() -> WriteOutcome {

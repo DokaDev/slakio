@@ -258,7 +258,8 @@ images, and settings. This README only lists what works; it will grow with each 
     `Enter` asks once per account in each workspace whether to send as you, naming the workspace
     (`slakio logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
-    and only after a short pause, and `Esc` goes back to the text. Typing on (`y` or a Korean
+    and only once the `Enter` that opened them was let go for a moment (held, it answers
+    nothing, and the question says so), and `Esc` goes back to the text. Typing on (`y` or a Korean
     syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
     nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer

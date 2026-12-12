@@ -33,7 +33,7 @@ use std::time::Duration;
 /// Longer than every settle time (a double click, the button coming or moving).
 const LATER: Duration = Duration::from_millis(600);
 /// Past the hold of a question whose yes sends.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 const SEND: &str = "\u{21B5} Send";
 const NONE: KeyModifiers = KeyModifiers::NONE;
 const DOWN: MouseEventKind = MouseEventKind::Down(MouseButton::Left);

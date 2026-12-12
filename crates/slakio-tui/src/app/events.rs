@@ -42,11 +42,21 @@ impl App {
 
     fn handle(&mut self, ev: Event, now: Instant) -> bool {
         match ev {
-            // Release and repeat events come only with kitty flags this app never asks for; a press counts.
+            // The terminal says a key was let go: on Windows, or with a kitty flag this app never
+            // asks for. Only a press does something.
+            Event::Key(k) if k.kind == KeyEventKind::Release => {
+                self.key_released(KeyChord::from_event(&k));
+                false
+            }
             Event::Key(k) if k.kind == KeyEventKind::Press => {
                 let key = KeyChord::from_event(&k);
                 if self.key_held(key, now) {
-                    return false;
+                    // A question whose yes sends is held on, and says an `Enter` was dropped.
+                    let asks = self.asks_to_send();
+                    if asks {
+                        self.hold_send_question(key.is_enter(), now);
+                    }
+                    return asks;
                 }
                 self.tips.hush();
                 // A question whose yes sends reads the key itself: no binding, no jamo mapping.

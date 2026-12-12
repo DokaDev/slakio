@@ -134,7 +134,7 @@ fn a_broadcast_reply_sends_reply_broadcast_true_and_the_channel_shows_it_from_th
     type_text(&mut run, "zq both");
     run.type_bytes(b"\r");
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND) && t.contains("conversation."));
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(800));
     run.type_bytes(b"\r");
     wait_until("posted", || m.posts() == 1);
     assert_eq!(m.reply_broadcast(), [Some("true".to_string())]);
@@ -195,7 +195,7 @@ fn m_r_on_the_copy_in_the_conversation_replies_in_its_thread() {
     type_text(&mut run, "zq both");
     run.type_bytes(b"\r");
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(800));
     run.type_bytes(b"\r");
     wait_until("posted", || m.posts() == 1);
     run.wait_for("in the thread", |t| t.contains("zq both") && !t.contains("Sending\u{2026}"));
