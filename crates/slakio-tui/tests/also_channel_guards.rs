@@ -426,3 +426,25 @@ fn ctrl_t_or_a_click_on_the_row_while_a_send_question_is_up_changes_nothing_it_s
         assert_eq!((sent.len(), sent[0].also_channel), (1, also), "{also}: what the Enter asked about");
     }
 }
+
+#[test]
+fn a_click_on_the_row_waits_for_the_pointer_to_rest_after_a_paste_and_says_so() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let (x, y) = on(also_row(&s));
+    let moved =
+        Term::Mouse(MouseEvent { kind: MouseEventKind::Moved, column: x, row: y, modifiers: KeyModifiers::NONE });
+    s.d.now += HOLD;
+    s.burst(vec![Term::Paste(" pasted".into())]);
+    // The hand moving on from the paste to the row, for a second.
+    for _ in 0..10 {
+        s.d.now += Duration::from_millis(100);
+        s.burst(vec![moved.clone()]);
+    }
+    click(&mut s, (x, y));
+    assert!(!s.d.app.also_channel(&thread), "{}", s.d.screen());
+    assert!(s.d.status_line().contains("Looked like a paste: click again"), "{}", s.d.status_line());
+    s.d.now += HOLD;
+    click(&mut s, (x, y));
+    assert!(s.d.app.also_channel(&thread), "rested: {}", s.d.screen());
+}

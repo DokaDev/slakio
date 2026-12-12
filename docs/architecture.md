@@ -514,8 +514,12 @@ not within 400 ms of the button coming or moving nor 150 ms of it coming before 
 pressed or let go just after the terminal got the focus back, not the first press after 2 s with
 no input where the terminal says nothing of the focus, not twice within a double click's time,
 not pressed in pasted input nor let go in it or in the read of the press (`App::pasted_input`: a
-read that is pasted, holds a bracketed paste or more than 16 events of any kind, and every read within
-200 ms of the end of such a one, apart from the `Enter`'s rule; `App::released_apart`: typed or
+read that is pasted, holds a bracketed paste or more than 16 events of any kind, every read within
+200 ms of the end of such a one, for as long after that as reads keep coming faster than a hand's
+(10 ms an event), and, while reads come within 200 ms of each other, one that holds a button among
+other events; so a pointer moving on keeps no button pressed alone, except on what can post a message (a Send
+button, the "Also send to" row, the menu's "Send again"), where every read within 200 ms of the one
+before counts and the status line says to click again; apart from the `Enter`'s rule; `App::released_apart`: typed or
 pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
@@ -531,7 +535,8 @@ that it is pasted and for 200 ms after one; after an event that may have moved t
 that types no character, a mouse button, a paste, a popup opening), in its read and for 40 ms
 after it; and for as long as reads then keep coming faster than a hand types (10 ms a key). Slower
 typing never makes either last longer, so a lag holds keys for 200 ms at most. The popups ask
-first and stay open. Limits: moves and a write read together after a lag are dropped (`k k m 1`,
+first and stay open. The key that wrote does nothing more while it is held (`App::key_held`: the
+same key within 700 ms of its last press). Limits: moves and a write read together after a lag are dropped (`k k m 1`,
 an arrow and `m 1`); up to three printable keys pasted alone read as typed, as does a paste handed
 over with pauses longer than these. The app checks, in order, that the composer may be written in
 (`App::can_compose`: the backend can post, the workspace has booted from it, the conversation is

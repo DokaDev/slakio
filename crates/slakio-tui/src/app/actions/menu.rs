@@ -285,6 +285,13 @@ impl App {
         }
     }
 
+    /// The menu's row at `at` sends a message again.
+    pub(in crate::app) fn menu_posts_at(&self, at: Position) -> bool {
+        let (Some(m), Some((_, inner))) = (self.menu.as_ref(), self.menu_rects()) else { return false };
+        let row = inner.contains(at).then(|| self.menu_top(usize::from(inner.height)) + usize::from(at.y - inner.y));
+        row.and_then(|i| m.items.get(i)).is_some_and(|a| a.action == Action::Pane(PaneAction::SendAgain))
+    }
+
     /// The mouse while the menu is open: a release over the row pressed runs it, the wheel and
     /// a move over a row move the cursor, a press outside closes it. `None` when it is not open.
     pub(in crate::app) fn menu_mouse(&mut self, kind: MouseEventKind, at: Position, now: Instant) -> Option<bool> {

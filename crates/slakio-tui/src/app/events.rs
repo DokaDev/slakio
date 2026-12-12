@@ -45,7 +45,7 @@ impl App {
             // Release and repeat events come only with kitty flags this app never asks for; a press counts.
             Event::Key(k) if k.kind == KeyEventKind::Press => {
                 let key = KeyChord::from_event(&k);
-                if self.enter_held(key, now) {
+                if self.key_held(key, now) {
                     return false;
                 }
                 self.tips.hush();

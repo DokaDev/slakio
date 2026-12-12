@@ -29,12 +29,15 @@ impl App {
     /// no longer; the wheel scrolls what is under it. A move or a drag moves the pointer, and what
     /// is under it is drawn apart ([`super::hover`]). A button pressed or let go in pasted input
     /// does nothing: no menu opens, nothing is pressed or selected, the composer keeps the keys
-    /// (the bytes after it stay text). `true` when the screen changed.
+    /// (the bytes after it stay text); on what can post a message, nor does one that only may be
+    /// pasted ([`App::drops_button`]). `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
-        if matches!(m.kind, MouseEventKind::Down(_) | MouseEventKind::Up(_)) && self.pasted_input() {
-            return false;
-        }
         let at = Position { x: m.column, y: m.row };
+        if let MouseEventKind::Down(b) | MouseEventKind::Up(b) = m.kind
+            && self.drops_button(at, b == MouseButton::Left, now)
+        {
+            return true;
+        }
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         // A terminal reports many motions within one cell: nothing new is under the pointer, so
         // what is under it is not worked out again.
@@ -50,6 +53,16 @@ impl App {
         // the rest.
         let tip = if m.kind == MouseEventKind::Moved { self.tip_moved(now) } else { self.tips.hush() };
         routed || self.hover_key() != before || tip
+    }
+
+    /// A left click at `at` can post a message, or changes where one goes: a Send button, the row
+    /// under a thread's composer, or the menu's row that sends a message again.
+    pub(super) fn posts_at(&self, at: Position) -> bool {
+        if self.message_menu().is_some() {
+            return self.menu_posts_at(at);
+        }
+        let also = || self.frame().pane_at(at).is_some_and(|p| p.parts.also.is_some_and(|r| r.contains(at)));
+        self.overlay().is_none() && (self.send_at(at).is_some() || also())
     }
 
     /// The mouse, to the popup that takes it or to the screen.

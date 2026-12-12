@@ -228,11 +228,13 @@ images, and settings. This README only lists what works; it will grow with each 
     that may be sent (the same checks and questions; a click just as it shows or moves, just
     after the terminal gets the focus back, read with pasted text or within 200 ms of it, among
     more than 16 events, or in one piece with its release, as pasted bytes come, sends
-    nothing; nor does such a click on a reaction). Keys that look pasted do not react, undo or
+    nothing; nor does such a click on a reaction). Right after a paste a click on it may need the
+    pointer to rest first: the status line then says to click again. Keys that look pasted do not react, undo or
     send a message again: the status line says so, a menu, the emoji picker or the palette stays
     open, and the key pressed again works. Keys typed by hand can look so too when slakio reads
     several at once, as after a lag: `k k m1`, or an arrow and then `m1`. Not told from typing: a
-    paste of up to three letters or digits alone, and one the terminal hands over slowly.
+    paste of up to three letters or digits alone, and one the terminal hands over slowly. A key
+    held down writes once: holding `u` undoes one reaction.
     Under a thread pane's composer, while a reply may be sent, `[ ] Also send to #general`
     (`Also send to the DM` in a DM's or a group DM's thread): `Ctrl+T` there or a click on it
     turns it on (`[x]`) or off, and the status line says where the reply goes. On, the reply
