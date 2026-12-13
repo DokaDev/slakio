@@ -228,11 +228,13 @@ images, and settings. This README only lists what works; it will grow with each 
     that may be sent (the same checks and questions; a click just as it shows or moves, just
     after the terminal gets the focus back, read with pasted text or within 200 ms of it, among
     more than 16 events, or in one piece with its release, as pasted bytes come, sends
-    nothing; nor does such a click on a reaction). Keys that look pasted do not react, undo or
-    send a message again: the status line says so, a menu, the emoji picker or the palette stays
-    open, and the key pressed again works. Keys typed by hand can look so too when slakio reads
-    several at once, as after a lag: `k k m1`, or an arrow and then `m1`. Not told from typing: a
-    paste of up to three letters or digits alone, and one the terminal hands over slowly.
+    nothing; nor does such a click on a reaction). Right after a paste a click on it may need the
+    pointer to rest first: the status line then says to click again. Keys that look pasted do not
+    react, undo or send a message again: the status line says so, a menu, the emoji picker or the
+    palette stays open, and the key pressed again works. Keys typed by hand can look so too when
+    slakio reads several at once, as after a lag: `k k m1`, or an arrow and then `m1`. Not told
+    from typing: a paste of up to three letters or digits alone, and one the terminal hands over
+    slowly. A key held down writes once: holding `u` undoes one reaction.
     Under a thread pane's composer, while a reply may be sent, `[ ] Also send to #general`
     (`Also send to the DM` in a DM's or a group DM's thread): `Ctrl+T` there or a click on it
     turns it on (`[x]`) or off, and the status line says where the reply goes. On, the reply
@@ -256,8 +258,9 @@ images, and settings. This README only lists what works; it will grow with each 
     `Enter` asks once per account in each workspace whether to send as you, naming the workspace
     (`slakio logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
-    and only after a short pause, and `Esc` goes back to the text. Typing on (`y` or a Korean
-    syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
+    pressed about a second after the last one (held down, it answers nothing as long as the key
+    starts repeating within 700 ms; the question says what to do), and `Esc` goes back to the
+    text. Typing on (`y` or a Korean syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
     nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:

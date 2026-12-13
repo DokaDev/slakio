@@ -7,14 +7,16 @@
 //! A question whose yes sends ([`Question::sends`]) has the focus on yes instead (`Enter` sends,
 //! as it did in the composer), takes only a plain `Enter` (yes) and `Esc` or `Ctrl+C` (no, back
 //! to editing), and is held against keys meant for what came before it: no answer is taken from
-//! the input that opened it nor from pasted text, and `Enter` only once [`SEND_GUARD`] passed
-//! since it appeared or since the last key it did not take. A key that types a character (`y`,
+//! the input that opened it nor from pasted text, and `Enter` only once [`HELD_KEY`] passed
+//! since it appeared or since the last key it did not take: longer than a held key takes to
+//! repeat, whichever key or click opened it. An `Enter` dropped so is said in the question. A key that types a character (`y`,
 //! `n`, a jamo or syllable, the next line typed on; in the input that opened it too) or a paste
 //! closes it and sends nothing: the keyboard goes back to the composer, and the text goes there
 //! as typed ([`App::typed_on`]). Any other key (one that moves the focus, a held `Enter`) answers
 //! nothing and starts the hold again. So typing on, pasting or a held `Enter` never sends, and
 //! no key typed is lost.
 
+use super::burst::HELD_KEY;
 use super::query::Focus;
 use super::{App, Effect};
 use crate::action::DialogAction;
@@ -24,8 +26,9 @@ use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::Target;
 use std::time::{Duration, Instant};
 
-/// How long a question whose yes sends holds its sending answers after it appears, and after
-/// each one it dropped.
+/// The least time from the last key to an `Enter` that sends, where the terminal said that the
+/// `Enter` before it was let go ([`App::key_released`]; without that word it is [`HELD_KEY`]);
+/// and from a row's last change to a key that acts on it.
 pub const SEND_GUARD: Duration = Duration::from_millis(300);
 
 /// What is asked.
@@ -69,32 +72,44 @@ pub struct Dialog {
     pub yes: bool,
     /// What a question whose yes sends drops ([`Dialog::sending`]).
     pub guard: Option<Guard>,
+    /// An `Enter` came while it was held: the question says to let go and press it again.
+    pub dropped: bool,
 }
 
 /// The keys a question whose yes sends drops: those of input `burst` (the one that opened it),
-/// and an answer that sends before `until`.
+/// and an answer that sends before `until` ([`HELD_KEY`] from `last`, when it appeared or the last
+/// key came that it did not take).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Guard {
     pub burst: u64,
     pub until: Instant,
+    pub last: Instant,
+}
+
+impl Guard {
+    /// From `now` on, held for [`HELD_KEY`].
+    fn hold(&mut self, now: Instant) {
+        (self.until, self.last) = (now + HELD_KEY, now);
+    }
 }
 
 impl Dialog {
     pub fn new(question: Question) -> Self {
-        Self { question, yes: false, guard: None }
+        Self { question, yes: false, guard: None, dropped: false }
     }
 
     /// `question`, whose yes sends, opened by input `burst` at `now`: the focus on yes (`Enter`
-    /// sends), the keys of `burst` dropped, and an answer that sends held for [`SEND_GUARD`].
+    /// sends), the keys of `burst` dropped, and an answer that sends held for [`HELD_KEY`].
     pub fn sending(question: Question, burst: u64, now: Instant) -> Self {
         debug_assert!(question.sends(), "only a question whose yes sends is held");
-        Self { question, yes: true, guard: Some(Guard { burst, until: now + SEND_GUARD }) }
+        let guard = Guard { burst, until: now + HELD_KEY, last: now };
+        Self { question, yes: true, guard: Some(guard), dropped: false }
     }
 
     /// Answer `a`, from input `burst` (`pasted`: read as pasted text) at `now`, is taken. A
     /// question whose yes sends takes nothing from the input that opened it nor from pasted
     /// text, a no at once, and a yes only from `Enter` (the focus stays on it) once the hold
-    /// ended; whatever it does not take holds it for [`SEND_GUARD`] more, as a held key repeats.
+    /// ended; whatever it does not take holds it for [`HELD_KEY`] more, as a held key repeats.
     fn takes(&mut self, a: DialogAction, burst: u64, pasted: bool, now: Instant) -> bool {
         let Some(g) = self.guard.as_mut() else { return true };
         if burst == g.burst {
@@ -107,16 +122,26 @@ impl Dialog {
                 DialogAction::Yes | DialogAction::Toggle => false,
             };
         if !takes {
-            g.until = now + SEND_GUARD;
+            g.hold(now);
+            self.dropped |= a == DialogAction::Choose;
         }
         takes
     }
 
-    /// A key that answers nothing came at `now`: a question whose yes sends holds it for
-    /// [`SEND_GUARD`] more.
-    fn hold(&mut self, now: Instant) {
+    /// A key that answers nothing came at `now` (`enter`: an `Enter` still held): a question whose
+    /// yes sends holds it for [`HELD_KEY`] more.
+    fn hold(&mut self, enter: bool, now: Instant) {
         if let Some(g) = self.guard.as_mut() {
-            g.until = now + SEND_GUARD;
+            g.hold(now);
+            self.dropped |= enter;
+        }
+    }
+
+    /// The `Enter` pressed last was let go: its yes is held only for [`SEND_GUARD`] from the last
+    /// key.
+    fn let_go(&mut self) {
+        if let Some(g) = self.guard.as_mut() {
+            g.until = g.until.min(g.last + SEND_GUARD);
         }
     }
 }
@@ -141,16 +166,29 @@ impl App {
             (KeyCode::Enter, KeyModifiers::NONE) => DialogAction::Choose,
             (KeyCode::Esc, KeyModifiers::NONE) => DialogAction::No,
             (KeyCode::Char('c'), KeyModifiers::CONTROL) => DialogAction::No,
-            _ => return self.hold_send_question(now),
+            _ => return self.hold_send_question(false, now),
         };
         self.answer(a, now);
     }
 
     /// Something that answers nothing came at `now` while a question whose yes sends is asked (a
-    /// key it does not take): its yes is held for [`SEND_GUARD`] more.
-    pub(super) fn hold_send_question(&mut self, now: Instant) {
+    /// key it does not take; `enter`: an `Enter` still held): its yes is held for [`HELD_KEY`]
+    /// more.
+    pub(super) fn hold_send_question(&mut self, enter: bool, now: Instant) {
         if let Some(d) = self.dialog.as_mut() {
-            d.hold(now);
+            d.hold(enter, now);
+        }
+    }
+
+    /// The terminal says `key` was let go (few do): it is held no more. Not taken from input that
+    /// may be pasted.
+    pub(super) fn key_released(&mut self, key: KeyChord) {
+        if self.pasted_post() {
+            return;
+        }
+        self.forget_held(key);
+        if let Some(d) = self.dialog.as_mut().filter(|_| key.is_enter()) {
+            d.let_go();
         }
     }
 

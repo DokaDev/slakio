@@ -136,9 +136,10 @@ impl App {
     /// asks first again, as for any message sent: without its yes nothing goes. Nothing goes from
     /// pasted input ([`App::drops_write`]).
     fn send_again(&mut self, client: ClientMsgId, now: Instant) {
-        if self.drops_write(now) {
+        if self.drops_write(now) || self.drops_posting_click(now) {
             return;
         }
+        self.key_wrote(now);
         let Some(e) = self.sending.echoes.get(client) else { return };
         let (target, typed, absent) = (e.target.clone(), e.typed.clone(), e.state == EchoState::Absent);
         let also_channel = e.also_channel;

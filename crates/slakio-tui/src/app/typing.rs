@@ -82,8 +82,9 @@ impl App {
                 c.delete_to_end();
             }),
             // A Ctrl+T byte in pasted text changes where nothing goes, as an Enter there sends
-            // nothing; nor does one read with other keys: a person presses a chord alone.
-            ComposerAction::AlsoChannel if self.enter_is_pasted() || self.pasted_input() || self.burst.keys > 1 => {}
+            // nothing; nor does one read with other keys: a person presses a chord alone. It is
+            // held to what a click on the row is ([`App::pasted_post`]).
+            ComposerAction::AlsoChannel if self.enter_is_pasted() || self.pasted_post() || self.burst.keys > 1 => {}
             // Only a thread's reply has a conversation to go to as well; elsewhere nothing.
             ComposerAction::AlsoChannel => {
                 if let Some(target) = self.work.focused().map(|p| p.target.clone()) {

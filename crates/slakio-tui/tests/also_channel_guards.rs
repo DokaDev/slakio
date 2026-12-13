@@ -36,7 +36,7 @@ const OFF: &str = "[ ] Also send to #long-threads";
 const ON: &str = "[x] Also send to #long-threads";
 
 /// Past the hold of a question whose yes sends, and past the tail of a paste.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 
 const DOWN: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
 const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
@@ -424,5 +424,51 @@ fn ctrl_t_or_a_click_on_the_row_while_a_send_question_is_up_changes_nothing_it_s
         s.keys("enter");
         let sent = posts(&s);
         assert_eq!((sent.len(), sent[0].also_channel), (1, also), "{also}: what the Enter asked about");
+    }
+}
+
+#[test]
+fn a_click_on_the_row_waits_for_the_pointer_to_rest_after_a_paste_and_says_so() {
+    let mut s = Scripted::posting();
+    let thread = replying(&mut s);
+    let (x, y) = on(also_row(&s));
+    let moved =
+        Term::Mouse(MouseEvent { kind: MouseEventKind::Moved, column: x, row: y, modifiers: KeyModifiers::NONE });
+    s.d.now += HOLD;
+    s.burst(vec![Term::Paste(" pasted".into())]);
+    // The hand moving on from the paste to the row, for a second.
+    for _ in 0..10 {
+        s.d.now += Duration::from_millis(100);
+        s.burst(vec![moved.clone()]);
+    }
+    click(&mut s, (x, y));
+    assert!(!s.d.app.also_channel(&thread), "{}", s.d.screen());
+    assert!(s.d.status_line().contains("Looked like a paste: click again"), "{}", s.d.status_line());
+    s.d.now += HOLD;
+    click(&mut s, (x, y));
+    assert!(s.d.app.also_channel(&thread), "rested: {}", s.d.screen());
+}
+
+#[test]
+fn ctrl_t_waits_for_the_pointer_to_rest_after_a_paste() {
+    // Moves a read, and ms between reads, for a second after the paste.
+    for (pad, gap) in [(1, 20), (1, 100), (1, 150), (3, 50), (5, 80), (10, 130), (16, 170)] {
+        let mut s = Scripted::posting();
+        let thread = replying(&mut s);
+        let (x, y) = on(also_row(&s));
+        let moved =
+            Term::Mouse(MouseEvent { kind: MouseEventKind::Moved, column: x, row: y, modifiers: KeyModifiers::NONE });
+        s.d.now += HOLD;
+        s.burst(vec![Term::Paste(" pasted".into())]);
+        for _ in 0..1000 / gap {
+            s.d.now += Duration::from_millis(gap);
+            s.burst(vec![moved.clone(); pad]);
+        }
+        s.d.now += Duration::from_millis(gap);
+        s.burst(vec![ctrl_t()]);
+        assert!(!s.d.app.also_channel(&thread), "{pad} moves every {gap} ms: {}", s.d.screen());
+        s.d.now += HOLD;
+        s.burst(vec![ctrl_t()]);
+        assert!(s.d.app.also_channel(&thread), "rested");
     }
 }

@@ -185,7 +185,7 @@ fn text_and_a_click_on_send_written_together_send_nothing_and_ask_nothing() {
     point(&mut run, at);
     click(&mut run, at);
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(800));
     run.type_bytes(b"\r");
     wait_until("posted", || m.posts() == 1);
     assert_eq!(m.fake.posts()[0].1["text"].as_str(), Some("zq typed evil"));

@@ -19,7 +19,7 @@ fn asking(q: Question, now: Instant) -> App {
 }
 
 #[test]
-fn a_send_question_drops_the_keys_that_opened_it_and_holds_sending_ones_for_300ms() {
+fn a_send_question_drops_the_keys_that_opened_it_and_holds_sending_ones_for_700ms() {
     let at = Instant::now();
     let ms = |n: u64| at + Duration::from_millis(n);
     let mut app = asking(Question::FirstSend, at);
@@ -41,9 +41,9 @@ fn a_send_question_drops_the_keys_that_opened_it_and_holds_sending_ones_for_300m
     app.handle_events(vec![key(KeyCode::Tab)], ms(t));
     t += 250;
     app.handle_events(vec![key(KeyCode::Left)], ms(t));
-    assert_eq!(app.question(), Some(Question::FirstSend), "nothing sent within 300 ms of the last");
-    // 300 ms after the last: Enter answers.
-    app.handle_events(vec![key(KeyCode::Enter)], ms(t + 300));
+    assert_eq!(app.question(), Some(Question::FirstSend), "nothing sent within 700 ms of the last");
+    // 700 ms after the last: Enter answers.
+    app.handle_events(vec![key(KeyCode::Enter)], ms(t + 700));
     assert_eq!(app.question(), None);
 }
 
@@ -70,7 +70,7 @@ fn a_key_that_types_a_character_or_a_paste_closes_a_send_question_and_answers_no
 }
 
 #[test]
-fn a_send_question_takes_a_no_at_once_and_only_enter_as_its_yes_after_300ms() {
+fn a_send_question_takes_a_no_at_once_and_only_enter_as_its_yes_after_700ms() {
     let at = Instant::now();
     let ms = |n: u64| at + Duration::from_millis(n);
     // Each opened by an Enter; what follows comes in inputs of its own.
@@ -98,10 +98,10 @@ fn a_send_question_takes_a_no_at_once_and_only_enter_as_its_yes_after_300ms() {
             assert_eq!(app.question(), Some(q));
             assert!(app.dialog.is_some_and(|d| d.yes), "{q:?}: the focus stays on yes");
         }
-        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 299));
+        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 699));
         assert_eq!(app.question(), Some(q), "{q:?}: held from the last key");
         // Enter once the hold is over: yes.
-        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 299 + 300));
+        app.handle_events(vec![key(KeyCode::Enter)], ms(t + 699 + 700));
         assert_eq!(app.question(), None, "{q:?}");
     }
     // Any other question is not held, and its keys are the key map's.

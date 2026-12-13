@@ -33,7 +33,7 @@ const OFF: &str = "[ ] Also send to #long-threads";
 const ON: &str = "[x] Also send to #long-threads";
 
 /// Past the hold of a question whose yes sends, and of a row that just changed.
-const HOLD: Duration = Duration::from_millis(400);
+const HOLD: Duration = Duration::from_millis(750);
 
 /// The thread of long-threads' first message open beside it, its replies in, its composer
 /// written in: that thread.

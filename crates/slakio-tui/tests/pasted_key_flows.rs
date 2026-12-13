@@ -19,12 +19,13 @@ use ratatui::crossterm::event::{
 };
 use scripted::Scripted;
 use slakio_core::backend::{Command, FailKind, Request};
+use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_tui::app::query::PaneKind;
 use slakio_tui::keymap::{Ctx, parse_keys};
 use std::time::Duration;
 
 /// What the status line says of a write dropped.
-const DROPPED: &str = "Looked like a paste, so nothing was sent";
+const DROPPED: &str = "Looked like a paste: not sent";
 
 /// Longer than pasted input lasts, and than a row just changed or a question holds its keys.
 const LATER: Duration = Duration::from_millis(600);
@@ -320,6 +321,10 @@ fn a_write_dropped_is_said_once_and_the_undo_still_works() {
     assert_eq!(writes(&s), 1);
     let line = s.d.status_line();
     assert!(line.contains(DROPPED) && !line.contains("u undo"), "{line}");
+    // The undo of the reaction before it is still there for `u`.
+    s.d.now += LATER;
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "u after another key was dropped");
     // An undo dropped: pressed again, it undoes, once.
     let mut s = reacted();
     read_together(&mut s, keys("f9 u"));
@@ -416,4 +421,142 @@ fn keys_typed_fast_held_or_with_a_korean_input_source_still_write() {
     }
     s.keys("m 1");
     assert_eq!(writes(&s), 1, "after a held key");
+}
+
+/// `key` held: its first press, then repeats every 30 ms from 500 ms on, for 0.6 s, the backend
+/// answering at once.
+fn hold(s: &mut Scripted, key: &str) {
+    for k in 0..20 {
+        s.d.now += Duration::from_millis(if k == 1 { 500 } else { 30 });
+        read_together(s, keys(key));
+        answer_all(s);
+    }
+}
+
+#[test]
+fn a_key_that_writes_held_down_writes_once() {
+    // What is open before, the keys before the one held, and that one.
+    let cases: &[(&str, Start, &str, &str)] = &[
+        ("the undo", reacted, "", "u"),
+        ("the undo under m", reacted, "m", "u"),
+        ("the undo as a jamo", reacted, "", "\u{3155}"),
+        ("a quick reaction", reading, "m", "1"),
+        ("the menu's quick reaction", reading, "m m", "1"),
+        ("a row sent again", refused_row, "m", "s"),
+        ("the menu's send again", refused_row, "m m", "s"),
+        ("the picker", reading, "e", "enter"),
+        ("a command", reading, ": r e a c t space r o c k e t", "enter"),
+        ("the undo command", reacted, ": u n d o", "enter"),
+    ];
+    for (what, start, before, held) in cases {
+        let mut s = start();
+        let sent = writes(&s);
+        if !before.is_empty() {
+            s.keys(before);
+        }
+        hold(&mut s, held);
+        assert_eq!(writes(&s), sent + 1, "{what}");
+        assert_eq!(s.d.app.open_panes().len(), 1, "{what}: nor does it do anything else");
+    }
+    // Held from before the reaction is answered: one undo.
+    let mut s = reading();
+    s.keys("m 1");
+    s.keys("u");
+    hold(&mut s, "u");
+    assert_eq!(writes(&s), 2, "the reaction and its undo");
+    // Let go and pressed again later, it is a press of its own.
+    s.d.now += Duration::from_secs(1);
+    s.keys("u");
+    assert_eq!(writes(&s), 3, "pressed again");
+}
+
+#[test]
+fn the_same_key_after_another_is_a_press_of_its_own() {
+    // One message after another, typed fast: the same reaction on each.
+    let mut s = reading();
+    s.keys("m 1 k m 1");
+    assert_eq!(writes(&s), 2, "m1 on two messages");
+    let mut s = reading();
+    s.keys("m 1");
+    answer_all(&mut s);
+    s.keys("k m 1 j");
+    assert_eq!(writes(&s), 2, "answered meanwhile");
+    // `u`, another key, `u`: each undoes the last one.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    s.keys("f9 u");
+    assert_eq!(writes(&s), 3, "u, another key, u");
+    // The menu and the picker, one message after another.
+    let mut s = reading();
+    s.keys("m m 1 k m m 1");
+    assert_eq!(writes(&s), 2, "the menu's key on two messages");
+    let mut s = reading();
+    s.keys("e enter k e enter");
+    assert_eq!(writes(&s), 2, "the picker on two messages");
+}
+
+#[test]
+fn a_click_by_hand_lets_the_key_that_wrote_write_again_and_a_pasted_one_does_not() {
+    // `u`, a click on a message, `u`, all well within the time a key counts as held.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, one_by_one(click(MouseButton::Left, at)), 80);
+    s.keys("u");
+    assert_eq!(writes(&s), 3, "by hand");
+    // A paste, the pointer moving on past its 200 ms, then the buttons alone: a hand's or not,
+    // the key is still held.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, vec![vec![Term::Paste("x".to_string())]], 10);
+    read_apart(&mut s, vec![vec![Term::Mouse(moved())]; 6], 50);
+    read_apart(&mut s, one_by_one(click(MouseButton::Left, at)), 50);
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "after a paste");
+    // Nor does a click read in one piece with pasted input.
+    let mut s = reacted();
+    s.keys("u");
+    answer_all(&mut s);
+    let at = message_at(&s, 1);
+    read_apart(&mut s, vec![[vec![Term::Mouse(moved()); 20], click(MouseButton::Left, at)].concat()], 10);
+    s.d.now += Duration::from_millis(300);
+    s.keys("u");
+    assert_eq!(writes(&s), 2, "in a packed read");
+}
+
+#[test]
+fn the_words_of_a_dropped_write_fit_at_80_columns() {
+    for lang in [Lang::En, Lang::Ko] {
+        // Those of a click are no longer.
+        let i18n = I18n::new(lang);
+        let cells = |l| slakio_tui::text::width(&i18n.label(l).to_string());
+        assert!(cells(Label::WritePastedClick) <= cells(Label::WritePasted), "{lang:?}");
+        // The keyboard in the messages, in VISUAL, with a popup open and with the palette open.
+        for (place, opens) in [("messages", ""), ("visual", "V"), ("picker", "e"), ("menu", "m m"), ("palette", ":")] {
+            let mut s = reading();
+            s.d.app.i18n = I18n::new(lang);
+            s.d.app.resize(80, 24);
+            let whole = s.d.app.i18n.label(Label::WritePasted).to_string();
+            read_together(&mut s, keys("f9 m 1"));
+            if !opens.is_empty() {
+                s.keys(opens);
+            }
+            // As drawn: a wide character's second cell is blank.
+            let line: String = s.d.status_line().split_whitespace().collect();
+            let want: String = whole.split_whitespace().collect();
+            assert!(line.contains(&want), "{lang:?}, {place}: {}", s.d.status_line());
+        }
+        let mut s = writing();
+        s.d.app.i18n = I18n::new(lang);
+        s.d.app.resize(80, 24);
+        let whole = s.d.app.i18n.label(Label::WritePasted).to_string();
+        read_together(&mut s, keys("esc m 1"));
+        s.keys("i");
+        let line: String = s.d.status_line().split_whitespace().collect();
+        assert!(line.contains(&whole.split_whitespace().collect::<String>()), "{lang:?}, composer: {line}");
+    }
 }

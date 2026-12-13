@@ -7,7 +7,7 @@
 //!
 //! Input is written as a person types it: a burst of more than three keys reads as pasted, so
 //! text goes in short pieces, each waited for on screen, and its Enter in a write of its own. A
-//! question whose yes sends holds that answer for 300 ms after it appears, so it is answered
+//! question whose yes sends holds that answer for 700 ms after it appears, so it is answered
 //! after a pause past that.
 //!
 //! When `script` cannot start, each test prints a visible `SKIPPED` line and passes; with
@@ -207,7 +207,7 @@ fn command(run: &mut Run, cmd: &str) {
 /// The question titled `title` is up: wait past its hold, then answer it with `key`.
 fn answer(run: &mut Run, title: &str, key: &[u8]) {
     run.wait_for(title, |t| t.contains(title));
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(800));
     run.type_bytes(key);
     run.wait_for("the question answered", |t| !t.contains(title));
 }

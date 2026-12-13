@@ -70,7 +70,13 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
         let later = app.i18n.label(Label::DialogIconsLater);
         lines.extend(wrap(&later, inner_w, 3).0.into_iter().map(|l| Line::styled(l, t.muted())));
     }
-    lines.push(Line::default());
+    // An `Enter` that came too soon to be a new press: what to do, where the blank line is.
+    lines.push(match d.dropped {
+        true => {
+            Line::styled(app.i18n.label(Label::DialogSendHeld).to_string(), t.warning()).alignment(Alignment::Center)
+        }
+        false => Line::default(),
+    });
     let button = |label: &str, focused: bool| {
         let style = if focused { t.mode(t.accent).add_modifier(Modifier::BOLD) } else { t.muted() };
         Span::styled(format!("[ {label} ]"), style)
