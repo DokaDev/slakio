@@ -57,6 +57,8 @@ fn know_people(s: &mut Scripted, ws: &WorkspaceId) -> UserId {
             avatar_guessed: false,
             status: None,
             no_status: false,
+            real_name: None,
+            deactivated: None,
         })
         .collect();
     s.d.app.model.add_users(ws, &users);

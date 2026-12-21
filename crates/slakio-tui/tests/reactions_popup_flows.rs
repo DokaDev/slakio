@@ -50,6 +50,8 @@ fn user(ws: &WorkspaceId, id: &str, name: &str, status: Option<Status>) -> User 
         avatar_guessed: false,
         status,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 

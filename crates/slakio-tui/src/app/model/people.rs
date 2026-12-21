@@ -1,5 +1,6 @@
 //! The people of the read model as the backend learns of them after the start: added, or merged
-//! into what was known of them, and the direct messages named by them.
+//! into what was known of them, and the direct messages named by them; and everyone known of a
+//! workspace.
 
 use super::Model;
 use slakio_core::model::{ConversationKind, Presence, User, UserId, WorkspaceId};
@@ -9,6 +10,11 @@ use slakio_core::sanitize::Remote;
 pub const BOT_NAMES: usize = 16;
 
 impl Model {
+    /// The people workspace `ws` lists, as far as they are known.
+    pub fn people<'a>(&'a self, ws: &'a WorkspaceId) -> impl Iterator<Item = &'a User> {
+        self.snapshot.users.iter().filter(move |u| &u.workspace == ws)
+    }
+
     /// People the backend learned of after the start (a page's authors, of workspace `ws`): each
     /// is added, or replaces what was known of them in `ws` (a photo known stays when the new
     /// record has none, unless it says they have no photo of their own); one of another
@@ -44,7 +50,10 @@ impl Model {
                     let status = u.status_over(self.snapshot.users[i].status.as_ref());
                     let old = self.snapshot.users[i].avatar.take();
                     self.photo_changed(old, avatar.as_ref());
-                    self.snapshot.users[i] = User { avatar, avatar_guessed, presence, status, ..u.clone() };
+                    // Nor does one that says nothing of their real name or of a deactivated account.
+                    let mut new = User { avatar, avatar_guessed, presence, status, ..u.clone() };
+                    new.keep_unsaid(&self.snapshot.users[i]);
+                    self.snapshot.users[i] = new;
                 }
                 None => {
                     // A bot's author of one more name: past [`BOT_NAMES`] of that bot, it takes

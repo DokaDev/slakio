@@ -29,6 +29,8 @@ fn person(ws: &WorkspaceId, presence: Presence) -> User {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 

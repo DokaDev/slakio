@@ -1,16 +1,20 @@
-//! People's statuses across a whole new boot: a status is kept for the session only (never
-//! stored), so a boot whose record of someone says nothing of one (a cached boot, a person the
-//! start did not look up) keeps the status known of them.
+//! What a whole new boot does not say of people: their status (kept for the session only, never
+//! stored), their real name and whether they are deactivated. A boot whose record of someone says
+//! nothing of one of these (a cached boot, a person the start did not look up) keeps what was
+//! known of them.
 
 use slakio_core::model::{User, UserId, WorkspaceId};
 use std::collections::HashMap;
 
-/// `new` (the people of a new boot), each keeping the status known of them in `old` unless its
-/// record says what it is now ([`User::status_over`]).
+/// `new` (the people of a new boot), each keeping what was known of them in `old` unless its
+/// record says what it is now ([`User::status_over`], [`User::keep_unsaid`]).
 pub(super) fn keep(old: &[User], new: &mut [User]) {
-    let known: HashMap<(&WorkspaceId, &UserId), &slakio_core::model::Status> =
-        old.iter().filter_map(|u| Some(((&u.workspace, &u.id), u.status.as_ref()?))).collect();
+    let known: HashMap<(&WorkspaceId, &UserId), &User> = old.iter().map(|u| ((&u.workspace, &u.id), u)).collect();
     for u in new {
-        u.status = u.status_over(known.get(&(&u.workspace, &u.id)).copied());
+        let old = known.get(&(&u.workspace, &u.id)).copied();
+        u.status = u.status_over(old.and_then(|o| o.status.as_ref()));
+        if let Some(old) = old {
+            u.keep_unsaid(old);
+        }
     }
 }

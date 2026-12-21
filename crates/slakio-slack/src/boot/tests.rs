@@ -105,6 +105,8 @@ fn only_a_channel_shared_with_another_organization_is_slack_connect() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     let s = snapshot(boot(json!({}), json!(null)), None, vec![peer], NOW);
     assert!(find(&s, "D1").external);
@@ -166,6 +168,8 @@ fn person(id: &str, avatar: Option<&str>) -> User {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 
@@ -278,6 +282,8 @@ fn known_person(id: &str, shown: &str, bot: bool) -> User {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 

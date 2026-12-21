@@ -80,6 +80,7 @@ impl People {
         if let Some(old) = known.get(&p.id) {
             let status = u.status_over(old.status.as_ref());
             u = User { bot: old.bot, org: old.org.clone(), presence: old.presence, status, ..u };
+            u.keep_unsaid(old);
             // The change's photo wins over the one known, a guess too: that one is older.
             let (avatar, avatar_guessed) = u.changed_over(old.avatar.as_ref().map(|a| (a, old.avatar_guessed)));
             known.insert(p.id.clone(), User { avatar, avatar_guessed, ..u.clone() });
@@ -279,11 +280,15 @@ pub(crate) fn reactors(messages: &[Message], me: Option<&UserId>) -> (Vec<String
 /// says they no longer have ([`User::no_photo`]) is gone; a photo known before stays when `u`
 /// says nothing of it (a record without a photo does not say the photo is gone), or when `u`'s
 /// is only slakio's guess and the old one Slack gave ([`User::photo_over`]). So does a status
-/// known before, unless `u` says what it is now ([`User::status_over`]).
+/// known before, unless `u` says what it is now ([`User::status_over`]), a real name, and
+/// whether they are deactivated ([`User::keep_unsaid`]).
 fn keep(known: &mut HashMap<String, User>, id: &str, mut u: User) {
     let old = known.get(id).and_then(|old| Some((old.avatar.as_ref()?, old.avatar_guessed)));
     (u.avatar, u.avatar_guessed) = u.photo_over(old);
     u.status = u.status_over(known.get(id).and_then(|old| old.status.as_ref()));
+    if let Some(old) = known.get(id) {
+        u.keep_unsaid(old);
+    }
     known.insert(id.to_string(), u);
 }
 
@@ -314,6 +319,8 @@ fn user(p: &wire::Person, team: &str) -> Option<User> {
         no_photo: p.profile.as_ref().is_some_and(wire::Profile::not_custom),
         avatar_guessed: p.profile.as_ref().is_some_and(guessed),
         no_status: status == Some(None),
+        real_name: p.full_name().map(Remote::new),
+        deactivated: p.deleted,
         status: status.flatten(),
     })
 }

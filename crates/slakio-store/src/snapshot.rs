@@ -149,6 +149,8 @@ pub(crate) fn user(r: &Row<'_>) -> rusqlite::Result<User> {
         // A status is kept for the session only: none is stored, so none is known here.
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     })
 }
 
