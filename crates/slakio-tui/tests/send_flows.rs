@@ -618,6 +618,23 @@ fn the_divider_names_the_workspace_when_several_are_open_and_the_handle_when_nam
     assert!(screen.contains("\u{2502} company?"), "{screen}");
 }
 
+/// One name written in two Unicode forms is one name: the DM says whose handle.
+#[test]
+fn a_dm_with_a_korean_name_someone_else_has_in_decomposed_form_names_the_handle() {
+    // I, SEO, YEON as syllables in the demo; the same in jamo here.
+    let (name, jamo) = ("\u{C774}\u{C11C}\u{C5F0}", "\u{110B}\u{1175}\u{1109}\u{1165}\u{110B}\u{1167}\u{11AB}");
+    let mut snapshot = World::demo().snapshot().clone();
+    let ws = snapshot.workspaces[0].id.clone();
+    let of_that_name = |u: &&slakio_core::model::User| u.workspace == ws && u.display_name == name;
+    let mut twin = snapshot.users.iter().find(of_that_name).expect("in the demo").clone();
+    (twin.id, twin.name, twin.display_name) = (UserId::new("UTWINLEE"), Remote::new("s.lee"), Remote::new(jamo));
+    snapshot.users.push(twin);
+    let mut s = Scripted::booted(false, Some(snapshot));
+    s.d.app.resize(250, 40);
+    s.writing(name);
+    assert!(divider(&s).contains("(@seoyeon.lee)"), "{}", divider(&s));
+}
+
 /// Where `text` is drawn on the screen, by cells: its row and first column.
 fn cells_of(s: &Scripted, text: &str) -> Option<(u16, u16)> {
     let buf = s.d.buffer();
