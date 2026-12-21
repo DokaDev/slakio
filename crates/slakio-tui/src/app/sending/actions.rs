@@ -146,7 +146,7 @@ impl App {
         if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
         }
-        let widest = widest(typed.text());
+        let widest = widest(&typed);
         let mut next = Vec::new();
         if widest.is_some() {
             next.push(Question::Broadcast);
@@ -159,7 +159,8 @@ impl App {
         self.ask_next(Ask { pending, next }, now);
     }
 
-    /// The text of message `client` back in its composer, as it was typed (the text only: a reply
+    /// The text of message `client` back in its composer, as it was typed, whoever was picked in it
+    /// picked still (the text only: a reply
     /// sent to its conversation too comes back as a reply to the thread only), in place of
     /// nothing, else after what is written there and a blank line. One not in Slack leaves its
     /// row; one not known stays. Text taken from one not known, or not there (that is only what a read
@@ -170,10 +171,10 @@ impl App {
     /// whole, nothing moves and that is said.
     fn edit_unsent(&mut self, client: ClientMsgId, now: Instant) {
         let Some(e) = self.sending.echoes.get(client) else { return };
-        let (target, typed) = (e.target.clone(), e.typed.text().to_string());
+        let (target, typed) = (e.target.clone(), e.typed.clone());
         let (unknown, absent) = (matches!(e.state, EchoState::Unknown { .. }), e.state == EchoState::Absent);
         if let Err(why) = self.can_compose(&target) {
-            self.effects.push(Effect::Copy(typed));
+            self.effects.push(Effect::Copy(typed.text().to_string()));
             return self.info(why, now);
         }
         // What the draft took back before, for the text it holds now (as taken, or changed back).
@@ -181,22 +182,21 @@ impl App {
         let draft = self.work.drafts.entry(&target);
         // After what is written there and a blank line, it must fit whole: else nothing moves.
         let room = BLOCK_MAX_CHARS.saturating_sub(draft.text().chars().count());
-        if !draft.text().trim().is_empty() && room < typed.chars().count() + 2 {
+        if !draft.text().trim().is_empty() && room < typed.text().chars().count() + 2 {
             return self.warn(Msg::Label(Label::SendNoRoom), now);
         }
         if draft.text().trim().is_empty() {
             draft.take();
-            draft.insert(&typed);
         } else {
             draft.append("\n\n");
-            draft.append(&typed);
         }
+        draft.put_back(&typed);
         let own = Taken { unknown: unknown.then_some(client).into_iter().collect(), absent };
         if unknown && !taken.unknown.contains(&client) {
             taken.unknown.push(client);
         }
         taken.absent |= absent;
-        self.work.drafts.took(&target, &typed, own, taken);
+        self.work.drafts.took(&target, typed, own, taken);
         // The safe side: what goes to the conversation too is chosen again for the text now.
         if self.work.drafts.also_channel(&target) {
             self.work.drafts.toggle_also_channel(&target);

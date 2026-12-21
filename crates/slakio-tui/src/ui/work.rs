@@ -34,7 +34,7 @@ use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg, fmt_count};
 use slakio_core::layout::PaneId;
 use slakio_core::model::{Conversation, ConversationKind, Presence, Target, Ts, User};
-use slakio_core::outgoing::{MESSAGE_MAX, Typed, escaped_chars};
+use slakio_core::outgoing::{MESSAGE_MAX, escaped_chars};
 use std::time::Instant;
 
 pub(super) fn draw(f: &mut Frame, app: &App, layout: &FrameLayout, views: &[(PaneId, View)], now: Instant) {
@@ -303,6 +303,11 @@ fn draw_composer(
     for (k, l) in view.lines.iter().skip(top).take(h).enumerate() {
         let row = Rect { y: text_area.y + k as u16, height: 1, ..text_area };
         f.render_widget(Paragraph::new(l.as_str()).style(t.text()), row);
+        // Whoever is picked as a message names them, apart from an `@name` only typed.
+        for (_, from, to) in view.mentions.iter().filter(|(line, ..)| *line == top + k) {
+            let cells = Rect { x: row.x + *from as u16, width: (to - from) as u16, ..row };
+            f.buffer_mut().set_style(cells.intersection(row), t.mention(false));
+        }
     }
     // Empty while written in: what Enter does, and the key for a new line here.
     if insert && app.work.draft(pane).is_empty() {
@@ -474,7 +479,7 @@ const COUNT_FROM: usize = MESSAGE_MAX / 10 * 9;
 /// message sends (`3,650 / 4,000`): muted from [`COUNT_FROM`], in the warning colour past the
 /// most; `None` below. The numbers are grouped as everywhere, in every language.
 fn counter(app: &App, pane: &Pane) -> Option<(String, ratatui::style::Style)> {
-    let chars = escaped_chars(&Typed::new(app.work.draft(pane).text()));
+    let chars = escaped_chars(&app.work.draft(pane).typed());
     if chars < COUNT_FROM {
         return None;
     }

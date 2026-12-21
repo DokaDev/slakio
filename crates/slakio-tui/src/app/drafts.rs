@@ -83,6 +83,11 @@ impl DraftStore {
         self.drafts.entry(target.clone()).or_default()
     }
 
+    /// The message `target`'s draft holds, empty if it has none.
+    pub fn typed(&self, target: &Target) -> Typed {
+        self.get(target).map_or_else(|| Typed::new(""), Composer::typed)
+    }
+
     /// Take the text of `target`'s draft to send it: the draft is empty, and no longer holds the
     /// text of a message sent.
     pub fn take(&mut self, target: &Target) -> String {
@@ -110,13 +115,13 @@ impl DraftStore {
         true
     }
 
-    /// `target`'s draft took back `text` from a message sent before (`own`: its id while Slack may
+    /// `target`'s draft took back `message` from a message sent before (`own`: its id while Slack may
     /// have it, or that Slack did not show it), and its whole text now holds `all` (`own` and what
     /// it took before and still holds as taken). Both are remembered beside the texts before; one
     /// with nothing taken is not.
-    pub fn took(&mut self, target: &Target, text: &str, own: Taken, all: Taken) {
-        let whole = Typed::new(self.entry(target).text());
-        for (text, taken) in [(Typed::new(text), own), (whole, all)] {
+    pub fn took(&mut self, target: &Target, message: Typed, own: Taken, all: Taken) {
+        let whole = self.typed(target);
+        for (text, taken) in [(message, own), (whole, all)] {
             if !taken.is_empty() {
                 self.marks.entry(target.clone()).or_default().push(Mark { taken, text });
             }
@@ -127,8 +132,9 @@ impl DraftStore {
     /// that it sends as now (again too, after a change undone); nothing when it is none of them.
     pub fn taken(&self, target: &Target) -> Taken {
         let mut out = Taken::default();
-        let (Some(marks), Some(c)) = (self.marks.get(target), self.drafts.get(target)) else { return out };
-        for m in marks.iter().filter(|m| m.text.sends_as(c.text())) {
+        let Some(marks) = self.marks.get(target) else { return out };
+        let now = self.typed(target);
+        for m in marks.iter().filter(|m| m.text.sends_as(&now)) {
             for id in &m.taken.unknown {
                 if !out.unknown.contains(id) {
                     out.unknown.push(*id);

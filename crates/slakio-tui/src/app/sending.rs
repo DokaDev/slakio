@@ -38,7 +38,6 @@ mod select;
 mod words;
 
 use super::App;
-use super::composer::Composer;
 use super::dialog::Question;
 use echo::{Echo, EchoState};
 use slakio_core::backend::{Command, Post};
@@ -109,7 +108,7 @@ impl App {
         if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
         }
-        let typed = Typed::new(self.work.drafts.get(&target).map_or("", Composer::text));
+        let typed = self.work.drafts.typed(&target);
         let chars = escaped_chars(&typed);
         if chars == 0 {
             return;
@@ -123,7 +122,7 @@ impl App {
         }
         // A word that notifies everyone (`@here`, `@channel`, `@everyone`) asks first, in every
         // conversation: without a yes it goes as the plain word.
-        let widest = widest(typed.text());
+        let widest = widest(&typed);
         if widest.is_some() {
             next.push(Question::Broadcast);
         }
@@ -159,8 +158,8 @@ impl App {
         if let Err(why) = self.may_send(&target) {
             return self.warn(why, now);
         }
-        let held = self.work.drafts.get(&target).map_or("", Composer::text);
-        if again.is_none() && held != typed.text() {
+        // The same words with someone else picked in them, or no one, are another message.
+        if again.is_none() && self.work.drafts.typed(&target) != typed {
             return;
         }
         // A send again goes as its echo's text was typed (its echo gone, settled or dropped

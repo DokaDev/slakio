@@ -53,7 +53,7 @@ fn a_message_asked_about_debug_prints_no_text_or_ids() {
     };
     let typed = Typed::new("RECOGNISABLE @here");
     let id = ClientMsgId::from_bytes([9; 16]);
-    let widest = slakio_core::outgoing::widest(typed.text());
+    let widest = slakio_core::outgoing::widest(&typed);
     let (confirmed, again, from_unknown, also_channel) = (Broadcast::Confirmed, Some(id), true, true);
     let pending = Pending { target, typed, widest, confirmed, again, from_unknown, also_channel };
     let printed = format!("{:?}", Ask { pending, next: vec![Question::Broadcast] });
