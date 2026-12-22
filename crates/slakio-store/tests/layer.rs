@@ -1076,6 +1076,7 @@ async fn people_named_in_one_run_follow_the_first_messages_of_the_next() {
     let mut r = run(&dir, &ws, Caps::default(), false).await;
     booted(&mut r, 1, &w).await;
     read(&mut r, 2, &w, vec![someone(&ws, "U0PAGE", "Page")]).await;
+    assert_eq!(handed_on(&mut r, &ws).await, ["Page"], "of the messages just answered");
     let t = target(&w, "backend");
     let named = Live::Named { workspace: ws.clone(), users: vec![someone(&ws, "U0REACT", "React")] };
     let message = Live::Message {
@@ -1111,6 +1112,44 @@ async fn people_named_in_one_run_follow_the_first_messages_of_the_next() {
     // Neither another boot answer nor more messages bring them again.
     booted(&mut r, 3, &w).await;
     read(&mut r, 4, &w, Vec::new()).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "once a run: {nothing:?}");
+    r.no_faults();
+}
+
+/// The tab the last run left open is often answered before the boot: the people follow then, once,
+/// told by whom that boot lists, not the one before it.
+#[tokio::test]
+async fn people_kept_follow_a_boot_that_comes_after_the_first_messages() {
+    let (dir, w) = (scratch("kept-people-late-boot"), world());
+    let ws = w.snapshot().workspaces[0].id.clone();
+    // The first run's boot lists someone the next one does not (a DM gone), and names another.
+    let mut s = snapshot(&w);
+    s.users.push(someone(&ws, "U0LISTED", "Listed"));
+    s.taken = Ts(system_clock()() * 1_000_000);
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    r.backend_next().await;
+    r.answer(Generation(1), Event::Booted(Box::new(s))).await;
+    r.ui_next().await;
+    r.answer(Generation(2), Event::Names { users: vec![someone(&ws, "U0ASKED", "Asked")] }).await;
+    r.ui_next().await;
+    r.settled().await;
+    drop(r);
+
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    r.backend_next().await;
+    assert!(matches!(r.ui_next().await.event, Event::CachedBoot(_)));
+    read(&mut r, 2, &w, Vec::new()).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "not before the boot: {nothing:?}");
+    r.answer(Generation(1), Event::Booted(Box::new(snapshot(&w)))).await;
+    assert!(matches!(r.ui_next().await.event, Event::Booted(_)));
+    let mut names = handed_on(&mut r, &ws).await;
+    names.sort();
+    assert_eq!(names, ["Asked", "Listed"]);
+    read(&mut r, 3, &w, Vec::new()).await;
     let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
     assert!(nothing.is_err(), "once a run: {nothing:?}");
     r.no_faults();

@@ -106,6 +106,17 @@ fn whoever_leaves_the_boot_is_kept_from_that_boot_on() {
     assert_eq!(ids(&store, NOW), ["U1"]);
 }
 
+/// The sections that follow a start write its people again, as of when it was: whoever was named
+/// since does not get older.
+#[test]
+fn an_older_boot_written_again_makes_no_one_older() {
+    let mut store = writer("people-older-boot");
+    store.put_named(&[user("U1", "Ann")], NOW).unwrap();
+    store.put_snapshot(&boot(vec![user("U1", "Ann")], NOW - 20 * DAY)).unwrap();
+    store.put_snapshot(&boot(Vec::new(), NOW)).unwrap();
+    assert_eq!(ids(&store, NOW + 29 * DAY), ["U1"]);
+}
+
 /// A record that says nothing of a real name or of a deactivated account takes neither away; one
 /// that says otherwise does, a live profile change too, which is no sign of them in a
 /// conversation: it does not keep them longer.

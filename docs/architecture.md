@@ -741,9 +741,10 @@ kept.
   the backend's. The UI marks what came from the cache (`cached` in the status line) until then,
   keeps it when the refresh fails (the status line says why), and asks for the newest page again
   on `r`.
-- **People from earlier runs** (`people.rs`). Whoever is kept and not in the boot follows the first
-  messages the backend answers in a run (`Live::Kept`, at most 5,000, none past `cache_days` even
-  before a prune), read before that page's prune; nothing waits for them. People named apart from a
+- **People from earlier runs** (`people.rs`). Whoever is kept and not in the boot is handed on once a
+  run, when the backend has booted and answered some messages, in either order (`Live::Kept`, at
+  most 5,000, none past `cache_days` even before a prune), read before a prune that page brings;
+  nothing waits for them. People named apart from a
   page (`Live::Named`, a live message's author, `Event::Names`) are kept as a page's are.
 - **Its own thread.** The store runs on a thread of its own (`cache.rs`); jobs run in order,
   writes are not waited for, a failed job goes to the error log and a database found damaged is

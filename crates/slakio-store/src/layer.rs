@@ -16,10 +16,10 @@
 //! - A reaction added or removed live (`Live::Reaction`) is kept in its message's rows, and
 //!   applied again to a page of its conversation that was asked before it came ([`kept`]).
 //! - The people kept from earlier runs whom the boot answer does not list are handed on once a run
-//!   (`Live::Kept`), after the first messages the backend answers once it booted: they are for
-//!   writing in a conversation, and reading them holds back no page of the cache's. Whom Slack
-//!   names apart from a page (`Live::Named`, a live message's author, `Event::Names`) is kept with
-//!   them.
+//!   (`Live::Kept`), when the backend has both booted and answered some messages, whichever came
+//!   first (the tab the last run left open is often answered before the boot): they are for writing
+//!   in a conversation, and reading them holds back no page of the cache's. Whom Slack names apart
+//!   from a page (`Live::Named`, a live message's author, `Event::Names`) is kept with them.
 //! - Everything else goes through untouched, both ways: the UI's request still gets exactly one
 //!   answer of the backend's (a cached one is extra and ends nothing).
 //!
@@ -106,7 +106,8 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
     let mut asked: HashMap<Generation, Asked> = HashMap::new();
     // The first prune is due once the backend booted; it runs after the next page kept.
     let (mut pages, mut booted, mut due) = (0u32, false, false);
-    let mut handed = false;
+    // Some messages were answered; the people kept were handed on.
+    let (mut read, mut handed) = (false, false);
     // The newest request handed on, and the live reactions a page on its way may be missing.
     let (mut latest, mut reactions) = (Generation::default(), kept::Kept::default());
     // The workspace's last boot answer as kept: Slack's sections that follow it are kept in it.
@@ -132,10 +133,7 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
             envelope = inner.rx.recv() => {
                 let Some(envelope) = envelope else { return };
                 let answered = asked.remove(&envelope.generation);
-                // The people kept, once: asked of the cache before the prune this page may bring.
-                let first = booted && !handed && matches!(envelope.event, Event::History(_));
-                handed |= first;
-                let people = first.then(|| cache.people(front.workspace.clone()));
+                let mut prune = false;
                 match (answered, &envelope.event) {
                     (Some(Asked::Boot), Event::Booted(s)) => {
                         // Of this workspace only: an answer never writes another's part.
@@ -151,9 +149,7 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                         reactions.apply(envelope.generation, &mut page);
                         cache.put_page(page, before);
                         pages += 1;
-                        if std::mem::take(&mut due) || pages % PRUNE_EVERY == 0 {
-                            cache.prune();
-                        }
+                        prune = std::mem::take(&mut due) || pages % PRUNE_EVERY == 0;
                     }
                     (_, Event::Names { users }) => keep_named(&front, users),
                     (_, Event::Live(live)) => {
@@ -164,6 +160,13 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                     _ => {}
                 }
                 reactions.forget(&asked);
+                read |= matches!(envelope.event, Event::History(_));
+                // Read once this boot is kept (it says whom it lists), and before the prune.
+                let people = (booted && read && !handed).then(|| cache.people(front.workspace.clone()));
+                handed |= people.is_some();
+                if prune {
+                    cache.prune();
+                }
                 if end.tx.send(envelope).await.is_err() {
                     return;
                 }

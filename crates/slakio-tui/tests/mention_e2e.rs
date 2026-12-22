@@ -1,7 +1,8 @@
 //! Picking whom to mention, with the real binary in a pseudo terminal against the tests' fake
 //! Slack: whoever is picked reaches the fake as Slack's mention of their id, once, in a
-//! conversation and in a thread, a Korean name too; a name and an id only typed reach it as text,
-//! and the list asks the fake for nothing. Unix only.
+//! conversation and in a thread, a Korean name too; a name and an id only typed reach it as text.
+//! The list has people of earlier runs too, and asks the fake only once who the people are whom a
+//! conversation's messages name by id. Unix only.
 //!
 //! Input is written as a person types it: at most three keys a write (a longer burst reads as
 //! pasted), each piece waited for on screen, and a moment before a key that picks. When `script`
@@ -66,23 +67,22 @@ impl Machine {
     /// Run `n` of the binary, keeping a cache or not, `#name` opened from the list and its
     /// composer written in.
     fn writing_in(&self, name: &str, n: usize, cache: bool) -> Option<Run> {
+        let mut run = self.start(n, cache)?;
+        run.wait_for("the list", |t| t.contains(name) && !t.contains("cached"));
+        open(&mut run, name);
+        write(&mut run);
+        Some(run)
+    }
+
+    /// Run `n` of the binary, keeping a cache or not.
+    fn start(&self, n: usize, cache: bool) -> Option<Run> {
         let creds = format!("{}|{TOKEN}|{COOKIE}", self.world.snapshot().workspaces[0].id.as_str());
         let addr = self.fake.addr().to_string();
         let env = [("SLAKIO_TEST_CREDENTIALS", creds.as_str()), ("SLAKIO_TEST_SLACK_ADDR", addr.as_str())];
         let config = self.dir.join(format!("config-{n}.toml"));
         let cache = if cache { "on" } else { "off" };
         std::fs::write(&config, format!("icons = \"off\"\ncache = \"{cache}\"\n")).unwrap();
-        let mut run = Run::spawn(&self.dir, &config, &self.dir.join(format!("typescript-{n}")), &env, (120, 40))?;
-        run.wait_for("the list", |t| t.contains(name) && !t.contains("cached"));
-        let screen = run.output();
-        let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains(name)).expect("the row");
-        let (x, y) = (line[..line.find(name).unwrap()].chars().count() + 2, row + 1);
-        run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
-        let composer = format!("Message #{name}");
-        run.wait_for("its first page", |t| t.contains(&composer) && !t.contains("Loading") && !t.contains("cached"));
-        run.type_bytes(b"i");
-        run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY));
-        Some(run)
+        Run::spawn(&self.dir, &config, &self.dir.join(format!("typescript-{n}")), &env, (120, 40))
     }
 
     fn calls(&self, method: &str) -> usize {
@@ -100,6 +100,33 @@ impl Machine {
         let own = s.users.iter().find(|u| u.workspace == s.workspaces[0].id && u.display_name == name);
         own.expect("in the world").id.as_str().to_string()
     }
+}
+
+/// `#name` opened with a click on its row in the list.
+fn open(run: &mut Run, name: &str) {
+    let screen = run.output();
+    let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains(name)).expect("the row");
+    let (x, y) = (line[..line.find(name).unwrap()].chars().count() + 2, row + 1);
+    run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
+    read(run, name);
+}
+
+/// Slack's messages of `#name` are shown, not (only) those of the cache.
+fn read(run: &Run, name: &str) {
+    let composer = format!("Message #{name}");
+    run.wait_for("its messages", |t| t.contains(&composer) && !t.contains("Loading") && !t.contains("cached"));
+}
+
+/// The composer written in.
+fn write(run: &mut Run) {
+    run.type_bytes(b"i");
+    run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY));
+}
+
+/// Nothing left unsent, which quitting would ask about.
+fn clear(run: &mut Run) {
+    run.type_bytes(b"\x15");
+    run.wait_for("an empty composer", |t| t.contains(EMPTY));
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
@@ -303,8 +330,65 @@ fn someone_met_in_an_earlier_run_is_mentioned_in_the_next() {
     let mut run = m.writing_in("deploys", 3, false).expect("started before");
     type_after(&mut run, "", &format!("@{handle}"));
     run.wait_for("no one found", |t| t.contains("No one found") && !t.contains(PICK));
-    // Nothing left unsent, which quitting would ask about.
-    run.type_bytes(b"\x15");
-    run.wait_for("an empty composer", |t| t.contains(EMPTY));
+    clear(&mut run);
+    leave(run);
+}
+
+/// Someone an earlier run met is offered in the tab it left open, however slow Slack is: its
+/// messages are then often answered before the start is.
+#[test]
+fn someone_met_in_an_earlier_run_is_offered_in_the_tab_left_open() {
+    let m = Machine::new("tab-left-open");
+    let (_, handle) = only_in_backend(&m.world);
+    let Some(mut run) = m.writing_in("backend", 1, true) else { return };
+    run.type_bytes(b"\x1b");
+    run.wait_for("Normal mode", |t| t.contains("NORMAL"));
+    open(&mut run, "deploys");
+    run.quit();
+    for (n, delay) in [(2, 0), (3, 100), (4, 1000)] {
+        m.fake.set_delay(Duration::from_millis(delay));
+        let mut run = m.start(n, true).expect("started before");
+        read(&run, "deploys");
+        write(&mut run);
+        // Whoever comes joins at the next `@`: a few tries, a moment apart.
+        let found = (0..5).any(|_| {
+            type_after(&mut run, "", &format!("@{handle}"));
+            run.wait_for("an answer of the list", |t| t.contains(PICK) || t.contains("No one found"));
+            let found = run.output().contains(PICK);
+            clear(&mut run);
+            std::thread::sleep(Duration::from_millis(200));
+            found
+        });
+        assert!(found, "with every answer {delay} ms late");
+        leave(run);
+    }
+}
+
+/// Whom a message names by id only is asked for by the first `@`, once: named in the text then,
+/// and listed at the next one.
+#[test]
+fn someone_a_message_mentions_is_asked_for_once_and_listed_at_the_next_at() {
+    let m = Machine::new("asked-once");
+    let (name, handle) = only_in_backend(&m.world);
+    let (id, me) = (m.id(&name), m.world.snapshot().workspaces[0].me.clone());
+    let message = serde_json::json!({
+        "type": "message", "user": me.as_str(), "text": format!("ask <@{id}>"), "ts": "1767603600.000100"
+    });
+    let view = serde_json::json!({"ok": true, "users": [], "history": {"messages": [message], "has_more": false}});
+    m.fake.fail_next("conversations.view", slakio_fake::Fault::Answer(view));
+    let Some(mut run) = m.writing_in("deploys", 1, false) else { return };
+    run.wait_for("the id", |t| t.contains(&format!("ask @{id}")) || t.contains(&id));
+    let before = m.calls("users/info");
+    type_after(&mut run, "", "@");
+    // The list is over the message.
+    clear(&mut run);
+    run.wait_for("the name", |t| t.contains(&format!("ask @{}", shown(&name))));
+    assert_eq!(m.calls("users/info"), before + 1);
+    for _ in 0..3 {
+        type_after(&mut run, "", &format!("@{handle}"));
+        run.wait_for("the list", |t| t.contains(PICK));
+        clear(&mut run);
+    }
+    assert_eq!(m.calls("users/info"), before + 1, "nothing more");
     leave(run);
 }

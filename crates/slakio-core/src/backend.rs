@@ -434,7 +434,7 @@ pub enum Live {
     Named { workspace: WorkspaceId, users: Vec<User> },
     /// People of `workspace` the local cache kept from earlier runs whom its boot does not list,
     /// the one Slack named last first (never the backend's: the cache hands them on once a run,
-    /// after the first messages answered). Their names may be old: what this run learns of one goes before it.
+    /// after the boot and the first messages answered). Their names may be old: what this run learns of one goes before it.
     Kept { workspace: WorkspaceId, users: Vec<User> },
     /// The own emoji of `workspace` changed (one added, removed or renamed): its list, when the
     /// UI has it, is patched in place ([`crate::images::emoji::apply`]), nothing asked.
