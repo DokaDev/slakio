@@ -278,16 +278,16 @@ images, and settings. This README only lists what works; it will grow with each 
     syllable that may be someone else than you meant. Only a pick mentions someone: a name
     typed or pasted, or `<@U…>`, is plain text and notifies nobody. The `Enter` that picks
     never sends, held down neither; the next one does about a second later, the third one
-    when you tap it faster, or at once after `Tab`. When no one is found, `Enter` only
-    closes the list and says that this `@` mentions no one; pressed again after a second (or
-    tapped twice more), it sends the text. The same goes for an `Enter` right after the list
-    closed by itself or by an arrow. When you write on after such an `Enter`, the next one
-    says it once more before the message goes. A quiet member of a large channel is often
-    not listed; the list says so. In a DM or a group DM people who are not in it are marked;
-    for a channel slakio cannot tell, nor what Slack does with a mention of someone who is
-    not there. The message shows at once under the newest one, where it will stay (on your
-    own group of messages there, so nothing moves once it is sent), `Sending…` beside it,
-    then as your own;
+    when you tap it up to four times a second, or at once after `Tab`. When no one is found,
+    `Enter` only closes the list and says that this `@` mentions no one; pressed again after
+    a second (or tapped twice more), it sends the text. The same goes for an `Enter` right
+    after the list closed by itself or by an arrow. When you write on after such an `Enter`,
+    the next one says it once more before the message goes. A quiet member of a large
+    channel is often not listed; the list says so. In a DM or a group DM people who are not
+    in it are marked; for a channel slakio cannot tell, nor what Slack does with a mention
+    of someone who is not there. The message shows at once under the newest one, where it
+    will stay (on your own group of messages there, so nothing moves once it is sent),
+    `Sending…` beside it, then as your own;
     refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
     (the connection dropped while it was on its way), `Not sure it was sent · checking`, and
     five seconds later it reads the conversation back once (`Not sent, as far as Slack shows`

@@ -625,14 +625,16 @@ on Send that would send says once that no one is mentioned. A word the list said
 kept too, with the draft as it was then (`DraftStore::miss_said`): it stops a send once more only
 when the draft was written on since. So with no one highlighted the first `Enter` says to choose,
 the second closes the list and says so, and the third sends. In a composer the hold also ends at the
-second press in a row that came more than 150 ms after the one before (`App::key_held`): a held key
+second press in a row that came more than 250 ms after the one before (`App::key_held`): a held key
 has one long gap, before its first repeat, then short ones, so that is a hand tapping. The questions
 before a send keep their own hold and never see it. A pick says in the status line whom it mentions
 and what takes them out, worked out from the draft at each frame (`App::mention_words`). `@here`,
 `@channel` and `@everyone` typed whole hide the list, so their `Enter` asks its question. Limits:
 text pasted without bracketed paste in pieces of up to three characters more than 40 ms apart reads
 as typed, and may pick someone; an `Enter` held where the first repeat comes after 700 ms, or where
-repeats come slower than every 150 ms, reads as pressed again: it picks, then sends.
+the repeat after that one comes more than 250 ms later (keys that repeat every 450 ms, or a slow
+connection), reads as pressed again: it picks, then sends. Tapping faster than every 250 ms sends
+only after a pause.
 
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
