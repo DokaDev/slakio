@@ -20,7 +20,7 @@
 //! cache = "on"             # "off": nothing is kept on disk between runs (every start fetches)
 //! cache_messages = 200     # the most messages kept a conversation (10 to 10000)
 //! cache_max_mb = 500       # the most megabytes the cache may use (10 to 100000)
-//! cache_days = 30          # a conversation not opened for this many days is dropped (1 to 3650)
+//! cache_days = 30          # a conversation not opened, or a person not named, for this many days is dropped (1 to 3650)
 //! restore = "on"           # "off": the tabs and panes of the last run are not opened again
 //! downloads = ""           # the folder files are saved in ("": Downloads/slakio in your home)
 //! download_max_mb = 1024   # the largest file downloaded, in megabytes (1 to 100000)
@@ -92,7 +92,8 @@ pub struct Config {
     /// The most megabytes (1,000,000 bytes, as file sizes are shown) the cache may use
     /// ([`CACHE_MAX_MB`]).
     pub cache_max_mb: u32,
-    /// A conversation not opened for this many days leaves the cache ([`CACHE_DAYS`]).
+    /// A conversation not opened, and a person Slack has not named, for this many days leaves the
+    /// cache ([`CACHE_DAYS`]).
     pub cache_days: u32,
     /// `off`: the tabs and panes are neither saved at the end of a run nor opened again at the
     /// start of the next ([`RESTORE`]).
