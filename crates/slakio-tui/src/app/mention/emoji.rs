@@ -127,6 +127,19 @@ impl App {
             }
         }
         list.offer(query, found);
+        list.hidden = list.hides();
+        list.wide = list.wide.max(self.mention_rows_width(list));
+    }
+
+    /// A workspace's own emoji came at `now`, asked for when the list opened: one that found
+    /// nothing has no row that could move, so it looks among them at once. Else they join at the
+    /// next letter.
+    pub(in crate::app) fn emoji_came(&mut self, now: Instant) {
+        let Some(mut list) = self.mentions.list.take_if(|l| l.is_emoji() && l.found.is_empty()) else { return };
+        let query = list.query.clone();
+        self.emoji_search(&mut list, query);
+        self.mentions.list = Some(list);
+        self.mention_follow(now);
     }
 
     /// `Enter` at `now` over the list of emoji (`pasted`: in pasted text).

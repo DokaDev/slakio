@@ -224,7 +224,13 @@ impl App {
             Event::Posted(p) => self.on_posted(&p, now),
             Event::Rechecked(r) => self.on_rechecked(id, &r, now),
             // A workspace's own emoji: its text is drawn again with them.
-            Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
+            Event::Emoji { emoji, truncated } => {
+                let came = self.images.customs.answered(id, emoji, truncated);
+                if came {
+                    self.emoji_came(now);
+                }
+                came
+            }
             // A workspace's user groups: its text is drawn again with their handles.
             Event::Groups { groups } => self.model.groups.answered(id, groups),
             Event::Names { users } => self.mention_names_answered(id, &users),

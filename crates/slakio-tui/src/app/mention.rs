@@ -226,8 +226,6 @@ impl App {
         let was = list.hidden;
         if query != list.query && list.is_emoji() {
             self.emoji_search(&mut list, query);
-            list.hidden = list.hides();
-            list.wide = list.wide.max(self.mention_rows_width(&list));
         } else if query != list.query {
             self.mentions.searches += u64::from(list.search(query));
             if list.came && !was && list.found.is_empty() {

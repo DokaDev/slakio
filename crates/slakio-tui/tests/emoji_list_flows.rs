@@ -243,6 +243,33 @@ fn the_workspace_s_own_are_found_and_go_in_by_name() {
     assert_eq!(asked(&mut s), 0, "nothing more is asked for");
 }
 
+/// Typed before the workspace's own emoji came, a name only they have is listed once they do; a list
+/// with rows keeps them until the next letter.
+#[test]
+fn the_workspace_s_own_join_a_list_that_found_nothing_when_they_come() {
+    let mut s = writing("backend");
+    typed(&mut s, ":zq");
+    assert_eq!((listed(&s), asked(&mut s)), (None, 1));
+    own(&mut s, &["zq-party"]);
+    assert_eq!(on(&s).as_deref(), Some("zq-party"));
+    enter(&mut s);
+    assert_eq!((composer(&s).as_str(), posts(&s).len()), (":zq-party: ", 0));
+    let mut s = writing("backend");
+    typed(&mut s, ":tad");
+    let before = listed(&s);
+    assert_eq!(asked(&mut s), 1);
+    own(&mut s, &["tad", "tada-dance"]);
+    assert_eq!(listed(&s), before, "no row moves");
+    typed(&mut s, "a");
+    assert!(listed(&s).is_some_and(|(names, _)| names.contains(&"tada-dance".to_string())));
+    // Not once the word is left.
+    let mut s = writing("backend");
+    typed(&mut s, ":zq ok");
+    asked(&mut s);
+    own(&mut s, &["zq-party"]);
+    assert_eq!(listed(&s), None);
+}
+
 #[test]
 fn text_that_names_no_emoji_asks_slack_for_nothing() {
     let mut s = writing("backend");

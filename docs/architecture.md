@@ -665,9 +665,10 @@ list's waits, kept keys or second stops apply; only the hold of the `Enter` that
 closing `:` after a whole name puts the emoji in. A standard emoji goes in as its character, which
 needs no name that Slack knows (gemoji and Slack spell some otherwise), one of the workspace's own
 as `:name:`. While it is up over a list of people, that one waits under it (`Mentions::under`). The
-workspace's own names are asked for once, as the picker asks (`Customs::want`); drawing asks for
-pictures only. A message on its way draws its shortcodes outside code (`outgoing::code_parts`) as
-the message in place will.
+workspace's own names are asked for once, as the picker asks (`Customs::want`); a list that found
+nothing looks among them when they come (`App::emoji_came`), one with rows at the next letter;
+drawing asks for pictures only. A message on its way draws its shortcodes outside code
+(`outgoing::code_parts`) as the message in place will.
 
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
