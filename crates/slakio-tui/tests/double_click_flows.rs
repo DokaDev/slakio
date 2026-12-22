@@ -1,0 +1,145 @@
+//! A double click on a row of a list that closes at the first click: the second lands on what was
+//! under it, a reaction chip or the strip of actions, and does nothing there. In the lists over the
+//! composer (`:`, `@`), a message's menu and the reaction picker.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/pictures.rs"]
+mod pictures;
+#[allow(dead_code, reason = "each test file uses a part of it")]
+#[path = "support/scripted.rs"]
+mod scripted;
+
+use pictures::{booted, open, reactions};
+use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::{Position, Rect};
+use scripted::Scripted;
+use slakio_core::backend::Command;
+use slakio_tui::app::PaneKind;
+use std::time::Duration;
+
+/// Longer than every settle time.
+const LATER: Duration = Duration::from_millis(600);
+
+fn mouse(s: &mut Scripted, kind: MouseEventKind, at: (u16, u16)) {
+    s.d.app.handle_event(
+        Term::Mouse(MouseEvent { kind, column: at.0, row: at.1, modifiers: KeyModifiers::NONE }),
+        s.d.now,
+    );
+    s.pump();
+    s.d.screen();
+}
+
+/// `deploys` on a screen `h` high, `hello` reacted to and selected, the pointer on it; and where its
+/// chips and its strip can be clicked.
+fn ready(h: u16) -> (Scripted, Vec<(u16, u16)>) {
+    let mut s = booted(120, h, false);
+    (s.b.caps.reactions, s.b.caps.messages) = (true, true);
+    s.d.app.backend = Some(s.b.caps);
+    let line = |i: usize| (["one", "two", "three", "four", "five", "six"][i], Vec::new());
+    let mut all: Vec<_> = (0..6).map(line).collect();
+    all.insert(3, ("hello", reactions(&["tada", "eyes", "fire"])));
+    open(&mut s, all);
+    s.d.app.select_message(3);
+    s.d.screen();
+    s.d.now += LATER;
+    s.d.screen();
+    let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
+    let spots = pane.tip_spots().into_iter().chain(pane.strip_spots());
+    let at = spots.map(|t| (t.x0 + 1, t.y)).collect();
+    (s, at)
+}
+
+/// The reactions sent.
+fn sent(s: &Scripted) -> usize {
+    s.b.log.iter().chain(&s.b.held).filter(|r| matches!(r.command, Command::React { .. })).count()
+}
+
+/// The popup under the title `title`, by its border on the screen.
+fn popup(s: &Scripted, title: &str) -> Option<Rect> {
+    let screen = s.d.screen();
+    let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(title))?;
+    let x = line[..line.find(title)?].chars().count() as u16;
+    let w = line[line.find(title)?..].chars().position(|c| c == '\u{256E}')? as u16 + 1;
+    let bottom = screen.lines().skip(y).position(|l| l.chars().nth(usize::from(x)) == Some('\u{2570}'))? as u16;
+    Some(Rect::new(x, y as u16, w, bottom + 1))
+}
+
+/// Open a list with `open`, on screens of every height, and double click each place of a chip or the
+/// strip that it covers. How many places those were; the first click may send `own` reactions.
+fn double_clicks(open: impl Fn(&mut Scripted) -> Option<Rect>, own: usize) -> usize {
+    let mut tried = 0;
+    for h in (14..40).step_by(3) {
+        let places = ready(h).1.len();
+        for i in 0..places {
+            let (mut s, at) = ready(h);
+            let at = at[i];
+            let Some(rect) = open(&mut s).filter(|r| r.contains(Position::new(at.0, at.1))) else { continue };
+            s.d.now += LATER;
+            s.d.screen();
+            mouse(&mut s, MouseEventKind::Moved, at);
+            for gap in [50, 40, 80, 40] {
+                s.d.now += Duration::from_millis(gap);
+                let kind = if gap == 40 { MouseEventKind::Up } else { MouseEventKind::Down };
+                mouse(&mut s, kind(MouseButton::Left), at);
+            }
+            assert!(sent(&s) <= own, "{} sent at {at:?} in {rect:?}, {h} high\n{}", sent(&s), s.d.screen());
+            tried += 1;
+        }
+    }
+    tried
+}
+
+#[test]
+fn a_double_click_on_a_list_over_the_composer_reaches_nothing_behind_it() {
+    for text in [":he", "@"] {
+        let tried = double_clicks(
+            |s| {
+                s.keys("i");
+                for c in text.chars() {
+                    s.d.type_text(c.encode_utf8(&mut [0; 4]));
+                    s.d.now += Duration::from_millis(100);
+                    s.d.screen();
+                }
+                s.d.app.mention_rect()
+            },
+            0,
+        );
+        assert!(tried > 10, "{text}: {tried}");
+    }
+}
+
+/// Its own row may react: once.
+#[test]
+fn a_double_click_on_the_reaction_picker_reaches_nothing_behind_it() {
+    let tried = double_clicks(
+        |s| {
+            s.keys("e");
+            popup(s, "\u{256D} React ")
+        },
+        1,
+    );
+    assert!(tried > 3, "{tried}");
+}
+
+#[test]
+fn a_double_click_on_a_message_s_menu_reaches_nothing_behind_it() {
+    let tried = double_clicks(
+        |s| {
+            let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
+            let y = pane.drawn_rows().into_iter().find(|(m, _)| *m == 3).expect("drawn").1;
+            let x = pane.tip_spots()[0].x0;
+            mouse(s, MouseEventKind::Down(MouseButton::Right), (x, y));
+            mouse(s, MouseEventKind::Up(MouseButton::Right), (x, y));
+            // Its rows: from the key before the first label in letters, down to the last.
+            let rows = s.d.app.menu_rows();
+            let (above, (_, label)) = rows.iter().enumerate().find(|(_, (_, l))| l.is_ascii())?;
+            let screen = s.d.screen();
+            let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(label.as_str()))?;
+            let x = line[..line.find(label.as_str())?].chars().count();
+            Some(Rect::new(x as u16 - 6, (y - above) as u16, 20, rows.len() as u16))
+        },
+        1,
+    );
+    assert!(tried > 3, "{tried}");
+}

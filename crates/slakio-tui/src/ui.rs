@@ -95,9 +95,10 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
     // which-key popup only on top.
     let layers = app.layers(Some(now));
     // What a popup is over is not seen as it is: once drawn without one, it counts as just come.
-    // The list of emoji covers its own box only, and a press beside it is no press on it.
-    let beside = layers == [Layer::Mention] && app.emoji_offered().is_some();
-    if !layers.is_empty() && !beside {
+    // The list of emoji never covers a Send button, which a press beside the list presses.
+    if layers == [Layer::Mention] && app.emoji_offered().is_some() {
+        app.work.ids().into_iter().filter_map(|id| app.work.pane(id)).for_each(crate::app::pane::Pane::forget_tips);
+    } else if !layers.is_empty() {
         forget_drawn(app);
     }
     for (i, layer) in layers.iter().enumerate().rev() {
