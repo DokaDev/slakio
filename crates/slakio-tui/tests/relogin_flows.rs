@@ -19,6 +19,7 @@ use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{ClientMsgId, Target, Ts, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
+use slakio_core::sanitize::Remote;
 use slakio_tui::action::{Action, AppAction};
 use slakio_tui::app::model::SignedIn;
 use slakio_tui::app::signin::SignIn;
@@ -367,6 +368,29 @@ fn requests_the_replaced_backend_had_not_answered_are_answered_once_as_failed_fo
     });
 }
 
+/// People asked for by id were answered: signing in again does not answer that request once more.
+#[test]
+fn people_a_backend_named_before_it_was_replaced_are_not_answered_again() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: false, reactions: false, messages: false };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, _b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let names = Command::Names { who: Vec::new() };
+        handle.send(Request { id: Generation(7), workspace: Some(ia.clone()), command: names }).unwrap();
+        old_end.rx.recv().await.unwrap();
+        let event = Answer::Names { users: Vec::new() };
+        old_end.tx.send(Envelope { generation: Generation(7), event: event.clone() }).await.unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(2), handle.rx.recv()).await.unwrap().unwrap();
+        assert_eq!(got.event, event);
+        let (fresh, _fresh_end) = BackendHandle::pair(caps, 16);
+        assert!(replace.put(&ia, fresh));
+        let more = tokio::time::timeout(Duration::from_millis(300), handle.rx.recv()).await;
+        assert!(more.is_err(), "{more:?}");
+    });
+}
+
 #[test]
 fn a_reaction_cut_off_by_signing_in_again_is_answered_as_unknown_never_failed() {
     rt().block_on(async {
@@ -493,6 +517,59 @@ fn signed_in_again_as_someone_else_nothing_of_the_user_before_stays() {
         t.d.app.dispatch(Action::App(AppAction::Quit), t.d.now);
         assert!(t.d.app.quit, "nothing unsent is left");
     });
+}
+
+/// Whether a conversation's people were asked for is not taken over either: Slack is asked once
+/// more for whoever signs in, and not again when it is the same user.
+#[test]
+fn signed_in_again_as_someone_else_a_conversation_s_people_are_asked_for_anew() {
+    rt().block_on(async {
+        for (user, times) in [("UOTHER".to_string(), 1), (me_a(), 0)] {
+            let log: Arc<Mutex<Vec<Command>>> = Arc::default();
+            let mut t = two_with(holding(Arc::clone(&log), Arc::default(), |_| false), 120, 40);
+            t.settle().await;
+            write_an_at_where_someone_is_named(&mut t).await;
+            assert_eq!(names_asked(&log), 1);
+            let fresh_log: Arc<Mutex<Vec<Command>>> = Arc::default();
+            assert!(t.replace.put(&ids().0, holding(Arc::clone(&fresh_log), Arc::default(), |_| false)));
+            t.d.app.signed_in_again(&again_as(user.clone()), &["A company".to_string()], t.d.now);
+            t.settle().await;
+            t.keys("esc").await;
+            write_an_at_where_someone_is_named(&mut t).await;
+            assert_eq!(names_asked(&fresh_log), times, "as {user}");
+        }
+    });
+}
+
+fn names_asked(log: &Arc<Mutex<Vec<Command>>>) -> usize {
+    log.lock().unwrap().iter().filter(|c| matches!(c, Command::Names { .. })).count()
+}
+
+/// `#general` of A opened, a message come that mentions someone nobody knows, and an `@` typed.
+async fn write_an_at_where_someone_is_named(t: &mut Two) {
+    let Target::Conversation { workspace, conversation } = target_a("general") else { unreachable!() };
+    t.d.list_cursor_on("general");
+    t.writable();
+    t.keys("enter").await;
+    let world = World::demo();
+    let mut message = world.message(&conversation, world.message_count(&conversation) - 1).unwrap().clone();
+    (message.ts, message.text) = (Ts(message.ts.0 + 1), Remote::new("ask <@U0NONAME>"));
+    let (thread, users) = (None, Vec::new());
+    let live = Live::Message {
+        workspace,
+        conversation,
+        thread,
+        broadcast: false,
+        changed: false,
+        mention: false,
+        message,
+        users,
+    };
+    t.d.app.on_backend(Envelope { generation: Generation::PUSHED, event: Answer::Live(Box::new(live)) }, t.d.now);
+    t.d.now += Duration::from_secs(1);
+    t.keys("i").await;
+    t.d.now += Duration::from_secs(1);
+    t.text("@").await;
 }
 
 #[test]

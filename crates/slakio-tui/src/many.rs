@@ -119,26 +119,10 @@ fn cut_off(id: Generation, write: Option<Command>) -> Envelope {
     }
 }
 
-/// The answer that ends request `generation`'s wait (not one of the cache's, given first, nor
-/// a live update).
+/// The answer that ends request `generation`'s wait: any but one of the cache's, given first, how
+/// far a download is, and a live update.
 fn ends(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::Booted(_)
-            | Event::History(_)
-            | Event::Found(_)
-            | Event::Activity(_)
-            | Event::Saved { .. }
-            | Event::Downloaded { .. }
-            | Event::Cancelled { .. }
-            | Event::Image { .. }
-            | Event::Emoji { .. }
-            | Event::Groups { .. }
-            | Event::Reacted(_)
-            | Event::Posted(_)
-            | Event::Rechecked(_)
-            | Event::Failed { .. }
-    )
+    !matches!(event, Event::CachedBoot(_) | Event::CachedHistory(_) | Event::Progress { .. } | Event::Live(_))
 }
 
 impl Replace {
