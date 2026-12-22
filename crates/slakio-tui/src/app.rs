@@ -44,6 +44,7 @@ mod hover;
 pub mod jump;
 mod layout;
 pub mod links;
+pub(crate) mod mention;
 pub mod model;
 mod mouse;
 mod nav;
@@ -195,6 +196,8 @@ pub struct App {
     pointer: hover::Pointer,
     /// The terminal input being handled, read as one burst ([`burst`]).
     pub(crate) burst: burst::Burst,
+    /// The list of people to mention, over the composer written in ([`mention`]).
+    mentions: mention::Mentions,
     /// The user's reactions not settled yet, and the last one to undo ([`reacting`]).
     reacting: reacting::Reacting,
     /// The messages sent and not settled yet ([`sending`]).
@@ -261,6 +264,7 @@ impl App {
             effects: Vec::new(),
             pointer: hover::Pointer::default(),
             burst: burst::Burst::default(),
+            mentions: mention::Mentions::default(),
             reacting: reacting::Reacting::default(),
             sending: sending::Sending::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),

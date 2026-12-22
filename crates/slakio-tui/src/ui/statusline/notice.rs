@@ -1,7 +1,8 @@
 //! The notice in the status line, fitted to the room it has: one about a workspace keeps its
 //! name, a host that opens its end, and one about a file its name's extension; a download's
 //! line drops the name before how much has come and the key that stops it; a reaction applied
-//! cuts its emoji's name before the key that undoes it.
+//! cuts its emoji's name before the key that undoes it; one about someone picked keeps their name
+//! and drops the key that takes them out.
 
 use crate::app::App;
 use crate::app::status::NOTICE_MAX;
@@ -42,8 +43,9 @@ pub(super) fn notice_max(app: &App, msg: &Msg) -> usize {
         return width(&app.i18n.msg(&Msg::OpenOpening { host: host_tail(host, app.host_room()) }));
     }
     // A file saved: its name and its folder, as far as a workspace's notice goes; so is a
-    // theme file that is not used, with why.
-    if matches!(filed(msg), Some((_, Some(_)))) || matches!(msg, Msg::ThemeNotUsed { .. }) {
+    // theme file that is not used, with why, and someone picked, with their handle.
+    let mentions = matches!(msg, Msg::MentionPicked { .. } | Msg::MentionPickedOnce { .. });
+    if matches!(filed(msg), Some((_, Some(_)))) || matches!(msg, Msg::ThemeNotUsed { .. }) || mentions {
         return NOTICE_MAX.max(width(&app.i18n.msg(msg)).min(NOTICE_MAX + NOTICE_NAME));
     }
     let Some(name) = named(msg) else { return NOTICE_MAX };
@@ -57,7 +59,16 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
     match msg {
         _ if width(&whole) <= room => return whole,
         Msg::JumpDateQuiet { .. } => return clip(&app.i18n.label(Label::JumpDateQuietShort).to_string(), room),
+        // Whom a pick mentions, their handle too, before how to take them out.
+        Msg::MentionPicked { name } | Msg::MentionPickedOnce { name } => {
+            return clip(&app.i18n.msg(&Msg::MentionPickedOnly { name: name.clone() }).to_string(), room);
+        }
         _ => {}
+    }
+    if let Msg::Label(l) = msg
+        && let Some(short) = shorter(*l)
+    {
+        return clip(&app.i18n.label(short).to_string(), room);
     }
     // A host that opens is cut from its start, to the cells free.
     if let Msg::OpenOpening { host } = msg {
@@ -79,6 +90,16 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
     let around = width(&whole).saturating_sub(width(name));
     let kept = room.saturating_sub(around).max(NOTICE_NAME_KEPT.min(width(name)));
     clip(&app.i18n.msg(&renamed(msg, clip(name, kept))), room)
+}
+
+/// What is left of notice `label` where it does not fit whole: what to do now.
+fn shorter(label: Label) -> Option<Label> {
+    Some(match label {
+        Label::MentionNoOne | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOneClick => Label::MentionClickShort,
+        Label::MentionChoose => Label::MentionChooseShort,
+        _ => return None,
+    })
 }
 
 /// The least of a file's name a notice about it keeps before its folder is cut (or a download's

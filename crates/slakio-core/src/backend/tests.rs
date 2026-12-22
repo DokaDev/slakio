@@ -65,6 +65,8 @@ fn a_snapshot_cut_to_one_workspace_keeps_its_part_only() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     let ws = |id: &str| Workspace {
         id: WorkspaceId::new(id),

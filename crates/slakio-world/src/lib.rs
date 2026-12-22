@@ -438,6 +438,8 @@ impl World {
             avatar_guessed: false,
             status: None,
             no_status: false,
+            real_name: None,
+            deactivated: None,
             id: UserId::new(id),
             workspace: ws.clone(),
             name: name.into(),

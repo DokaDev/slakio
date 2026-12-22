@@ -94,7 +94,9 @@ impl App {
             return false;
         }
         self.set_focus(Focus::on(press.pane));
-        self.send_composer(now);
+        if !self.mention_stops_click(now) {
+            self.send_composer(now);
+        }
         true
     }
 

@@ -35,3 +35,55 @@ fn a_reply_in_a_conversation_not_known_is_said_to_go_to_the_conversation() {
     let app = super::super::App::new(slakio_core::i18n::Lang::En, crate::theme::Theme::terminal());
     assert_eq!(app.also_to(&thread("T1", 1)), AlsoTo::Conversation);
 }
+
+#[test]
+fn a_word_missed_is_told_once_while_the_draft_has_it_and_goes_with_the_draft() {
+    let (here, there) = (thread("T1", 1), thread("T1", 2));
+    let draft = |text: &str| {
+        let mut d = DraftStore::default();
+        d.entry(&here).insert(text);
+        d.miss(&here, "@min".to_string());
+        d
+    };
+    let mut d = draft("cc @mina hi");
+    assert!(!d.missed(&there), "another draft's is its own");
+    assert!(d.missed(&here) && !d.missed(&here), "once");
+    for gone in ["cc min", "x@mina", "", "@ min"] {
+        assert!(!draft(gone).missed(&here), "{gone:?}");
+    }
+    // Picked since: their words are no text.
+    let mut d = draft("cc ");
+    d.entry(&here).insert("@x");
+    let who = slakio_core::outgoing::Mentionable::new(&slakio_core::model::UserId::new("U77")).unwrap();
+    assert!(d.entry(&here).mention(3, who, "@mina") && !d.missed(&here));
+    // Sent, said to be text, or its draft gone.
+    let mut d = draft("@min");
+    d.take(&here);
+    d.entry(&here).insert("@min");
+    assert!(!d.missed(&here));
+    let mut d = draft("@min");
+    d.forget_missed(&here);
+    assert!(!d.missed(&here));
+    let mut d = draft("@min");
+    d.retain(|_, _| false);
+    d.entry(&here).insert("@min");
+    assert!(!d.missed(&here));
+}
+
+#[test]
+fn a_word_said_to_mention_no_one_is_told_again_only_once_the_draft_is_written_on() {
+    let here = thread("T1", 1);
+    let said = |after: &str| {
+        let mut d = DraftStore::default();
+        d.entry(&here).insert("cc @min");
+        d.miss_said(&here, "@min".to_string());
+        d.entry(&here).insert(after);
+        d
+    };
+    assert!(!said("").missed(&here), "as it was when it was said");
+    let mut d = said(" hi");
+    assert!(d.missed(&here) && !d.missed(&here), "written on: once");
+    let mut d = said(" hi");
+    d.entry(&here).delete_line_back();
+    assert!(!d.missed(&here), "the word is gone");
+}

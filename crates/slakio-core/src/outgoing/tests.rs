@@ -86,10 +86,10 @@ fn trailing_blank_lines_are_trimmed_and_blank_text_is_not_sendable() {
 fn two_texts_go_out_as_one_message_only_when_equal_once_trimmed_as_sent() {
     let typed = Typed::new("  hello\nthere");
     for same in ["  hello\nthere", "  hello\nthere \n\n", "\n \n  hello\r\nthere\t"] {
-        assert!(typed.sends_as(same), "{same:?}");
+        assert!(typed.sends_as(&Typed::new(same)), "{same:?}");
     }
     for other in ["hello\nthere", "  hello\nthere!", "  hello there", "  hello\n\nthere", ""] {
-        assert!(!typed.sends_as(other), "{other:?}");
+        assert!(!typed.sends_as(&Typed::new(other)), "{other:?}");
     }
 }
 
@@ -156,6 +156,7 @@ fn the_widest_broadcast_word_is_everyone_then_channel_then_here() {
     use BroadcastWord::{Channel, Everyone, Here};
     assert!(Here < Channel && Channel < Everyone, "ordered by how many they notify");
     assert_eq!([Here, Channel, Everyone].map(BroadcastWord::word), ["@here", "@channel", "@everyone"]);
+    let widest = |s: &str| widest(&Typed::new(s));
     assert_eq!(widest("nothing to tell anyone, name@here"), None);
     assert_eq!(widest("(@here)"), Some(Here));
     assert_eq!(widest("@channel, then @here"), Some(Channel));
@@ -213,4 +214,197 @@ fn escaped_chars_counts_a_broadcast_word_as_the_sequence_it_is_sent_as() {
     // In a code span it is no broadcast word: counted as typed.
     assert_eq!(escaped_chars(&Typed::new("`@here`")), 7);
     assert_eq!(escaped_chars(&Typed::new("name@channel @channels")), 22, "not a word on its own");
+}
+
+fn person(id: &str) -> Mentionable {
+    Mentionable::new(&UserId::new(id)).expect("a person's id")
+}
+
+/// `text` with each of `picked` (the words shown, the id) at its first place in it.
+fn picked(text: &str, picked: &[(&str, &str)]) -> Typed {
+    let at = |shown: &str| text.find(shown).expect("the words are in the text");
+    let mentions =
+        picked.iter().map(|(shown, id)| Mention { at: at(shown), who: person(id), shown: shown.to_string() });
+    let typed = Typed::with_mentions(text, mentions.collect());
+    assert_eq!(typed.mentions().len(), picked.len(), "each stands over its words");
+    typed
+}
+
+fn sent(typed: &Typed, broadcast: Broadcast) -> String {
+    OutgoingText::from_typed(typed, broadcast).unwrap().wire().to_string()
+}
+
+#[test]
+fn a_picked_mention_goes_out_as_its_id_and_the_text_around_it_escaped() {
+    let typed = picked("\n a < b, @Minsu Kim & @Ann: <@U9> \r\n", &[("@Minsu Kim", "U012AB3CD"), ("@Ann", "W77")]);
+    assert_eq!(sent(&typed, Broadcast::Plain), " a &lt; b, <@U012AB3CD> &amp; <@W77>: &lt;@U9&gt;");
+    assert_eq!(typed.text(), "\n a < b, @Minsu Kim & @Ann: <@U9> \r\n", "what is shown stays");
+    // Alone it is a message, and what is written against it stays against it.
+    assert_eq!(sent(&picked("@Ann", &[("@Ann", "U77")]), Broadcast::Plain), "<@U77>");
+    assert_eq!(sent(&picked("cc @Ann\u{B2D8}!", &[("@Ann", "U77")]), Broadcast::Plain), "cc <@U77>\u{B2D8}!");
+    // On a first line of its own it is no blank line.
+    assert_eq!(sent(&picked("@Ann\nhi", &[("@Ann", "U77")]), Broadcast::Plain), "<@U77>\nhi");
+}
+
+#[test]
+fn a_person_named_channel_asks_nothing_and_is_never_a_broadcast() {
+    for shown in ["@channel", "@Channel (minsu.k)", "@here", "@everyone", "@Ann @here", "@a `@everyone"] {
+        let text = format!("hi {shown} there");
+        let typed = picked(&text, &[(shown, "U77")]);
+        assert_eq!(widest(&typed), None, "{shown}");
+        // Even with a yes meant for something else.
+        assert_eq!(sent(&typed, Broadcast::Confirmed), "hi <@U77> there", "{shown}");
+    }
+}
+
+#[test]
+fn a_broadcast_word_next_to_a_mention_still_asks() {
+    use BroadcastWord::{Channel, Everyone, Here};
+    // (before, after, the word asked about, as sent once confirmed)
+    let cases = [
+        ("@here ", "", Here, "<!here> <@U77>"),
+        ("", " @channel", Channel, "<@U77> <!channel>"),
+        ("@here", "", Here, "<!here><@U77>"),
+        ("", "@channel", Channel, "<@U77><!channel>"),
+        ("@everyone", "@here", Everyone, "<!everyone><@U77><!here>"),
+        ("`", "` @here", Here, "`<@U77>` <!here>"),
+    ];
+    for shown in ["@Ann", "@channel", "@x`y", "@```", "@_"] {
+        for (before, after, word, wire) in cases {
+            let at = before.len();
+            let mention = Mention { at, who: person("U77"), shown: shown.to_string() };
+            let typed = Typed::with_mentions(format!("{before}{shown}{after}"), vec![mention]);
+            assert_eq!(widest(&typed), Some(word), "{shown} in {wire}");
+            assert_eq!(sent(&typed, Broadcast::Confirmed), wire, "{shown}");
+        }
+    }
+}
+
+#[test]
+fn the_count_is_of_the_mention_as_sent() {
+    let long = format!("@{}", "n".repeat(60));
+    let typed = picked(&format!("{long} hi"), &[(&long, "U012AB3CD")]);
+    assert_eq!(escaped_chars(&typed), "<@U012AB3CD> hi".chars().count());
+    // Text over the limit by a name alone is not over it.
+    let text = format!("{long}{}", "a".repeat(MESSAGE_MAX - 12));
+    assert_eq!(escaped_chars(&picked(&text, &[(&long, "U012AB3CD")])), MESSAGE_MAX);
+}
+
+#[test]
+fn the_same_words_with_and_without_a_mention_are_two_messages() {
+    let plain = Typed::new("hi @Ann");
+    let ann = picked("hi @Ann", &[("@Ann", "U77")]);
+    assert!(!plain.sends_as(&ann) && !ann.sends_as(&plain) && plain != ann);
+    // Another person of the same name is another message; the same person by another name is not.
+    assert!(!ann.sends_as(&picked("hi @Ann", &[("@Ann", "U78")])));
+    assert!(ann.sends_as(&picked("hi @Ann (ann.lee) \n", &[("@Ann (ann.lee)", "U77")])));
+    // What is typed never passes for one.
+    assert!(!ann.sends_as(&Typed::new("hi <@U77>")));
+}
+
+#[test]
+fn a_span_that_does_not_fit_its_text_becomes_text() {
+    let at = |at: usize, shown: &str| Mention { at, who: person("U77"), shown: shown.to_string() };
+    let hangul = "\u{BBFC}\u{C218}";
+    let text = format!("a @Ann @Bob {hangul}");
+    let cases = [
+        ("past the end", vec![at(100, "@Ann")]),
+        ("ends past the end", vec![at(12, "@Annabel Lee")]),
+        ("over other words", vec![at(2, "@Bob"), at(7, "@Ann")]),
+        ("inside a character", vec![at(13, "@")]),
+        ("no `@` first", vec![at(12, hangul)]),
+        ("nothing", vec![at(2, "")]),
+    ];
+    for (what, mentions) in cases {
+        let typed = Typed::with_mentions(text.clone(), mentions);
+        assert_eq!(typed, Typed::new(text.clone()), "{what}");
+        assert_eq!(sent(&typed, Broadcast::Plain), text, "{what}");
+    }
+    // Two over the same words: the first; in any order given.
+    let typed = Typed::with_mentions(text.clone(), vec![at(7, "@Bob"), at(2, "@Ann @Bob"), at(2, "@Ann")]);
+    assert_eq!(typed.mentions(), [at(2, "@Ann @Bob")]);
+}
+
+#[test]
+fn only_u_and_w_ids_can_be_mentioned() {
+    let longest = format!("U{}", "A".repeat(31));
+    for id in ["U012AB3CD", "W77", "USLACKBOT", &longest] {
+        assert!(Mentionable::new(&UserId::new(id)).is_some(), "{id}");
+    }
+    let over = format!("{longest}A");
+    let refused = [
+        "",
+        "U",
+        "U1",
+        "B012AB3CD",
+        "B1~0f3a",
+        "U1~0f3a",
+        "C012AB3CD",
+        "S012AB3CD",
+        "u012ab3cd",
+        "U012ab3cd",
+        "U12 3",
+        "U12>",
+        "U12|x",
+        "!here",
+        "U12\n3",
+        "U12\u{BBFC}",
+        &over,
+    ];
+    for id in refused {
+        assert!(Mentionable::new(&UserId::new(id)).is_none(), "{id:?}");
+    }
+}
+
+#[test]
+fn typed_and_mentions_print_no_text_name_or_id() {
+    let typed = picked("hi @Minsu Kim", &[("@Minsu Kim", "U012AB3CD")]);
+    let out = OutgoingText::from_typed(&typed, Broadcast::Plain).unwrap();
+    let shown = format!("{typed:?} {out:?} {:?} {:?}", typed.mentions(), typed.mentions()[0].who);
+    assert!(!shown.contains("hi") && !shown.contains("insu") && !shown.contains("012"), "{shown}");
+    assert!(shown.contains("13 chars") && shown.contains("1 mentions"), "how much is said: {shown}");
+}
+
+#[test]
+fn code_open_at_the_end_is_told_from_code_closed_or_on_another_line() {
+    for open in ["`", "a `b", "```", "```\nlet a = `b`;\n", "`a` and `", "``` a ``` ```b", "x\n`y"] {
+        assert!(in_code(open), "{open:?}");
+    }
+    for closed in ["", "a", "`a`", "`a\n", "```a```", "``` ` ``` b", "a `b` c `d` "] {
+        assert!(!in_code(closed), "{closed:?}");
+    }
+}
+
+/// What a name may hold, and what may stand beside it.
+const HOSTILE: &str = "([ -~\n\t\u{202E}\u{301}\u{BBFC}]|<!channel>|<@U1>|@here|@channel|`|```|&amp;){0,12}";
+
+proptest! {
+    #[test]
+    fn whatever_a_name_holds_the_wire_has_only_the_id(before in HOSTILE, name in HOSTILE, after in HOSTILE) {
+        let shown = format!("@{name}");
+        let mention = Mention { at: before.len(), who: person("U012AB3CD"), shown: shown.clone() };
+        let typed = Typed::with_mentions(format!("{before}{shown}{after}"), vec![mention]);
+        prop_assert_eq!(typed.mentions().len(), 1);
+        // As if a one-letter name were shown: no byte of the name decides anything.
+        let short = Mention { at: before.len(), who: person("U012AB3CD"), shown: "@x".to_string() };
+        let short = Typed::with_mentions(format!("{before}@x{after}"), vec![short]);
+        for broadcast in [Broadcast::Plain, Broadcast::Confirmed] {
+            prop_assert_eq!(sent(&typed, broadcast), sent(&short, broadcast));
+        }
+        prop_assert_eq!(widest(&typed), widest(&short));
+        prop_assert_eq!(sent(&typed, Broadcast::Plain).matches("<@U012AB3CD>").count(), 1);
+        prop_assert_eq!(sent(&typed, Broadcast::Plain).matches('<').count(), 1);
+    }
+
+    #[test]
+    fn no_text_typed_or_pasted_ever_goes_out_as_a_mention(s in HOSTILE) {
+        for broadcast in [Broadcast::Plain, Broadcast::Confirmed] {
+            if let Ok(out) = OutgoingText::from_typed(&Typed::new(s.clone()), broadcast) {
+                let known = ["<!here>", "<!channel>", "<!everyone>"];
+                let rest = known.iter().fold(out.wire().to_string(), |t, k| t.replace(k, ""));
+                prop_assert!(!rest.contains('<'), "{rest:?}");
+                prop_assert!(!out.wire().contains("<@"));
+            }
+        }
+    }
 }

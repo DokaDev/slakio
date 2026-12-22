@@ -177,6 +177,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     if let Some(keys) = app.picker_hints() {
         resolved = keys;
     }
+    // Picking whom to mention: `Enter` picks, it does not send.
+    if let Some(keys) = app.mention_hints().filter(|_| !resolved.is_empty()) {
+        resolved = keys;
+    }
     let all_hints: Vec<(String, String)> =
         resolved.iter().map(|(k, l)| (k.clone(), app.i18n.label(*l).to_string())).collect();
     let hint_spans = |hints: &[(String, String)]| -> Spans {

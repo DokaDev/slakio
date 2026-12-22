@@ -6,7 +6,8 @@
 //! it is open nothing under it opens), the list of links to pick ([`super::links`],
 //! which takes its keys before any context), the list of files to pick ([`super::files`], the
 //! same), the menu of a message's actions ([`super::actions::menu`], the same), the reactions of a message ([`super::tips::detail`], the same), the keyboard help, the command palette, the
-//! emoji picker ([`super::emoji_pick`]), the search popup ([`super::search`]), the workspace switcher ([`super::nav`]), the which-key popup. The palette and the which-key popup are drawn only on top; the help stays
+//! emoji picker ([`super::emoji_pick`]), the search popup ([`super::search`]), the workspace switcher ([`super::nav`]), the list of people to mention ([`super::mention`], over a composer that keeps the
+//! keyboard), the which-key popup. The palette and the which-key popup are drawn only on top; the help stays
 //! visible under a question.
 
 use super::App;
@@ -28,6 +29,7 @@ pub enum Layer {
     EmojiPick,
     Search,
     Switcher,
+    Mention,
     WhichKey,
 }
 
@@ -47,6 +49,7 @@ impl App {
             (Layer::EmojiPick, self.reacting.pick.is_some()),
             (Layer::Search, self.search.open),
             (Layer::Switcher, self.switcher.is_some()),
+            (Layer::Mention, self.mentioning()),
             (Layer::WhichKey, now.is_some_and(|t| self.which_key_visible(t) && self.guide_lists())),
         ];
         up.into_iter().filter(|(_, on)| *on).map(|(l, _)| l).collect()
@@ -69,7 +72,7 @@ impl App {
             Layer::Search => Some(Overlay::Search),
             Layer::Switcher => Some(Overlay::Switcher),
             Layer::Settings => Some(Overlay::Settings),
-            Layer::Links | Layer::Files | Layer::Menu | Layer::Reactions | Layer::WhichKey => None,
+            Layer::Links | Layer::Files | Layer::Menu | Layer::Reactions | Layer::Mention | Layer::WhichKey => None,
         }
     }
 }

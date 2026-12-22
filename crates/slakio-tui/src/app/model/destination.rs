@@ -5,6 +5,7 @@
 //! conversation shared with another organisation, that it is.
 
 use super::Model;
+use crate::text::folded;
 use slakio_core::i18n::I18n;
 use slakio_core::model::{ConversationKind, Target, User};
 
@@ -49,11 +50,11 @@ impl Model {
         Destination { name, workspace, handle, shared: c.external }
     }
 
-    /// Another person of `u`'s workspace goes by `u`'s name, as drawn (any case).
+    /// Another person of `u`'s workspace goes by `u`'s name, as drawn (any case, either Unicode
+    /// form: [`folded`]).
     fn name_shared(&self, u: &User) -> bool {
-        let name = u.display_name.line();
-        let other = |o: &&User| o.workspace == u.workspace && o.id != u.id;
-        let same = |o: &User| o.display_name.line().as_str().to_lowercase() == name.as_str().to_lowercase();
-        self.snapshot.users.iter().filter(other).any(same)
+        let name = |u: &User| folded(u.display_name.line().as_str());
+        let own = name(u);
+        self.people(&u.workspace).any(|o| o.id != u.id && name(o) == own)
     }
 }

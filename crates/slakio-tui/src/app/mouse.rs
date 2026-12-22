@@ -85,6 +85,9 @@ impl App {
             Some(Overlay::Switcher) => return self.switcher_mouse(m),
             _ => {}
         }
+        if let Some(redraw) = self.mention_mouse(m, now) {
+            return redraw;
+        }
         if let Some(redraw) = self.menu_mouse(m.kind, Position { x: m.column, y: m.row }, now) {
             return redraw;
         }

@@ -80,36 +80,14 @@ impl App {
             }
             Live::Counts { workspace, counts } => self.model.recount(&workspace, &counts),
             // Only people shown already: a workspace's every profile change comes this way. It
-            // tells their names, photo and status; whether they are around, a bot or of another
-            // organization stays as known (a change does not say it). A DM, a group DM, is renamed with them.
+            // tells their names, photo, status and whether they are deactivated; whether they are
+            // around, a bot or of another organization stays as known (a change does not say it).
+            // A DM, a group DM, is renamed with them.
             Live::People { workspace, users } => {
                 let known: Vec<_> = (users.into_iter())
                     .filter_map(|u| {
                         let old = self.model.user(&workspace, &u.id)?;
-                        let User {
-                            id,
-                            workspace: ws,
-                            name,
-                            display_name,
-                            avatar,
-                            no_photo,
-                            avatar_guessed,
-                            status,
-                            no_status,
-                            ..
-                        } = u;
-                        Some(User {
-                            id,
-                            workspace: ws,
-                            name,
-                            display_name,
-                            avatar,
-                            no_photo,
-                            avatar_guessed,
-                            status,
-                            no_status,
-                            ..old.clone()
-                        })
+                        Some(User { org: old.org.clone(), bot: old.bot, presence: old.presence, ..u })
                     })
                     .collect();
                 self.model.rename_dms(&workspace, &known);

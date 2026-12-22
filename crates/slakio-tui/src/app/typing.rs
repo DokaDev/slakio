@@ -22,8 +22,14 @@ impl App {
         match ctx {
             Ctx::ComposerInsert => {
                 let Some(c) = self.work.draft_mut() else { return };
+                let at = c.cursor();
                 match (typed, key.code) {
-                    (Some(ch), _) => c.insert(ch.encode_utf8(&mut [0; 4])),
+                    (Some(ch), _) => {
+                        c.insert(ch.encode_utf8(&mut [0; 4]));
+                        if ch == '@' {
+                            self.mention_open(at);
+                        }
+                    }
                     (_, KeyCode::Backspace) => {
                         c.backspace();
                     }

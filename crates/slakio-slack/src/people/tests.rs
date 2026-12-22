@@ -450,6 +450,32 @@ fn a_record_without_the_status_fields_keeps_the_status_and_an_empty_one_clears_i
 }
 
 #[test]
+fn a_real_name_and_a_deactivated_account_are_read_and_stay_until_slack_says_otherwise() {
+    let people = People::default();
+    people.set_team("T1");
+    let read = |v: serde_json::Value| serde_json::from_value::<wire::Person>(v).unwrap();
+    let of = |people: &People| {
+        let known = people.known.lock().unwrap();
+        let u = &known["U1"];
+        (u.real_name.as_ref().map(|n| n.unsanitized().to_string()), u.deactivated)
+    };
+    people.learn(&[read(json!({"id": "U1", "name": "m.kim"}))]);
+    assert_eq!(of(&people), (None, None), "not said is not known");
+    // The profile's before the record's own.
+    let whole = json!({"id": "U1", "real_name": "Minsu", "deleted": false,
+        "profile": {"display_name": "minsu", "real_name": "Minsu Kim"}});
+    people.learn(&[read(whole)]);
+    assert_eq!(of(&people), (Some("Minsu Kim".to_string()), Some(false)));
+    // A record that says neither, or says them in no way that can be read, changes neither.
+    let unsaid = json!({"id": "U1", "real_name": " ", "deleted": "x", "profile": {"display_name": "minsu"}});
+    people.learn(&[read(unsaid)]);
+    assert_eq!(of(&people), (Some("Minsu Kim".to_string()), Some(false)));
+    let gone = people.changed(&read(json!({"id": "U1", "name": "m.kim", "deleted": true}))).unwrap();
+    assert_eq!((of(&people).1, gone.deactivated), (Some(true), Some(true)));
+    assert_eq!(gone.real_name.unwrap().unsanitized(), "Minsu Kim", "handed on with what is known");
+}
+
+#[test]
 fn the_lookup_status_line_stops_at_its_session_cap() {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {

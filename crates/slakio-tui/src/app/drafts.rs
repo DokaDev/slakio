@@ -13,12 +13,13 @@
 //!
 //! A thread's draft may be marked to go to its conversation too ("Also send to #general",
 //! [`DraftStore::also_channel`]): only a thread's, never a conversation's, and only until its text
-//! is sent ([`DraftStore::take`]) or the draft goes. Its `Debug` print says how many drafts there
+//! is sent ([`DraftStore::take`]) or the draft goes. So is an `@` word of a draft that an `Enter`
+//! was meant to pick someone for and did not ([`DraftStore::miss`]). Its `Debug` print says how many drafts there
 //! are, never what they hold or where they go.
 
 use super::composer::Composer;
 use slakio_core::model::{ClientMsgId, Target};
-use slakio_core::outgoing::Typed;
+use slakio_core::outgoing::{Typed, word_may_begin};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -30,6 +31,17 @@ pub struct DraftStore {
     marks: HashMap<Target, Vec<Mark>>,
     /// The threads whose reply goes to their conversation too: thread targets only.
     also: HashSet<Target>,
+    /// The `@` word of a draft an `Enter` was meant to pick someone for and did not
+    /// ([`super::mention`]).
+    missed: HashMap<Target, Missed>,
+}
+
+/// An `@` word an `Enter` was meant to pick someone for, and did not.
+#[derive(Clone)]
+struct Missed {
+    word: String,
+    /// The draft when the status line said that it mentions no one, if it did.
+    said: Option<Typed>,
 }
 
 /// Where a thread's reply goes as well when its "Also send to" is on, as the row under its
@@ -83,12 +95,45 @@ impl DraftStore {
         self.drafts.entry(target.clone()).or_default()
     }
 
+    /// The message `target`'s draft holds, empty if it has none.
+    pub fn typed(&self, target: &Target) -> Typed {
+        self.get(target).map_or_else(|| Typed::new(""), Composer::typed)
+    }
+
     /// Take the text of `target`'s draft to send it: the draft is empty, and no longer holds the
     /// text of a message sent.
     pub fn take(&mut self, target: &Target) -> String {
         self.marks.remove(target);
         self.also.remove(target);
+        self.missed.remove(target);
         self.entry(target).take()
+    }
+
+    /// An `Enter` or `Tab` was meant to pick someone for `word` (the `@` and what follows it) of
+    /// `target`'s draft, and picked no one.
+    pub fn miss(&mut self, target: &Target, word: String) {
+        self.missed.insert(target.clone(), Missed { word, said: None });
+    }
+
+    /// [`DraftStore::miss`], and the status line says so of the draft as it is now: only once it
+    /// is written on is that worth saying again.
+    pub fn miss_said(&mut self, target: &Target, word: String) {
+        let said = Some(self.typed(target));
+        self.missed.insert(target.clone(), Missed { word, said });
+    }
+
+    /// `target`'s draft holds a word it was missed for ([`DraftStore::miss`]) still, no one
+    /// picked for it, and this was not said of it as it is: told once, then forgotten.
+    pub fn missed(&mut self, target: &Target) -> bool {
+        let Some(Missed { word, said }) = self.missed.remove(target) else { return false };
+        let now = self.typed(target);
+        let text = now.blanked();
+        said != Some(now) && text.match_indices(&word).any(|(at, _)| word_may_begin(&text[..at]))
+    }
+
+    /// The text of `target`'s draft is kept as it is typed, whatever it was missed for.
+    pub fn forget_missed(&mut self, target: &Target) {
+        self.missed.remove(target);
     }
 
     /// The reply written in `target` goes to its conversation too. Never for a conversation.
@@ -110,13 +155,13 @@ impl DraftStore {
         true
     }
 
-    /// `target`'s draft took back `text` from a message sent before (`own`: its id while Slack may
+    /// `target`'s draft took back `message` from one sent before (`own`: its id while Slack may
     /// have it, or that Slack did not show it), and its whole text now holds `all` (`own` and what
     /// it took before and still holds as taken). Both are remembered beside the texts before; one
     /// with nothing taken is not.
-    pub fn took(&mut self, target: &Target, text: &str, own: Taken, all: Taken) {
-        let whole = Typed::new(self.entry(target).text());
-        for (text, taken) in [(Typed::new(text), own), (whole, all)] {
+    pub fn took(&mut self, target: &Target, message: Typed, own: Taken, all: Taken) {
+        let whole = self.typed(target);
+        for (text, taken) in [(message, own), (whole, all)] {
             if !taken.is_empty() {
                 self.marks.entry(target.clone()).or_default().push(Mark { taken, text });
             }
@@ -127,8 +172,9 @@ impl DraftStore {
     /// that it sends as now (again too, after a change undone); nothing when it is none of them.
     pub fn taken(&self, target: &Target) -> Taken {
         let mut out = Taken::default();
-        let (Some(marks), Some(c)) = (self.marks.get(target), self.drafts.get(target)) else { return out };
-        for m in marks.iter().filter(|m| m.text.sends_as(c.text())) {
+        let Some(marks) = self.marks.get(target) else { return out };
+        let now = self.typed(target);
+        for m in marks.iter().filter(|m| m.text.sends_as(&now)) {
             for id in &m.taken.unknown {
                 if !out.unknown.contains(id) {
                     out.unknown.push(*id);
@@ -144,6 +190,7 @@ impl DraftStore {
         self.drafts.retain(|t, c| keep(t, c));
         self.marks.retain(|t, _| self.drafts.contains_key(t));
         self.also.retain(|t| self.drafts.contains_key(t));
+        self.missed.retain(|t, _| self.drafts.contains_key(t));
     }
 
     /// Any draft holds text that was not sent.

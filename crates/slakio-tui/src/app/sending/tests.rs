@@ -53,7 +53,7 @@ fn a_message_asked_about_debug_prints_no_text_or_ids() {
     };
     let typed = Typed::new("RECOGNISABLE @here");
     let id = ClientMsgId::from_bytes([9; 16]);
-    let widest = slakio_core::outgoing::widest(typed.text());
+    let widest = slakio_core::outgoing::widest(&typed);
     let (confirmed, again, from_unknown, also_channel) = (Broadcast::Confirmed, Some(id), true, true);
     let pending = Pending { target, typed, widest, confirmed, again, from_unknown, also_channel };
     let printed = format!("{:?}", Ask { pending, next: vec![Question::Broadcast] });
@@ -111,6 +111,32 @@ fn a_send_question_sends_the_text_as_it_was_when_it_opened_or_nothing() {
             false => assert_eq!((posted(&mut app, now), held.as_deref()), (vec!["as asked".to_string()], Some(""))),
         }
     }
+}
+
+/// The same words, no one picked in them when it was asked, someone since: another message.
+#[test]
+fn a_yes_sends_nothing_once_someone_is_picked_in_the_words_asked_about() {
+    let now = Instant::now();
+    let (mut app, target) = booted(now);
+    let ann = slakio_core::outgoing::Mentionable::new(&slakio_core::model::UserId::new("U0ANN")).unwrap();
+    app.work.drafts.entry(&target).insert("@Ann ");
+    let pending = Pending {
+        target: target.clone(),
+        typed: app.work.drafts.typed(&target),
+        widest: None,
+        confirmed: Broadcast::Plain,
+        again: None,
+        from_unknown: false,
+        also_channel: false,
+    };
+    app.ask_next(Ask { pending, next: vec![Question::FirstSend] }, now);
+    app.work.drafts.take(&target);
+    app.work.drafts.entry(&target).insert("@an");
+    assert!(app.work.drafts.entry(&target).mention(0, ann, "@Ann"));
+    app.dialog = None;
+    app.answer_send(Question::FirstSend, true, now);
+    let draft = app.work.drafts.typed(&target);
+    assert_eq!((posted(&mut app, now), draft.text(), draft.mentions().len()), (vec![], "@Ann ", 1));
 }
 
 #[test]

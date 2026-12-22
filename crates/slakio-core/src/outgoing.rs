@@ -1,10 +1,12 @@
 //! A message on its way to Slack. Two things, never turned back into each other:
 //!
-//! * [`Typed`]: what the composer holds, the characters as typed or pasted;
+//! * [`Typed`]: what the composer holds, the characters as typed or pasted and the people picked
+//!   among them ([`Mention`]);
 //! * [`OutgoingText`]: the wire text, made once at send by [`OutgoingText::from_typed`] and only
 //!   there. `&`, `<` and `>` are escaped (`&` first), so nothing typed or pasted can form one of
 //!   Slack's `<…>` sequences (`<!channel>`, `<@U…>`, `<#C…>`, `<url|label>`): only the encoder
-//!   writes those, and only for a broadcast the user confirmed ([`Broadcast::Confirmed`]).
+//!   writes those, for a broadcast the user confirmed ([`Broadcast::Confirmed`]) and for a person
+//!   the user picked (`<@U…>`, their checked id; the name shown for them never goes out).
 //!
 //! Neither prints its text: their `Debug` gives the length only, and `OutgoingText` has no
 //! `Display`; a message's text never reaches a log or a panic message through them.
@@ -13,6 +15,9 @@ use crate::model::{ClientMsgId, Message, Target, Ts, UserId};
 use std::fmt;
 use std::ops::Range;
 
+mod typed;
+pub use typed::{Mention, Mentionable, Piece, Typed};
+
 /// The most characters of escaped text Slack keeps of a message (it cuts the rest off).
 pub const TEXT_MAX: usize = 40_000;
 
@@ -20,32 +25,13 @@ pub const TEXT_MAX: usize = 40_000;
 /// Slack documents splitting longer ones into several, and one message sent stays one message.
 pub const MESSAGE_MAX: usize = 4_000;
 
-/// What the user typed (or pasted) for one message, as the composer holds it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Typed {
-    text: String,
-}
-
 impl Typed {
-    pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into() }
-    }
-
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-
-    /// `text` goes out as the same message: the two are equal once trimmed as
+    /// `other` goes out as the same message: the two are one text once trimmed as
     /// [`OutgoingText::from_typed`] trims them (line ends made `\n`, blank lines before the text
-    /// and blank space after it dropped).
-    pub fn sends_as(&self, text: &str) -> bool {
-        trimmed(&self.text) == trimmed(text)
-    }
-}
-
-impl fmt::Debug for Typed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Typed({} chars)", self.text.chars().count())
+    /// and blank space after it dropped), naming the same people where they are picked, whatever
+    /// name each is shown by. The same words with someone picked and without are two messages.
+    pub fn sends_as(&self, other: &Typed) -> bool {
+        encoded(&self.trimmed(), Broadcast::Plain) == encoded(&other.trimmed(), Broadcast::Plain)
     }
 }
 
@@ -102,26 +88,15 @@ pub struct OutgoingText(String);
 
 impl OutgoingText {
     /// The wire text of `typed`: line ends made `\n`, blank lines at the start and blank space at
-    /// the end dropped, `&`, `<` and `>` escaped, and, when `broadcast` is
-    /// [`Broadcast::Confirmed`], each broadcast word ([`broadcast_words`]) written as Slack's
-    /// sequence. At most [`TEXT_MAX`] characters once escaped.
+    /// the end dropped, `&`, `<` and `>` escaped, each person picked written as Slack's mention of
+    /// their id and, when `broadcast` is [`Broadcast::Confirmed`], each broadcast word
+    /// ([`broadcast_words`]) as Slack's sequence. At most [`TEXT_MAX`] characters once escaped.
     pub fn from_typed(typed: &Typed, broadcast: Broadcast) -> Result<Self, NotSendable> {
-        let text = trimmed(&typed.text);
-        if text.is_empty() {
+        let typed = typed.trimmed();
+        if typed.text().is_empty() {
             return Err(NotSendable::Empty);
         }
-        let words = match broadcast {
-            Broadcast::Plain => Vec::new(),
-            Broadcast::Confirmed => broadcast_words(&text),
-        };
-        let mut out = String::with_capacity(text.len());
-        let mut at = 0;
-        for (range, word) in words {
-            out.push_str(&escape(&text[at..range.start]));
-            out.push_str(word.token());
-            at = range.end;
-        }
-        out.push_str(&escape(&text[at..]));
+        let out = encoded(&typed, broadcast);
         let n = out.chars().count();
         if n > TEXT_MAX {
             return Err(NotSendable::TooLong { over: n - TEXT_MAX });
@@ -178,20 +153,36 @@ pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// `s` with its line ends made `\n`, its leading blank lines and its trailing blank space
-/// dropped (the indent of its first written line kept).
-fn trimmed(s: &str) -> String {
-    let s = s.replace("\r\n", "\n").replace('\r', "\n");
-    let s = s.trim_end();
-    let start = s.split_inclusive('\n').take_while(|l| l.trim().is_empty()).map(str::len).sum::<usize>();
-    s[start..].to_string()
+/// `typed` (trimmed) as the wire text has it: escaped, but for Slack's own sequence of each
+/// person picked and, once confirmed, of each broadcast word.
+fn encoded(typed: &Typed, broadcast: Broadcast) -> String {
+    let text = typed.text();
+    let mentions = typed.mentions().iter().map(|m| (m.range(), format!("<@{}>", m.who.id().as_str())));
+    let words = match broadcast {
+        Broadcast::Plain => Vec::new(),
+        Broadcast::Confirmed => broadcast_words(&typed.blanked()),
+    };
+    // A word is never found inside a mention (its bytes are blanked), so none overlap.
+    let words = words.into_iter().map(|(range, word)| (range, word.token().to_string()));
+    let mut tokens: Vec<(Range<usize>, String)> = mentions.chain(words).collect();
+    tokens.sort_by_key(|(range, _)| range.start);
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (range, token) in tokens {
+        out.push_str(&escape(&text[at..range.start]));
+        out.push_str(&token);
+        at = range.end;
+    }
+    out.push_str(&escape(&text[at..]));
+    out
 }
 
 /// The broadcast words of `text`, in order: `@here`, `@channel` and `@everyone` in any case,
 /// with neither a letter, a digit nor `_` just before or after it (so `(@here)` and `@channel,`
 /// are, `name@channel` and `@channels` are not), and never inside a `` `code` `` span or a
-/// ```` ``` ```` block.
-pub fn broadcast_words(text: &str) -> Vec<(Range<usize>, BroadcastWord)> {
+/// ```` ``` ```` block. Of a message, `text` is [`Typed::blanked`]: the name of a person picked
+/// is no word.
+fn broadcast_words(text: &str) -> Vec<(Range<usize>, BroadcastWord)> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < text.len() {
@@ -233,18 +224,48 @@ pub fn broadcast_words(text: &str) -> Vec<(Range<usize>, BroadcastWord)> {
     found
 }
 
-/// The broadcast word of `text` that notifies the most ([`broadcast_words`]), if it has one.
-pub fn widest(text: &str) -> Option<BroadcastWord> {
-    broadcast_words(text).into_iter().map(|(_, word)| word).max()
+/// The broadcast word of `typed` that notifies the most ([`broadcast_words`]), if it has one. A
+/// person picked whose name reads as one (`@channel`) is none.
+pub fn widest(typed: &Typed) -> Option<BroadcastWord> {
+    broadcast_words(&typed.blanked()).into_iter().map(|(_, word)| word).max()
+}
+
+/// `text` begins with a broadcast word, whole ([`broadcast_words`]).
+pub fn starts_with_broadcast(text: &str) -> bool {
+    broadcast_words(text).first().is_some_and(|(range, _)| range.start == 0)
 }
 
 /// The characters of `typed` the limits count ([`MESSAGE_MAX`], [`TEXT_MAX`]), as it is sent: its
-/// text trimmed as [`OutgoingText::from_typed`] trims it, escaped, and each broadcast word counted
-/// as Slack's sequence (two more: text with one goes only as [`Broadcast::Confirmed`]); `0` when
-/// it is blank.
+/// text trimmed as [`OutgoingText::from_typed`] trims it, escaped, each person picked counted as
+/// Slack's mention (not by the name shown) and each broadcast word as Slack's sequence (text with
+/// one goes only as [`Broadcast::Confirmed`]); `0` when it is blank.
 pub fn escaped_chars(typed: &Typed) -> usize {
-    let text = trimmed(&typed.text);
-    escape(&text).chars().count() + 2 * broadcast_words(&text).len()
+    encoded(&typed.trimmed(), Broadcast::Confirmed).chars().count()
+}
+
+/// What is written after `text` is code: a ```` ``` ```` block, or on its last line a `` ` ``
+/// span, is open at its end.
+pub fn in_code(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(i) = rest.find('`') {
+        rest = &rest[i..];
+        if let Some(block) = rest.strip_prefix("```") {
+            let Some(end) = block.find("```") else { return true };
+            rest = &block[end + 3..];
+            continue;
+        }
+        let span = &rest[1..];
+        match span.find(['`', '\n']) {
+            None => return true,
+            Some(end) => rest = &span[end + 1..],
+        }
+    }
+    false
+}
+
+/// A word may begin right after `before`: it ends with nothing, or with what joins no word.
+pub fn word_may_begin(before: &str) -> bool {
+    boundary(before.chars().next_back())
 }
 
 /// Nothing, or a character that does not join a word (not a letter, a digit or `_`).

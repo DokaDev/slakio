@@ -157,6 +157,12 @@ pub struct User {
     /// before is gone. `false` with no `status`: not said (a record without the profile's status
     /// fields), so a status known before stays.
     pub no_status: bool,
+    /// Their real name, when Slack gave one: people are looked for by it too, whatever name they
+    /// go by. `None`: not known.
+    pub real_name: Option<Remote>,
+    /// Whether their account is deactivated, as Slack last said; `None`: it did not say, which
+    /// is never taken for a yes or a no.
+    pub deactivated: Option<bool>,
 }
 
 /// A person's status: the emoji Slack shows after their name, and the text that goes with it.
@@ -182,6 +188,15 @@ impl User {
     /// status fields does not say it is gone); none once it says they have none.
     pub fn status_over(&self, old: Option<&Status>) -> Option<Status> {
         if self.status.is_some() || self.no_status { self.status.clone() } else { old.cloned() }
+    }
+
+    /// What this newer record of a person does not say, their real name and whether they are
+    /// deactivated, as `old`, the record it replaces, had it.
+    pub fn keep_unsaid(&mut self, old: &User) {
+        if self.real_name.is_none() {
+            self.real_name.clone_from(&old.real_name);
+        }
+        self.deactivated = self.deactivated.or(old.deactivated);
     }
 
     /// The photo a person has once this newer record of them replaces one whose photo was

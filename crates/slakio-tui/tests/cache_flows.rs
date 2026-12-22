@@ -219,7 +219,11 @@ fn a_warm_start_with_the_network_on_is_refreshed_and_no_longer_marked_cached() {
     let Some(words) = first_run(&m) else { return };
     let before = m.requests();
     let Some(mut run) = m.start(2, &[]) else { return };
-    run.wait_for("the refreshed list", |t| t.contains("backend") && t.contains("writes on") && !t.contains("cached"));
+    // Not by the status line alone: it says `writes on` a moment before the `· cached` after it is
+    // written too. The composer offers to be written in only once Slack has answered.
+    run.wait_for("the refreshed list", |t| {
+        t.contains("Press i to write") && t.contains("writes on") && !t.contains("cached")
+    });
     run.type_bytes(b"\r");
     // The conversation came back with the keyboard, and Enter there writes in its composer now
     // that it may be written in: out of it before quitting.

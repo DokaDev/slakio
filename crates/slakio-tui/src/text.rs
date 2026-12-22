@@ -41,6 +41,12 @@ pub fn clip(s: &str, w: usize) -> String {
     out
 }
 
+/// `name` as names are compared: in lowercase, composed (one name written in two Unicode forms is
+/// one name).
+pub fn folded(name: &str) -> String {
+    slakio_core::emoji_name::nfc(&name.to_lowercase()).into_owned()
+}
+
 /// `s` cut to `w` cells by its middle: `#feed-cu…-16`.
 pub fn clip_middle(s: &str, w: usize) -> String {
     cut_middle(s, w, 0)

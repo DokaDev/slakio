@@ -32,6 +32,8 @@ fn bot(id: &str) -> User {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 

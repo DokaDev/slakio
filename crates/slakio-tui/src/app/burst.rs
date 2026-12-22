@@ -76,6 +76,21 @@ const HAND_EVENTS: usize = 16;
 /// a click is the user's again.
 pub(crate) const HELD_KEY: Duration = Duration::from_millis(700);
 
+/// The least time between two presses that says a hand made them, where it comes twice in a row:
+/// a held key has one long gap, before its first repeat, then only the short ones between
+/// repeats. That first gap always counts, so one repeat that comes later than this right after it
+/// reads as a hand: longer than slow repeats (180 ms), and than a usual one that comes 100 ms late.
+const TAP_GAP: Duration = Duration::from_millis(250);
+
+/// The key that wrote last: when it was pressed last, and how many of its presses in a row came
+/// more than [`TAP_GAP`] after the one before.
+#[derive(Clone, Copy, Debug)]
+struct Wrote {
+    key: KeyChord,
+    at: Instant,
+    taps: u32,
+}
+
 /// How a burst reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Read {
@@ -134,10 +149,13 @@ pub(crate) struct Burst {
     rushed: bool,
     /// When the last burst holding a key, a button or a paste was read, and how many it held.
     last: Option<(Instant, u32)>,
+    /// How many such bursts in a row were each read within [`STRAY_TAIL`] of the one before: from
+    /// two on, no hand's (an input method hands over one, a syllable, right before its `Enter`).
+    quick: u32,
     /// The key running, if the event running is one.
     key: Option<KeyChord>,
-    /// The key that wrote last, and when it was pressed last ([`App::key_held`]).
-    wrote: Option<(KeyChord, Instant)>,
+    /// The key that wrote last ([`App::key_held`]).
+    wrote: Option<Wrote>,
     /// What is left of it to run.
     left: Left,
 }
@@ -163,6 +181,8 @@ impl Burst {
         self.held = evident || self.held_until.is_some_and(|until| now <= until);
         self.rushed = self.last.is_some_and(|(at, n)| now.saturating_duration_since(at) <= RUSH * n);
         if acts > 0 {
+            let soon = self.last.is_some_and(|(at, _)| now.saturating_duration_since(at) < STRAY_TAIL);
+            self.quick = if soon { self.quick + 1 } else { 0 };
             self.last = Some((now, acts));
         }
         let span = |n: u32| RUSH * n;
@@ -371,9 +391,10 @@ impl App {
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
     /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
-    /// question whose yes sends is asked: the mouse does nothing there.
+    /// question whose yes sends is asked (the mouse does nothing there), or in a composer, where
+    /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() {
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() && !self.work.insert() {
             self.burst.wrote = None;
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
@@ -410,25 +431,40 @@ impl App {
         drops
     }
 
-    /// The key running wrote (a reaction, its undo, a message sent again): held on, it does
-    /// nothing more ([`App::key_held`]).
+    /// The event running may be pasted, or the keyboard may have moved just before it
+    /// ([`App::drops_write`]'s rule, a burst read soon after a pasted one, or the third of a run
+    /// that comes faster than a hand types): no list of people opens for it, and it picks no one
+    /// from one ([`super::mention`]).
+    pub(super) fn maybe_pasted_key(&self) -> bool {
+        let b = &self.burst;
+        b.paste || b.held || b.strayed || b.quick >= 2
+    }
+
+    /// The key running wrote (a reaction, its undo, a message sent again), or was an `Enter` the
+    /// list of people to mention took: held on, it does nothing more ([`App::key_held`]).
     pub(super) fn key_wrote(&mut self, now: Instant) {
         if let Some(key) = self.burst.key {
-            self.burst.wrote = Some((key, now));
+            self.burst.wrote = Some(Wrote { key, at: now, taps: 0 });
         }
     }
 
     /// `key`, at `now`, is the one that wrote, still held: dropped. Any other key, the same one
-    /// after [`HELD_KEY`], or a hand's click ([`App::drops_button`]) ends that.
+    /// after [`HELD_KEY`], or a hand's click ([`App::drops_button`]) ends that. In a composer,
+    /// where it is an `Enter` the list of people took, so does the second press in a row that
+    /// came more than [`TAP_GAP`] after the one before: a hand tapping, no key held. What asks
+    /// before a send keeps its own, longer hold ([`super::dialog`]).
     pub(super) fn key_held(&mut self, key: KeyChord, now: Instant) -> bool {
-        let held = self.burst.wrote.is_some_and(|(k, at)| k == key && now.saturating_duration_since(at) < HELD_KEY);
-        self.burst.wrote = held.then_some((key, now));
+        let Some(wrote) = self.burst.wrote.take().filter(|w| w.key == key) else { return false };
+        let gap = now.saturating_duration_since(wrote.at);
+        let taps = if gap > TAP_GAP && self.key_context() == Ctx::ComposerInsert { wrote.taps + 1 } else { 0 };
+        let held = gap < HELD_KEY && taps < 2;
+        self.burst.wrote = held.then_some(Wrote { key, at: now, taps });
         held
     }
 
     /// `key` was let go ([`App::key_released`]): its next press is a new one.
     pub(super) fn forget_held(&mut self, key: KeyChord) {
-        self.burst.wrote = self.burst.wrote.filter(|(k, _)| *k != key);
+        self.burst.wrote = self.burst.wrote.filter(|w| w.key != key);
     }
 
     /// Where a key goes: its context, and whether the message menu takes it first.

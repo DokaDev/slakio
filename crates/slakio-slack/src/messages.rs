@@ -88,6 +88,8 @@ pub(crate) fn bot(ws: &str, id: String, b: Bot) -> User {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     }
 }
 

@@ -213,6 +213,9 @@ pub struct Person {
     pub name: Option<String>,
     pub real_name: Option<String>,
     pub is_bot: Option<bool>,
+    /// The account is deactivated; not said, or not readable: unknown.
+    #[serde(default, deserialize_with = "loose")]
+    pub deleted: Option<bool>,
     /// One that cannot be read is none: the person is kept, by name.
     #[serde(default, deserialize_with = "loose")]
     pub profile: Option<Profile>,
@@ -343,6 +346,15 @@ impl Person {
         .into_iter()
         .flatten()
         .find(|n| !n.trim().is_empty())
+    }
+
+    /// The person's real name; `None` when Slack gave none.
+    pub fn full_name(&self) -> Option<&str> {
+        let p = self.profile.as_ref();
+        [p.and_then(|p| p.real_name.as_deref()), self.real_name.as_deref()]
+            .into_iter()
+            .flatten()
+            .find(|n| !n.trim().is_empty())
     }
 }
 

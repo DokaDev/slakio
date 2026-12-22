@@ -210,6 +210,8 @@ fn thread_cut_at(w: u16, h: u16) {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     });
     s.b.push(e);
     s.pump();
@@ -256,6 +258,8 @@ fn compact_sender(theme: slakio_tui::theme::Theme, w: u16, name: &str, bot: bool
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     });
     s.b.push(e);
     s.pump();

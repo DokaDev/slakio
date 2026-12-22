@@ -42,7 +42,7 @@ use crate::app::drafts::AlsoTo;
 use crate::app::pane::Pane;
 use crate::app::sending::echo::{Check, Echo, EchoState};
 use crate::avatar::{self, Art, Slot};
-use crate::text::{clip, width, wrap};
+use crate::text::{clip, width, wrap_styled};
 use crate::theme::Selection;
 use crate::time;
 use ratatui::Frame;
@@ -52,6 +52,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::{ClientMsgId, Ts, UserId, WorkspaceId};
+use slakio_core::outgoing::Piece;
 
 /// Rows of text a message sent from here shows at most.
 const TEXT_ROWS: usize = 5;
@@ -310,8 +311,14 @@ fn block(app: &App, pane: &Pane, (e, place): (&Echo, Place), (me, w): (&Me, usiz
     let time_column = app.settings.compact && w >= message::STACKED_BELOW;
     let text_w = w.saturating_sub(indent + if time_column { TIME_WIDTH } else { 0 }).max(4);
     let (style, under) = look(app, e);
-    let (wrapped, cut) = wrap(e.typed.text(), text_w, TEXT_ROWS);
-    let mut text: Vec<Vec<Span<'static>>> = wrapped.into_iter().map(|l| vec![Span::styled(l, style)]).collect();
+    // Whoever is picked is drawn as the message in place will name them.
+    let runs: Vec<(String, Style)> = (e.typed.pieces().into_iter())
+        .map(|p| match p {
+            Piece::Text(s) => (s.to_string(), style),
+            Piece::Mention { shown, .. } => (shown.to_string(), app.theme.mention(false)),
+        })
+        .collect();
+    let (mut text, cut) = wrap_styled(&runs, text_w, TEXT_ROWS, style);
     if cut && let Some(last) = text.last_mut() {
         let shown = last.iter().map(|s| s.content.to_string()).collect::<String>();
         *last = vec![Span::styled(clip(&format!("{shown}\u{2026}"), text_w), style)];

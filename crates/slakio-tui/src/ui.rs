@@ -9,7 +9,8 @@
 //!   view switcher (and [`switcher`], the workspace switcher); [`tabbar`] — the work area's
 //!   tabs, when there are two or more; [`timeline`] — a pane's messages;
 //!   [`statusline`] — the bottom line with its hints; [`empty`] — empty states that list keys;
-//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`], [`emoji_pick`] — the popups; [`tips`] — the
+//!   [`guide`], [`help`], [`palette`], [`dialog`], [`settings`], [`emoji_pick`], [`mention`] —
+//!   the popups; [`tips`] — the
 //!   tip over what the pointer rests on, under them.
 //!
 //! Names and messages drawn here are remote text ([`slakio_core::sanitize::Remote`]): it can
@@ -26,6 +27,7 @@ mod guide;
 mod help;
 mod hover;
 mod list;
+mod mention;
 mod menu;
 mod navbar;
 mod palette;
@@ -132,13 +134,11 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
                 search::draw(f, app);
             }
             Layer::Switcher if !screen::too_small(area) => switcher::draw(f, app),
-            Layer::Links => {
+            // Nothing dims: what is written under it goes on.
+            Layer::Mention => mention::draw(f, app, now),
+            Layer::Links | Layer::Files => {
                 app.theme.dim_area(f.buffer_mut(), body);
-                picker::draw(f, app, body);
-            }
-            Layer::Files => {
-                app.theme.dim_area(f.buffer_mut(), body);
-                files::draw(f, app);
+                if *layer == Layer::Links { picker::draw(f, app, body) } else { files::draw(f, app) }
             }
             Layer::Menu => menu::draw(f, app),
             Layer::Reactions => tips::draw_detail(f, app, body),

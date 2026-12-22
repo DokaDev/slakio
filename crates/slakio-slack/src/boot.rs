@@ -307,6 +307,8 @@ fn snapshot(
             avatar,
             status,
             no_status,
+            real_name: None,
+            deactivated: None,
         })
         .chain(known.into_iter().filter(|u| u.id.as_str() != me.id))
         .collect(),

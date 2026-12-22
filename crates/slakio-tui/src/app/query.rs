@@ -143,6 +143,11 @@ impl<'a> PaneRef<'a> {
     pub fn composer_text(self) -> &'a str {
         self.draft.text()
     }
+
+    /// The words of the people picked in its composer, in order.
+    pub fn composer_mentions(self) -> Vec<String> {
+        self.draft.typed().mentions().iter().map(|m| m.shown.clone()).collect()
+    }
 }
 
 impl App {
@@ -205,6 +210,23 @@ impl App {
     /// The reply written to `target` goes to its conversation too.
     pub fn also_channel(&self, target: &Target) -> bool {
         self.work.drafts.also_channel(target)
+    }
+
+    /// The names on the rows of the list of people to mention, top down, while it shows (none:
+    /// it says that no one is found).
+    pub fn mention_names(&self) -> Option<Vec<String>> {
+        let v = self.mention_view()?;
+        Some(v.shown.iter().filter_map(|i| self.mention_people().get(*i)).map(|p| p.name.clone()).collect())
+    }
+
+    /// The words the composer would show for the one highlighted in that list, when on a row.
+    pub fn mention_highlighted(&self) -> Option<String> {
+        self.mention_people().get(self.mention_view()?.on?).map(super::mention::Person::words)
+    }
+
+    /// Where that list is drawn, while it shows.
+    pub fn mention_rect(&self) -> Option<Rect> {
+        self.mention_view().map(|v| v.rect)
     }
 
     /// The question asked, as it was opened (the answer with the focus and, for one whose yes

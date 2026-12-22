@@ -114,6 +114,8 @@ fn a_person_listed_by_two_workspaces_is_kept_as_each_one_sees_them() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     let mut m = Model::default();
     m.add_users(&a, &[peer(&a, Org::Own)]);
@@ -335,6 +337,8 @@ fn a_bot_s_names_kept_as_people_are_capped() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     for i in 0..1000 {
         m.add_users(&w, &[bot(i)]);
@@ -363,6 +367,8 @@ fn a_known_photo_is_never_replaced_by_no_photo_but_a_new_photo_replaces_it() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     let host = slakio_core::images::AVATAR_HOSTS[0];
     let (one, two) = (format!("https://{host}/one_72.png"), format!("https://{host}/two_72.png"));
@@ -554,6 +560,8 @@ fn a_photo_no_one_shows_any_more_is_noted_as_gone() {
         avatar_guessed: false,
         status: None,
         no_status: false,
+        real_name: None,
+        deactivated: None,
     };
     m.add_users(&w, &[bot(1, &icon), bot(2, &icon)]);
     let _ = m.take_gone_photos();
@@ -825,6 +833,34 @@ fn a_record_without_a_status_keeps_the_known_one_and_an_empty_one_clears_it() {
     m.add_users(&a, &[User { status: status("coffee"), ..unsaid.clone() }]);
     m.change_users(&a, &[User { no_status: true, ..unsaid }]);
     assert_eq!(shown(&m), None, "a live change with an empty one clears it too");
+}
+
+#[test]
+fn a_real_name_and_a_deactivated_account_known_stay_until_a_record_says_otherwise() {
+    let (a, part_a) = part(0);
+    let mut m = Model::default();
+    m.sign_ins(&signed(&model())[..1]);
+    m.merge(&a, &part_a, false);
+    let id = part_a.users[1].id.clone();
+    let unsaid = m.user(&a, &id).unwrap().clone();
+    assert_eq!((&unsaid.real_name, unsaid.deactivated), (&None, None), "the world says neither");
+    let said =
+        |real: &str, gone: bool| User { real_name: Some(Remote::new(real)), deactivated: Some(gone), ..unsaid.clone() };
+    let known = |m: &Model| {
+        let u = m.user(&a, &id).unwrap();
+        (u.real_name.as_ref().map(|n| n.unsanitized().to_string()), u.deactivated)
+    };
+    m.add_users(&a, &[said("Minsu Kim", true)]);
+    let first = (Some("Minsu Kim".to_string()), Some(true));
+    assert_eq!(known(&m), first);
+    // A page's author, a live change and a boot (from the cache too) that do not say.
+    m.add_users(&a, std::slice::from_ref(&unsaid));
+    m.change_users(&a, std::slice::from_ref(&unsaid));
+    m.merge(&a, &part_a, true);
+    assert_eq!(known(&m), first);
+    assert!(m.with_photos(part_a.clone()).users.iter().any(|u| u.id == id && u.deactivated == Some(true)));
+    m.change_users(&a, &[said("Minsu Lee", false)]);
+    assert_eq!(known(&m), (Some("Minsu Lee".to_string()), Some(false)), "a new one replaces them");
 }
 
 #[test]
