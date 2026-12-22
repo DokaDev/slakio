@@ -1,7 +1,7 @@
 //! What slakio says while someone is picked to mention: the row of someone who is not in the DM
-//! always says so, and the status line says what the next `Enter` does (and why the last one did
-//! nothing) until the message has gone. A key kept for whom it found is given up for whatever
-//! comes first.
+//! always says so, the status line says what the next `Enter` does (and why the last one did
+//! nothing) until the message has gone, and one about a pick leaves the place its room. A key
+//! kept for whom it found is given up for whatever comes first.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -12,10 +12,13 @@ mod posting;
 #[path = "support/scripted.rs"]
 mod scripted;
 
-use mentions::{composer, enter, idle, person, picked, press, read_after, said, typed, with_people, writing};
+use mentions::{
+    composer, enter, idle, person, picked, press, read_after, said, typed, with_people, with_snapshot, writing,
+};
 use posting::{ch, key, posts};
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
+use slakio_core::backend::Snapshot;
 use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::{Org, User};
 use slakio_core::sanitize::Remote;
@@ -268,6 +271,75 @@ fn the_list_says_that_tab_needs_no_wait_at_80_columns() {
             let fits = [MentionKeysTab, MentionKeysTabShort, MentionKeys].map(|l| text(&s, l));
             let whole = fits.iter().find(|k| width(k) + 6 <= usize::from(wide)).unwrap_or(&least);
             assert!(footer.contains(&format!(" {whole} ")), "{lang:?} {w}: {footer}");
+        }
+    }
+}
+
+/// The line that says who was picked: their name and handle first, then the place whole, and how
+/// to take them out only where there is room for all of it.
+#[test]
+fn who_was_picked_leaves_the_place_its_room() {
+    let more = |people: &[User]| {
+        let long = "Zq Minsu Kim of the Product Development Team and More";
+        vec![person(people, "U0MINSUX", "minsu.x", "Minsu Kim"), person(people, "U0LONG", "zq", long)]
+    };
+    for (lang, w, h) in SCREENS.into_iter().chain([(Lang::En, 100, 30), (Lang::En, 60, 20), (Lang::Ko, 60, 20)]) {
+        for (name, place) in [("backend", "#backend"), ("long-threads", "#long-threads"), ("Minsu Kim", "@Minsu Kim")] {
+            for (query, who) in [("@minsu.x", "Minsu Kim (minsu.x)"), ("@ryan", "Ryan Oh"), ("@zq", "Zq Minsu Kim of ")]
+            {
+                let mut s = on_screen(with_people(more, name), (lang, w, h));
+                typed(&mut s, query);
+                press(&mut s, "tab");
+                let line = s.d.status_line();
+                assert!(line.contains(who), "{lang:?} {w}: {line}");
+                let whole = line.contains(&format!("{place} \u{2502}"));
+                // Only the key that sends, where it shows, may still cut the place.
+                let how = line.contains("Backspace") && !line.contains("Shift+Enter");
+                assert!(whole || !how, "how goes before the place is cut: {line}");
+                // The words, up to what is on the right, fill their room when the place is cut.
+                let words = line.split(" \u{2502} ").nth(1).expect("the words");
+                let spare = words.len() - words.trim_end().len();
+                assert!(whole || spare <= 1, "{spare} cells to spare: {line}");
+            }
+        }
+    }
+    // As it reads.
+    for (screen, name, query, line) in [
+        (SCREENS[0], "backend", "@minsu.x", "#backend \u{2502} Mentioning Minsu Kim (minsu.x) "),
+        (SCREENS[0], "backend", "@ryan", "#backend \u{2502} Mentioning Ryan Oh \u{B7} Backspace twice to remove "),
+        (SCREENS[0], "long-threads", "@ryan", "#long-threads \u{2502} Mentioning Ryan Oh "),
+        (SCREENS[0], "long-threads", "@minsu.x", "#long-threads \u{2502} Mentioning Minsu Kim (minsu.x) "),
+        (
+            SCREENS[1],
+            "long-threads",
+            "@minsu.x",
+            "A company \u{203A} #long-threads \u{2502} Mentioning Minsu Kim (minsu.x) \u{B7} Backspace twice to remove ",
+        ),
+        (SCREENS[2], "backend", "@minsu.x", "#backend \u{2502} Minsu Kim (minsu.x) \u{BA58}\u{C158} "),
+    ] {
+        let mut s = on_screen(with_people(more, name), screen);
+        typed(&mut s, query);
+        press(&mut s, "tab");
+        assert!(s.d.status_line().contains(line), "{line:?} in {}", s.d.status_line());
+    }
+}
+
+/// The workspace's name is cut before the place is, at every width: with someone just picked, and
+/// with none of it, while reading or writing.
+#[test]
+fn the_workspace_gives_way_before_the_place() {
+    let long_name = |s: &mut Snapshot| {
+        s.workspaces[0].name = Remote::new("Zq Company of Many Words");
+        s.users.push(person(&s.users.clone(), "U0MINSUX", "minsu.x", "Minsu Kim"));
+    };
+    let mut s = with_snapshot(long_name, "long-threads");
+    for keys in ["esc", "i", "@ m i n s u . x tab"] {
+        press(&mut s, keys);
+        for w in 50..=160 {
+            s.d.app.resize(w, 30);
+            let line = s.d.status_line();
+            // Eight cells of the name are kept before the place is cut.
+            assert!(line.contains("#long-threads ") || !line.contains("Zq Compa"), "{w}, {keys:?}: {line}");
         }
     }
 }

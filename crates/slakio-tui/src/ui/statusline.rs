@@ -228,7 +228,6 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
             (app.i18n.msg(&n.msg).to_string(), style)
         })
     };
-    let msg_max = notice.map_or(NOTICE_MAX, |n| notice_max(app, &n.msg));
     // A notice about a workspace wears that workspace's stripe, not the one of the workspace shown.
     // Found by its id: two workspaces may have one name.
     let notice_stripe = notice.filter(|n| named(&n.msg).is_some()).and_then(|n| {
@@ -360,6 +359,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         out.push(Span::raw(" "));
         out
     };
+    // The cells the whole place leaves a notice, the workspace's name and the hints gone.
+    let beside = w.saturating_sub(spans_width(&left(&None, &place_text)) + spans_width(&right(&[])) + 3);
+    let msg_max = notice.map_or(NOTICE_MAX, |n| notice_max(app, &n.msg, beside));
     let need = |ws_name: &Option<String>, place_text: &Option<String>, hints: &[(String, String)]| {
         // A notice is worth more than the hints: they make room for it.
         let msg_w = msg.as_ref().map_or(0, |(m, _)| 3 + stripe_w + width(m).min(msg_max));
@@ -369,8 +371,8 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     // the command line, the next pane, the view switcher), the workspace's name (cut with `…`, eight cells kept),
     // the other hints by worth, the middle of the place, the place's first key and help, the
     // name, the place under ten cells. Then what is left is filled again: a dropped hint comes
-    // back where cutting the name makes room for it, and the name grows into the rest, so no run
-    // of blank cells is left between the two sides.
+    // back where cutting the name makes room for it, and the place, then the name, grow into the
+    // rest, so no run of blank cells is left between the two sides.
     let over = |ws: &Option<String>, pl: &Option<String>, h: &[usize]| {
         let pick: Vec<(String, String)> = h.iter().map(|&j| all_hints[j].clone()).collect();
         need(ws, pl, &pick).saturating_sub(w)
@@ -489,8 +491,14 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
                 chosen = with;
             }
         }
-        ws_name = cut(over(&full_name, &place_text, &chosen));
     }
+    // A hint the place was cut for, and that went after all, gives it its room back.
+    let least = ws_name.as_ref().and_then(|_| cut(usize::MAX));
+    place_text = full_place.map(|p| {
+        let excess = over(&least, &Some(p.clone()), &chosen);
+        clip_place(&p, width(&p).saturating_sub(excess).max(4))
+    });
+    ws_name = least.and_then(|_| cut(over(&full_name, &place_text, &chosen)));
     let hints: Vec<(String, String)> = chosen.iter().map(|&j| all_hints[j].clone()).collect();
     let mut line = left(&ws_name, &place_text);
     let right_spans = right(&hints);
