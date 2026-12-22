@@ -606,11 +606,12 @@ moves under the hand, and filtered by what is typed (`mention/matching.rs`); hid
 more. The people kept (`app/model/kept.rs`) are a list of their own beside
 the people of this run, which every frame looks through; what this run says of someone goes before
 what was kept, and an account last known to be deactivated is not offered unless this run says it is
-not. When the list first opens where loaded messages name people by id only, `mention/names.rs` asks
-who they are (`Command::Names`, the newest 80, those no name is known of first): once per
-conversation and run, its threads counted with it and marked when asked, whatever comes of it. Who
-comes while a list is open joins at the next `@`. The key context stays the composer's: the list sees each key first
-(`App::mention_key`), then follows the text (`App::mention_follow`). No one is highlighted while
+not. The first `@` that may open the list where loaded messages name people by id only makes
+`mention/names.rs` ask who they are (`Command::Names`, the newest 80, those no name is known of
+first), also when there is nobody to list yet: once per conversation and run, its threads counted
+with it and marked when asked, whatever comes of it. Who comes while a list is open joins at the
+next `@`. The key context stays the composer's: the list sees each key first (`App::mention_key`),
+then follows the text (`App::mention_follow`). No one is highlighted while
 nothing is typed or when the letters are only inside a name, and one highlighted with an arrow stays
 so while they match; the wheel only scrolls.
 

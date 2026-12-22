@@ -1,11 +1,11 @@
 //! The people a conversation's loaded messages mention, and those who reacted to them: they are
-//! offered too. Slack sends their ids only, so the first time the list opens where some are not
-//! known in this run, Slack is asked who they are ([`Command::Names`], by id: nobody is searched
-//! for, and no list of members is read). It is asked **once per conversation and run**, its
-//! threads counted with it, [`NAMES_MAX`] people at most, the ones no name is known of first,
-//! then those only an earlier run named, the newest first. The conversation is marked when it is asked,
-//! whatever comes of it. Nothing waits for the answer, and the list open meanwhile stays as it is:
-//! whom it names join at the next `@`.
+//! offered too. Slack sends their ids only, so the first `@` that may open the list where some are
+//! not known in this run, also when there is nobody to list yet, asks Slack who they are
+//! ([`Command::Names`], by id: nobody is searched for, and no list of members is read). It is
+//! asked **once per conversation and run**, its threads counted with it, [`NAMES_MAX`] people at
+//! most, the ones no name is known of first, then those only an earlier run named, the newest
+//! first. The conversation is marked when it is asked, whatever comes of it. Nothing waits for the
+//! answer, and the list open meanwhile stays as it is: whom it names join at the next `@`.
 
 use super::rank::offered;
 use crate::app::App;
@@ -33,8 +33,8 @@ pub(super) fn named_by(m: &Shown) -> impl Iterator<Item = &str> {
 }
 
 impl App {
-    /// The list opened over the composer of `target`: Slack is asked who the people its
-    /// conversation's loaded messages name by id are, unless it was already in this run.
+    /// An `@` that may open the list was typed in the composer of `target`: Slack is asked who the
+    /// people its conversation's loaded messages name by id are, unless it was already in this run.
     pub(super) fn mention_ask_names(&mut self, target: &Target) {
         let (ws, conversation) = (target.workspace(), target.conversation());
         let place = (ws.clone(), conversation.clone());

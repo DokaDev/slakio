@@ -224,8 +224,8 @@ impl App {
         self.mentions.list = Some(list);
         if self.mention_view().is_none() {
             self.mentions.list = None;
-            return;
         }
+        // With nobody to list yet too: whom the messages name is listed at the next `@`.
         self.mention_ask_names(&target);
     }
 

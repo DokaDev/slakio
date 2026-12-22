@@ -239,6 +239,30 @@ fn slack_is_asked_who_they_are_once_per_conversation() {
     assert_eq!(asked(&s).len(), 0, "nor once it failed, nor for someone new");
 }
 
+/// With nobody known but the user there is no list to show, and Slack is asked all the same: the
+/// next `@` lists them.
+#[test]
+fn slack_is_asked_who_they_are_with_nobody_to_list_yet() {
+    let alone = |s: &mut Snapshot| {
+        let me = s.workspaces[0].me.clone();
+        s.users.retain(|u| u.id == me);
+    };
+    let mut s = with_snapshot(alone, "backend");
+    let at = here(&s);
+    let (me, like) = (me(&s, &at), slakio_world::World::demo().snapshot().users.clone());
+    says(&mut s, &at, me.as_str(), "ask <@U0NONAME>", &[]);
+    typed(&mut s, "@");
+    assert!(s.d.app.mention_names().is_none(), "nobody to list");
+    assert_eq!(asked(&s).concat().first().map(String::as_str), Some("U0NONAME"));
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::Names { .. })).expect("held");
+    let id = s.b.held.remove(i).id;
+    let users = vec![person(&like, "U0NONAME", "zq.found", "Zq Found")];
+    s.b.push(Envelope { generation: id, event: Event::Names { users } });
+    s.pump();
+    again(&mut s, "@");
+    assert_eq!(names(&s), ["Zq Found"]);
+}
+
 #[test]
 fn a_thread_counts_with_its_conversation() {
     let mut s = Scripted::posting();
