@@ -156,20 +156,23 @@ impl Help {
 /// how (`Enter`, and `Shift+Enter` too without the kitty keyboard protocol, which sends it as
 /// `Enter`; the newline key that works in this terminal, never one that needs a keyboard
 /// protocol it may not speak; a paste never sends) and that a sent one cannot be taken back;
-/// else that `Enter` keeps the text. Nothing in other sections.
+/// else that `Enter` keeps the text; and that `@` lists the people to mention. Nothing in other
+/// sections.
 fn notes(ctx: Ctx, km: &Keymap, i18n: &I18n, sending: bool) -> Vec<Row> {
     if ctx != Ctx::ComposerInsert {
         return Vec::new();
     }
+    let mention = || i18n.label(Label::HelpMention).to_string();
     let texts = if sending {
         let newline = key_label(km, Action::Composer(ComposerAction::Newline), ctx).unwrap_or_default();
         let keys = match km.kitty() {
             true => Msg::HelpSendKeys { newline },
             false => Msg::HelpSendKeysShiftEnter { newline },
         };
-        vec![i18n.msg(&keys).to_string(), i18n.label(Label::HelpSendFinal).to_string()]
+        let send = i18n.msg(&keys).to_string();
+        vec![send, mention(), i18n.label(Label::HelpSendFinal).to_string()]
     } else {
-        vec![i18n.label(Label::ComposerSendingOff).to_string()]
+        vec![i18n.label(Label::ComposerSendingOff).to_string(), mention()]
     };
     texts.into_iter().map(|text| Row::Note { ctx, text }).collect()
 }

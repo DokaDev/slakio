@@ -159,10 +159,9 @@ impl App {
         self.ask_next(Ask { pending, next }, now);
     }
 
-    /// The text of message `client` back in its composer, as it was typed, whoever was picked in it
-    /// picked still (the text only: a reply
-    /// sent to its conversation too comes back as a reply to the thread only), in place of
-    /// nothing, else after what is written there and a blank line. One not in Slack leaves its
+    /// The text of message `client` back in its composer, as it was typed and with the people
+    /// picked in it (the text only: a reply sent to its conversation too comes back as a reply to
+    /// the thread only), in place of nothing, else after what is written there and a blank line. One not in Slack leaves its
     /// row; one not known stays. Text taken from one not known, or not there (that is only what a read
     /// showed), marks the draft with that text, and with its whole text now and every such
     /// message it took before that it still holds as taken: sending it asks first when it sends

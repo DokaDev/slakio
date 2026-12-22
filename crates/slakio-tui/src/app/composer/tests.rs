@@ -212,7 +212,11 @@ fn backspace_deletes_a_mention_token_whole() {
     for (edit, want) in edits {
         let mut c = with_mention("a\n", KIM, "\nb");
         c.vertical(-1);
-        if want.starts_with('a') { c.home() } else { c.end() }
+        if want.starts_with('a') {
+            c.home()
+        } else {
+            c.end()
+        }
         assert!(edit(&mut c));
         let want = if want.starts_with('a') { want.to_string() } else { format!("a\n{want}") };
         assert_eq!((c.text(), picked(&c)), (want.as_str(), vec![]));

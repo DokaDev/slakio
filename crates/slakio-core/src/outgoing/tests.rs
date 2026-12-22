@@ -223,7 +223,8 @@ fn person(id: &str) -> Mentionable {
 /// `text` with each of `picked` (the words shown, the id) at its first place in it.
 fn picked(text: &str, picked: &[(&str, &str)]) -> Typed {
     let at = |shown: &str| text.find(shown).expect("the words are in the text");
-    let mentions = picked.iter().map(|(shown, id)| Mention { at: at(shown), who: person(id), shown: shown.to_string() });
+    let mentions =
+        picked.iter().map(|(shown, id)| Mention { at: at(shown), who: person(id), shown: shown.to_string() });
     let typed = Typed::with_mentions(text, mentions.collect());
     assert_eq!(typed.mentions().len(), picked.len(), "each stands over its words");
     typed
@@ -332,8 +333,23 @@ fn only_u_and_w_ids_can_be_mentioned() {
     }
     let over = format!("{longest}A");
     let refused = [
-        "", "U", "U1", "B012AB3CD", "B1~0f3a", "U1~0f3a", "C012AB3CD", "S012AB3CD", "u012ab3cd", "U012ab3cd", "U12 3",
-        "U12>", "U12|x", "!here", "U12\n3", "U12\u{BBFC}", &over,
+        "",
+        "U",
+        "U1",
+        "B012AB3CD",
+        "B1~0f3a",
+        "U1~0f3a",
+        "C012AB3CD",
+        "S012AB3CD",
+        "u012ab3cd",
+        "U012ab3cd",
+        "U12 3",
+        "U12>",
+        "U12|x",
+        "!here",
+        "U12\n3",
+        "U12\u{BBFC}",
+        &over,
     ];
     for id in refused {
         assert!(Mentionable::new(&UserId::new(id)).is_none(), "{id:?}");

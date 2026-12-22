@@ -115,7 +115,7 @@ impl DraftStore {
         true
     }
 
-    /// `target`'s draft took back `message` from a message sent before (`own`: its id while Slack may
+    /// `target`'s draft took back `message` from one sent before (`own`: its id while Slack may
     /// have it, or that Slack did not show it), and its whole text now holds `all` (`own` and what
     /// it took before and still holds as taken). Both are remembered beside the texts before; one
     /// with nothing taken is not.

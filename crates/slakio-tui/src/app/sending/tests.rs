@@ -113,6 +113,32 @@ fn a_send_question_sends_the_text_as_it_was_when_it_opened_or_nothing() {
     }
 }
 
+/// The same words, no one picked in them when it was asked, someone since: another message.
+#[test]
+fn a_yes_sends_nothing_once_someone_is_picked_in_the_words_asked_about() {
+    let now = Instant::now();
+    let (mut app, target) = booted(now);
+    let ann = slakio_core::outgoing::Mentionable::new(&slakio_core::model::UserId::new("U0ANN")).unwrap();
+    app.work.drafts.entry(&target).insert("@Ann ");
+    let pending = Pending {
+        target: target.clone(),
+        typed: app.work.drafts.typed(&target),
+        widest: None,
+        confirmed: Broadcast::Plain,
+        again: None,
+        from_unknown: false,
+        also_channel: false,
+    };
+    app.ask_next(Ask { pending, next: vec![Question::FirstSend] }, now);
+    app.work.drafts.take(&target);
+    app.work.drafts.entry(&target).insert("@an");
+    assert!(app.work.drafts.entry(&target).mention(0, ann, "@Ann"));
+    app.dialog = None;
+    app.answer_send(Question::FirstSend, true, now);
+    let draft = app.work.drafts.typed(&target);
+    assert_eq!((posted(&mut app, now), draft.text(), draft.mentions().len()), (vec![], "@Ann ", 1));
+}
+
 #[test]
 fn a_second_post_with_a_pending_client_msg_id_is_never_asked() {
     let now = Instant::now();

@@ -130,26 +130,49 @@ const SYLLABLE_LAST: u32 = 0xD7A3;
 const VOWEL_FIRST: u32 = 0x314F;
 
 fn push_jamo(j: char, out: &mut Vec<char>) {
-    if let Some((_, parts)) = COMPOUND.iter().find(|(c, _)| *c == j) {
+    if let Some(parts) = parts(j) {
         for p in parts {
-            push_jamo(*p, out);
+            push_jamo(p, out);
         }
     } else if let Some((k, _)) = KEYS.iter().find(|(_, c)| *c == j) {
         out.push(*k);
     }
 }
 
+/// A precomposed syllable (U+AC00–U+D7A3) apart: its initial consonant, its vowel (by its place
+/// among the 21) and its final consonant, as compatibility jamo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Syllable {
+    pub initial: char,
+    pub vowel: u32,
+    pub last: Option<char>,
+}
+
+/// `c` apart, when it is a precomposed syllable.
+pub fn syllable(c: char) -> Option<Syllable> {
+    let i = (c as u32).checked_sub(SYLLABLE_FIRST).filter(|i| *i <= SYLLABLE_LAST - SYLLABLE_FIRST)?;
+    let (l, vowel, t) = (i / (21 * 28), (i / 28) % 21, i % 28);
+    Some(Syllable { initial: INITIALS[l as usize], vowel, last: FINALS[t as usize] })
+}
+
+/// `c` is a consonant that may begin a syllable, on its own (compatibility jamo).
+pub fn is_initial(c: char) -> bool {
+    INITIALS.contains(&c)
+}
+
+/// The two jamo compound jamo `c` is typed as.
+pub fn parts(c: char) -> Option<[char; 2]> {
+    COMPOUND.iter().find(|(j, _)| *j == c).map(|(_, parts)| *parts)
+}
+
 /// The QWERTY keys that type `c` on the 2-set layout, in order; `None` when `c` is not a
 /// compatibility jamo (U+3131–U+3163) or a precomposed syllable (U+AC00–U+D7A3).
 pub fn keys(c: char) -> Option<Vec<char>> {
     let mut out = Vec::new();
-    let u = c as u32;
-    if (SYLLABLE_FIRST..=SYLLABLE_LAST).contains(&u) {
-        let i = u - SYLLABLE_FIRST;
-        let (l, v, t) = (i / (21 * 28), (i / 28) % 21, i % 28);
-        push_jamo(INITIALS[l as usize], &mut out);
-        push_jamo(char::from_u32(VOWEL_FIRST + v)?, &mut out);
-        if let Some(f) = FINALS[t as usize] {
+    if let Some(s) = syllable(c) {
+        push_jamo(s.initial, &mut out);
+        push_jamo(char::from_u32(VOWEL_FIRST + s.vowel)?, &mut out);
+        if let Some(f) = s.last {
             push_jamo(f, &mut out);
         }
     } else {

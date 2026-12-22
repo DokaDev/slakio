@@ -1132,9 +1132,10 @@ fn echo_rows_in_both_densities() {
 }
 
 /// While writing, the help says first how a message is sent (`Enter`; the newline key that works
-/// in this terminal; a paste never sends) and that a sent one cannot be taken back, in both
+/// in this terminal; a paste never sends), that only a pick mentions someone and that a sent one
+/// cannot be taken back, in both
 /// languages, and from the pane it lists the actions on a message sent from here. While messages
-/// may not be sent it says only that `Enter` keeps the text, and lists those actions but send
+/// may not be sent it says that `Enter` keeps the text instead, and lists those actions but send
 /// again (as the row's `m` guide offers them).
 #[test]
 fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
@@ -1153,6 +1154,7 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     };
     // This terminal (no kitty keyboard protocol) sends `Shift+Enter` as `Enter`.
     let sends = "Enter and Shift+Enter send here; Ctrl+J adds a new line; a paste never sends.";
+    let picks = "@ and a name lists people: only someone picked from the list is mentioned.";
     let stays = "A sent message cannot be taken back from slakio yet.";
     for off in [false, true] {
         let mut s = Scripted::posting();
@@ -1162,7 +1164,7 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
         s.writing("backend");
         s.keys("f1");
         assert_eq!(s.d.app.help_origin(), Some(Ctx::ComposerInsert));
-        let want: &[&str] = if off { &["Sending is off: Enter keeps the text"] } else { &[sends, stays] };
+        let want: &[&str] = if off { &["Sending is off: Enter keeps the text", picks] } else { &[sends, picks, stays] };
         assert_eq!(words(&s), want, "off: {off}");
         let screen = s.d.screen();
         for w in want {
@@ -1201,9 +1203,10 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     s.writing("backend");
     s.keys("f1");
     let said = words(&s);
-    assert_eq!(said.len(), 2, "{said:?}");
+    assert_eq!(said.len(), 3, "{said:?}");
     assert!(said[0].contains("Shift+Enter") && said[0].contains("Ctrl+J\u{B294} \u{C904}\u{BC14}\u{AFC8}"), "{said:?}");
-    assert!(said[1].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
+    assert!(said[1].contains("\u{BA58}\u{C158}"), "{said:?}");
+    assert!(said[2].contains("\u{B418}\u{B3CC}\u{B9B4}"), "{said:?}");
 }
 
 /// The help's words on sending say what this terminal does with `Shift+Enter`: without the kitty

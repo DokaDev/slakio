@@ -7,7 +7,7 @@ use super::{App, Guide, WHICH_KEY_DELAY};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
-use slakio_core::i18n::Msg;
+use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
 impl App {
@@ -21,7 +21,12 @@ impl App {
     pub(super) fn handle_one(&mut self, ev: Event, now: Instant) -> bool {
         let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
         let mouse = matches!(ev, Event::Mouse(_));
+        // Pasted text is never looked at for whom to mention.
+        if matches!(ev, Event::Paste(_)) {
+            self.mention_end();
+        }
         let changed = self.handle(ev, now);
+        self.mention_follow(now);
         if input {
             self.input_seen(mouse, now);
         }
@@ -56,7 +61,12 @@ impl App {
                     if asks {
                         self.hold_send_question(key.is_enter(), now);
                     }
-                    return asks;
+                    // Held in the composer it was the list of people that took it: said there.
+                    let writing = key.is_enter() && self.key_context() == Ctx::ComposerInsert;
+                    if writing {
+                        self.info(Msg::Label(Label::MentionHeld), now);
+                    }
+                    return asks || writing;
                 }
                 self.tips.hush();
                 // A question whose yes sends reads the key itself: no binding, no jamo mapping.
@@ -137,6 +147,9 @@ impl App {
             return self.detail_key(key);
         }
         let ctx = self.key_context();
+        if ctx == Ctx::ComposerInsert && self.mention_key(key, now) {
+            return;
+        }
         // While a sequence waits, `Backspace` takes its last key back (the popup goes up a
         // level); a `?` that ends no sequence shows every key (below).
         if !self.keys.pending().is_empty()

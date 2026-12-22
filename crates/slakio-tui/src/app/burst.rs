@@ -134,6 +134,9 @@ pub(crate) struct Burst {
     rushed: bool,
     /// When the last burst holding a key, a button or a paste was read, and how many it held.
     last: Option<(Instant, u32)>,
+    /// How many such bursts in a row were each read within [`STRAY_TAIL`] of the one before: from
+    /// two on, no hand's (an input method hands over one, a syllable, right before its `Enter`).
+    quick: u32,
     /// The key running, if the event running is one.
     key: Option<KeyChord>,
     /// The key that wrote last, and when it was pressed last ([`App::key_held`]).
@@ -163,6 +166,8 @@ impl Burst {
         self.held = evident || self.held_until.is_some_and(|until| now <= until);
         self.rushed = self.last.is_some_and(|(at, n)| now.saturating_duration_since(at) <= RUSH * n);
         if acts > 0 {
+            let soon = self.last.is_some_and(|(at, _)| now.saturating_duration_since(at) < STRAY_TAIL);
+            self.quick = if soon { self.quick + 1 } else { 0 };
             self.last = Some((now, acts));
         }
         let span = |n: u32| RUSH * n;
@@ -371,9 +376,10 @@ impl App {
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
     /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
-    /// question whose yes sends is asked: the mouse does nothing there.
+    /// question whose yes sends is asked (the mouse does nothing there), or in a composer, where
+    /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() {
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() && !self.work.insert() {
             self.burst.wrote = None;
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
@@ -410,8 +416,17 @@ impl App {
         drops
     }
 
-    /// The key running wrote (a reaction, its undo, a message sent again): held on, it does
-    /// nothing more ([`App::key_held`]).
+    /// The event running may be pasted, or the keyboard may have moved just before it
+    /// ([`App::drops_write`]'s rule, a burst read soon after a pasted one, or the third of a run
+    /// that comes faster than a hand types): no list of people opens for it, and it picks no one
+    /// from one ([`super::mention`]).
+    pub(super) fn maybe_pasted_key(&self) -> bool {
+        let b = &self.burst;
+        b.paste || b.held || b.strayed || b.quick >= 2
+    }
+
+    /// The key running wrote (a reaction, its undo, a message sent again), or was an `Enter` the
+    /// list of people to mention took: held on, it does nothing more ([`App::key_held`]).
     pub(super) fn key_wrote(&mut self, now: Instant) {
         if let Some(key) = self.burst.key {
             self.burst.wrote = Some((key, now));
