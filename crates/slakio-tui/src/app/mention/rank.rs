@@ -55,7 +55,7 @@ pub struct Person {
     /// word that notifies everyone.
     pub ambiguous: bool,
     /// Only an earlier run met them, and nothing in the conversation names them.
-    later: bool,
+    pub(super) later: bool,
     /// Every name they are found by.
     names: Vec<String>,
 }

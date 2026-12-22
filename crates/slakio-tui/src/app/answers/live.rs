@@ -103,9 +103,11 @@ impl App {
                 self.model.add_users(&workspace, &users);
                 !users.is_empty()
             }
-            // Whom a message mentions may be named by them; an open list of people stays as it is.
+            // Whom a message mentions may be named by them; an open list of people stays as it is,
+            // unless it found no one.
             Live::Kept { workspace, users } => {
                 self.model.keep_people(&workspace, users);
+                self.mention_fill();
                 true
             }
             Live::Emoji { workspace, change } => self.images.customs.changed(&workspace, &change),

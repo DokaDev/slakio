@@ -26,8 +26,9 @@
 //! [`SHOWN_FOR`]. An input method hands over a word's last syllable together with the key that
 //! ends it, so the key may come before the list shows what that syllable found: it is kept
 //! ([`App::mention_keeps`]), and picks once they have been drawn that long, unless another key, the
-//! mouse (but a move), a new size or the terminal losing the focus comes first. Input that may be
-//! pasted picks no one, then or later.
+//! mouse (but a move), a new size or the terminal losing the focus comes first. Not whom only an
+//! earlier run met and nothing here names: such a key is taken, the list stays with them
+//! highlighted, and the next one picks. Input that may be pasted picks no one, then or later.
 //!
 //! **An `Enter` the list takes never sends**: one that picks, closes the list or is swallowed is
 //! held on ([`App::key_wrote`]), so a held `Enter` does nothing more. A word it was meant for and
@@ -227,6 +228,22 @@ impl App {
         }
         // With nobody to list yet too: whom the messages name is listed at the next `@`.
         self.mention_ask_names(&target);
+    }
+
+    /// People became known. The list open is as when it opened, but one that says no one is found
+    /// has no row that could move: it shows whom it finds now. A key says who of them is meant, an
+    /// `Enter` on its way was for no one: none is highlighted until then.
+    pub(super) fn mention_fill(&mut self) {
+        let Some(target) = self.mention_shown().filter(|l| l.found.is_empty()).map(|l| l.target.clone()) else {
+            return;
+        };
+        let people = self.people_to_mention(&target);
+        let Some(mut list) = self.mentions.list.take() else { return };
+        list.people = people;
+        self.mentions.searches += u64::from(list.search(list.query.clone()));
+        list.on = None;
+        list.wide = list.wide.max(self.mention_rows_width(&list));
+        self.mentions.list = Some(list);
     }
 
     /// What is typed after the `@` of the list open, while the cursor is in that word of that

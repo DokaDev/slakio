@@ -610,8 +610,10 @@ not. The first `@` that may open the list where loaded messages name people by i
 `mention/names.rs` ask who they are (`Command::Names`, the newest 80, those no name is known of
 first), also when there is nobody to list yet: once per conversation and run, its threads counted
 with it and marked when asked, whatever comes of it. Who comes while a list is open joins at the
-next `@`. The key context stays the composer's: the list sees each key first (`App::mention_key`),
-then follows the text (`App::mention_follow`). No one is highlighted while
+next `@`; a list that found no one has no row that could move, so it shows them at once, no one
+highlighted (`App::mention_fill`). The key context stays the composer's: the list sees each key
+first (`App::mention_key`), then follows the text (`App::mention_follow`). No one is highlighted
+while
 nothing is typed or when the letters are only inside a name, and one highlighted with an arrow stays
 so while they match; the wheel only scrolls.
 
@@ -620,7 +622,8 @@ a name's last syllable over with the key that ends it, so a key that comes befor
 that had been on screen for 40 ms, is kept (`App::mention_picks`): it picks whoever is highlighted
 once they have been drawn that long (`App::mention_tick`, from the loop's deadline or before the
 next key), unless another key, any mouse event but a move, a new size or the terminal losing the
-focus comes first. A click picks whom it was pressed
+focus comes first. Whom only an earlier run met, and nothing in the conversation names, is not
+picked so: the key is taken, they stay highlighted, and the next one picks. A click picks whom it was pressed
 on, only on rows that stood still for 400 ms with its release read apart from its press and no key
 between. None of them picks in input that may be pasted, then or later (`App::maybe_pasted_key`: a
 pasted read, one soon after it, one after a key that may have moved the keyboard, or the third read

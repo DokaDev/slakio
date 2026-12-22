@@ -282,12 +282,12 @@ fn a_syllable_and_its_enter_in_one_write_pick_whom_it_found() {
 }
 
 /// Someone who wrote in `#backend` lately, and neither has a DM with the user nor is named in what
-/// `#deploys` shows: their name and handle.
+/// `#deploys` and `#alerts` show: their name and handle.
 fn only_in_backend(world: &World) -> (String, String) {
     let s = world.snapshot();
     let ws = &s.workspaces[0];
     let newest = |name: &str| world.history(&world.find(ws.id.as_str(), name).expect("listed").id, None, 28).0;
-    let deploys = newest("deploys");
+    let others = [newest("deploys"), newest("alerts")].concat();
     let seen = |id: &str| {
         let named = |m: &slakio_core::model::Message| {
             m.user.as_str() == id
@@ -295,7 +295,7 @@ fn only_in_backend(world: &World) -> (String, String) {
                 || m.reactions.iter().any(|r| r.users.iter().any(|u| u.as_str() == id))
         };
         id == ws.me.as_str()
-            || deploys.iter().any(named)
+            || others.iter().any(named)
             || s.conversations.iter().any(|c| match &c.kind {
                 slakio_core::model::ConversationKind::Dm { user } => user.as_str() == id,
                 slakio_core::model::ConversationKind::GroupDm { users } => users.iter().any(|u| u.as_str() == id),
@@ -327,7 +327,8 @@ fn someone_met_in_an_earlier_run_is_mentioned_in_the_next() {
     assert_eq!(m.texts(), [format!("<@{}> hi", m.id(&name))]);
     leave(run);
 
-    let mut run = m.writing_in("deploys", 3, false).expect("started before");
+    // Where nothing names them: the message just sent in `#deploys` does.
+    let mut run = m.writing_in("alerts", 3, false).expect("started before");
     type_after(&mut run, "", &format!("@{handle}"));
     run.wait_for("no one found", |t| t.contains("No one found") && !t.contains(PICK));
     clear(&mut run);
@@ -350,11 +351,13 @@ fn someone_met_in_an_earlier_run_is_offered_in_the_tab_left_open() {
         let mut run = m.start(n, true).expect("started before");
         read(&run, "deploys");
         write(&mut run);
-        // Whoever comes joins at the next `@`: a few tries, a moment apart.
+        // A few tries, a moment apart: the cache is read once the messages are here. Whoever comes
+        // to a list that found no one is there to choose, not to pick.
         let found = (0..5).any(|_| {
             type_after(&mut run, "", &format!("@{handle}"));
-            run.wait_for("an answer of the list", |t| t.contains(PICK) || t.contains("No one found"));
-            let found = run.output().contains(PICK);
+            let listed = |t: &str| t.contains(PICK) || t.contains("choose");
+            run.wait_for("an answer of the list", |t| listed(t) || t.contains("No one found"));
+            let found = listed(&run.output());
             clear(&mut run);
             std::thread::sleep(Duration::from_millis(200));
             found

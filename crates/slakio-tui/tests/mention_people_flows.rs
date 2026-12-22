@@ -11,10 +11,15 @@ mod posting;
 #[path = "support/scripted.rs"]
 mod scripted;
 
-use mentions::{enter, names, on, person, press, typed, with_people, with_snapshot, writing};
-use posting::{here, me, newest_ts, push_live, sent_texts, slack_message};
+use mentions::{
+    composer, enter, idle, names, on, person, picked, press, read_after, said, typed, with_people, with_snapshot,
+    writing,
+};
+use posting::{ch, here, key, me, newest_ts, posts, push_live, sent_texts, slack_message};
+use ratatui::crossterm::event::KeyCode;
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event, FailKind, Generation, Live, NAMES_MAX, Snapshot};
+use slakio_core::i18n::Label;
 use slakio_core::model::{Conversation, ConversationId, ConversationKind, Reaction, Target, Ts, User, UserId};
 use slakio_core::sanitize::Remote;
 
@@ -180,6 +185,139 @@ fn who_reacted_or_is_mentioned_here_comes_after_who_wrote_and_before_dms() {
     typed(&mut s, "@zq");
     let order = ["Zq Wrote", "Zq Reacted", "Zq Kept", "Zq Mentioned", "Zq Dm", "Zq Alone", "Zq Other"];
     assert_eq!(names(&s), order, "someone kept who is named here too");
+}
+
+/// O GA EUN, O SI WON and O SI U: with each syllable of the last one someone else is on top.
+const OHS: [(&str, &str); 3] = [
+    ("U0OHGAEUN", "\u{C624}\u{AC00}\u{C740}"),
+    ("U0OHSIWON", "\u{C624}\u{C2DC}\u{C6D0}"),
+    ("U0OHSIU", "\u{C624}\u{C2DC}\u{C6B0}"),
+];
+
+/// An `Enter` that comes with a syllable, or right after it, is not about whom only an earlier
+/// run met: the writer has not seen them, and may mean someone slakio does not know. It picks no
+/// one, then or later, however long it is held; they stay highlighted, and the next one picks.
+/// Someone on screen already is picked at once, as anyone is.
+#[test]
+fn an_enter_that_comes_with_a_syllable_picks_no_one_only_an_earlier_run_met() {
+    let word = OHS[2].1;
+    for count in 1..=3 {
+        let typed_so_far: String = word.chars().take(count - 1).collect();
+        let last = word.chars().nth(count - 1).expect("a syllable");
+        // Someone else on top before the last syllable, or the same one already.
+        for (kept_here, seen) in [(&OHS[..], false), (&OHS[2..], count > 1)] {
+            for (gap, enter_first) in [(0, false), (0, true), (5, false), (20, false), (45, false)] {
+                let what = format!("{count}, seen: {seen}, {gap} ms, {enter_first}");
+                let mut s = writing("backend");
+                kept(&mut s, kept_here);
+                typed(&mut s, &format!("@{typed_so_far}"));
+                let enter_key = key(KeyCode::Enter);
+                match (gap, enter_first) {
+                    (0, false) => read_after(&mut s, 80, vec![ch(last), enter_key.clone()]),
+                    (0, true) => read_after(&mut s, 80, vec![enter_key.clone(), ch(last)]),
+                    _ => {
+                        read_after(&mut s, 80, vec![ch(last)]);
+                        read_after(&mut s, gap, vec![enter_key.clone()]);
+                    }
+                }
+                idle(&mut s, 60);
+                if seen || gap == 45 {
+                    assert_eq!((picked(&s).len(), posts(&s).len()), (1, 0), "{what}: on screen when it came");
+                    continue;
+                }
+                let top = kept_here[count.min(kept_here.len()) - 1].1;
+                for _ in 0..40 {
+                    read_after(&mut s, 30, vec![enter_key.clone()]);
+                }
+                idle(&mut s, 1000);
+                assert_eq!(composer(&s), format!("@{typed_so_far}{last}"), "{what}");
+                assert_eq!((picked(&s).len(), posts(&s).len()), (0, 0), "{what}");
+                assert_eq!(on(&s), Some(format!("@{top}")), "{what}: there to pick");
+                enter(&mut s);
+                assert_eq!((picked(&s), posts(&s).len()), (vec![format!("@{top}")], 0), "{what}: the next one");
+                typed(&mut s, "ok");
+                s.d.now += std::time::Duration::from_secs(1);
+                enter(&mut s);
+                let id = kept_here.iter().find(|(_, name)| *name == top).expect("kept").0;
+                assert_eq!(sent_texts(&s), [format!("<@{id}> ok")], "{what}");
+            }
+        }
+    }
+}
+
+/// Written on without a look, such a word mentions no one: that is said before the text goes.
+/// `Tab` is no different, and its next press needs no wait. Someone the conversation names is one
+/// of its people: picked by the `Enter` that came with their syllable.
+#[test]
+fn a_word_no_one_was_picked_for_is_said_before_it_goes() {
+    let last = '\u{C624}';
+    let mut s = writing("backend");
+    kept(&mut s, &OHS);
+    typed(&mut s, "@");
+    read_after(&mut s, 80, vec![ch(last), key(KeyCode::Enter)]);
+    typed(&mut s, " ok");
+    s.d.now += std::time::Duration::from_secs(1);
+    enter(&mut s);
+    assert!(posts(&s).is_empty() && said(&s, Label::MentionNoOne), "{}", s.d.status_line());
+    s.d.now += std::time::Duration::from_secs(1);
+    enter(&mut s);
+    assert_eq!(sent_texts(&s), [format!("@{last} ok")]);
+
+    let tab = ratatui::crossterm::event::Event::Key(slakio_tui::keymap::parse_keys("tab").unwrap()[0].to_event());
+    let mut s = writing("backend");
+    kept(&mut s, &OHS);
+    typed(&mut s, "@");
+    read_after(&mut s, 80, vec![ch(last), tab]);
+    idle(&mut s, 60);
+    assert!(picked(&s).is_empty() && on(&s).is_some());
+    press(&mut s, "tab");
+    assert_eq!(picked(&s), [format!("@{}", OHS[0].1)]);
+
+    let mut s = writing("backend");
+    let (at, by) = (here(&s), writer(&s));
+    says(&mut s, &at, &by, "ask <@U0OHSIU>", &[]);
+    kept(&mut s, &OHS);
+    typed(&mut s, "@");
+    read_after(&mut s, 80, vec![ch(last), key(KeyCode::Enter)]);
+    idle(&mut s, 60);
+    assert_eq!((picked(&s), posts(&s).len()), (vec![format!("@{}", OHS[2].1)], 0));
+}
+
+/// A list that found no one has no row that could move: whoever comes is in it at once, no one
+/// highlighted, so the `Enter` that was to keep the text picks no one. One that hid stays hidden.
+#[test]
+fn a_list_that_found_no_one_shows_whoever_comes() {
+    let found = |text: &str, by_lookup: bool| {
+        let mut s = writing("backend");
+        let (at, by) = (here(&s), writer(&s));
+        says(&mut s, &at, &by, "ask <@U0ZASKED>", &[]);
+        typed(&mut s, text);
+        if !by_lookup {
+            kept(&mut s, &[("U0ZASKED", "Zq Asked")]);
+            return s;
+        }
+        let i = s.b.held.iter().position(|r| matches!(r.command, Command::Names { .. })).expect("asked");
+        let id = s.b.held.remove(i).id;
+        let users = vec![who(&s, "U0ZASKED", "Zq Asked")];
+        s.b.push(Envelope { generation: id, event: Event::Names { users } });
+        s.pump();
+        s.d.screen();
+        s
+    };
+    for by_lookup in [true, false] {
+        let mut s = found("@zq", by_lookup);
+        assert_eq!((names(&s), on(&s)), (vec!["Zq Asked".to_string()], None));
+        enter(&mut s);
+        assert!(picked(&s).is_empty() && said(&s, Label::MentionChoose), "{}", s.d.status_line());
+        s.d.now += std::time::Duration::from_secs(1);
+        press(&mut s, "down enter");
+        assert_eq!((picked(&s), posts(&s).len()), (vec!["@Zq Asked".to_string()], 0));
+        // Typed on, they are highlighted as anyone is.
+        let mut s = found("@zq", by_lookup);
+        typed(&mut s, " a");
+        assert_eq!(on(&s).as_deref(), Some("@Zq Asked"));
+        assert!(found("@zq hello", by_lookup).d.app.mention_names().is_none(), "text by then");
+    }
 }
 
 /// Whoever comes while the list is open joins at the next `@`: not on the next letter either.

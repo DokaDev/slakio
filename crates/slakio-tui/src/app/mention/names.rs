@@ -5,7 +5,8 @@
 //! asked **once per conversation and run**, its threads counted with it, [`NAMES_MAX`] people at
 //! most, the ones no name is known of first, then those only an earlier run named, the newest
 //! first. The conversation is marked when it is asked, whatever comes of it. Nothing waits for the
-//! answer, and the list open meanwhile stays as it is: whom it names join at the next `@`.
+//! answer, and the list open meanwhile stays as it is: whom it names join at the next `@`, or at
+//! once where it found no one ([`App::mention_fill`]).
 
 use super::rank::offered;
 use crate::app::App;
@@ -74,6 +75,7 @@ impl App {
         let asked = self.mentions.asked.iter().find(|(_, asked)| **asked == id);
         let Some(ws) = asked.map(|((ws, _), _)| ws.clone()) else { return false };
         self.model.add_users(&ws, users);
+        self.mention_fill();
         !users.is_empty()
     }
 }

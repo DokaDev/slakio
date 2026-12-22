@@ -213,12 +213,14 @@ impl App {
 
     /// An `Enter` or `Tab` at `now` came too early for the one highlighted, but not for the list:
     /// it had been on screen for [`SHOWN_FOR`] before it, as when a hand types the `@`, then a
-    /// syllable that comes with the key. Someone highlighted that no row shows is not kept for.
+    /// syllable that comes with the key. Someone highlighted that no row shows is not kept for,
+    /// nor is whom only an earlier run met: the hand has not seen them, and may mean someone
+    /// slakio does not know. The key is taken, they stay highlighted, and the next one picks.
     fn mention_keeps(&self, now: Instant) -> bool {
         let (Some(list), Some(view)) = (self.mention_shown(), self.mention_view()) else { return false };
         let drawn = list.drawn.borrow();
         let up = drawn.as_ref().is_some_and(|d| now.saturating_duration_since(d.since) >= SHOWN_FOR);
-        up && view.on.is_some()
+        up && view.on.is_some_and(|on| !list.people[on].later)
     }
 
     /// When whoever a kept key asked for has been drawn long enough; `None` while no key is kept,

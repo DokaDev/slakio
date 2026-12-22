@@ -271,11 +271,13 @@ images, and settings. This README only lists what works; it will grow with each 
     those only an earlier run met (kept in the [Local cache](#local-cache); none with it off).
     An account Slack says is deactivated is not listed. Slack is asked for no list of members:
     the first time you type `@` in a conversation, slakio asks once who the people are whom its
-    messages name by id only, and they are listed from the next `@` on. What is typed after it
-    searches their name, real name and handle: a first or last name, a Korean given name
-    alone, or its initial consonants. `Enter` or `Tab` picks who is highlighted, also when
-    the name's last Korean syllable comes with it (`↑` and `↓` choose; nobody is highlighted
-    until you type or choose), a click whoever is under it, and `Esc` closes the list and
+    messages name by id only, and they are listed from the next `@` on (at once in a list
+    that found no one). What is typed after it searches their name, real name and handle: a
+    first or last name, a Korean given name alone, or its initial consonants. `Enter` or
+    `Tab` picks who is highlighted, also when the name's last Korean syllable comes with it
+    (someone only an earlier run met is then shown first, and the next press picks them; `↑`
+    and `↓` choose; nobody is highlighted until you type or choose), a click whoever is
+    under it, and `Esc` closes the list and
     keeps the text. The person picked shows as one piece (`@Minsu Kim`, with the handle
     where someone else goes by that name too): `Backspace` removes it whole, and `m i` and
     `m s` keep it. The status line says for a moment whom you picked: after one Korean
