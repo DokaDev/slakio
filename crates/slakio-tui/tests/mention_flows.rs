@@ -624,11 +624,12 @@ fn tap(s: &mut Scripted, gap: u64) {
     read_after(s, 0, vec![key(KeyCode::Enter)]);
 }
 
-/// A hand that taps `Enter` gets the message out, however fast: every second press counts.
+/// A hand that taps `Enter`, up to four times a second, gets the message out: every second press
+/// counts.
 #[test]
 fn tapping_enter_sends_in_the_end_and_once() {
     for (text, counts) in ENDINGS {
-        for gap in [200, 300, 400, 650] {
+        for gap in [300, 400, 650] {
             let mut s = with_sally();
             typed(&mut s, text);
             let mut sent_at = None;
@@ -645,34 +646,61 @@ fn tapping_enter_sends_in_the_end_and_once() {
     }
 }
 
+/// Tapped faster than that it may be a held key: it sends once the hand has paused, as the status
+/// line says.
+#[test]
+fn enter_tapped_faster_than_four_times_a_second_sends_after_a_pause() {
+    let mut s = with_sally();
+    typed(&mut s, "thanks @minsu");
+    (0..12).for_each(|_| tap(&mut s, 200));
+    assert_eq!((picked(&s).len(), posts(&s).len()), (1, 0));
+    assert!(said(&s, Label::MentionHeld), "{}", s.d.status_line());
+    tap(&mut s, 750);
+    assert_eq!(posts(&s).len(), 1);
+}
+
 /// A key held down has one long gap, before its first repeat, then short ones: it never sends,
-/// and once let go, tapping does.
+/// and once let go, tapping does. One of the short ones may come late, the first of them too.
 #[test]
 fn a_held_enter_never_reads_as_tapping() {
     for (text, _) in ENDINGS {
         for first in [225, 400, 650] {
-            for repeat in [15, 30, 90] {
+            for (repeat, late) in [(15, 0), (30, 0), (90, 0), (180, 0), (15, 100), (30, 100), (90, 100)] {
+                let what = format!("{text:?}, first repeat at {first} ms, then every {repeat} ms, {late} ms late");
                 let mut s = with_sally();
                 typed(&mut s, text);
                 tap(&mut s, 80);
                 tap(&mut s, first);
-                for n in 0..(3000 / repeat) {
+                tap(&mut s, repeat + late);
+                for n in 0..(1500 / repeat) {
                     // Now and then a slow connection holds a repeat back.
-                    tap(&mut s, if n % 20 == 10 { 200 } else { repeat });
+                    tap(&mut s, if n % 8 == 5 { 300 } else { repeat });
                 }
-                assert!(posts(&s).is_empty(), "{text:?}, first repeat at {first} ms, then every {repeat} ms");
+                assert!(posts(&s).is_empty(), "{what}");
                 (0..6).for_each(|_| tap(&mut s, 300));
-                assert_eq!(posts(&s).len(), 1, "{text:?}: let go and tapped");
+                assert_eq!(posts(&s).len(), 1, "{what}: let go and tapped");
             }
         }
     }
+}
+
+/// Known: a system that repeats a held key slower than four times a second reads as a hand.
+#[test]
+fn an_enter_held_where_keys_repeat_every_450_ms_still_sends() {
+    let mut s = with_sally();
+    typed(&mut s, "thanks @minsu");
+    tap(&mut s, 80);
+    tap(&mut s, 400);
+    assert!(posts(&s).is_empty());
+    tap(&mut s, 450);
+    assert_eq!(posts(&s).len(), 1);
 }
 
 /// The question before a message to everyone keeps its own hold: tapping opens it, and never
 /// answers it.
 #[test]
 fn tapping_enter_never_answers_the_question_before_a_send() {
-    for gap in [200, 300, 400, 650] {
+    for gap in [300, 400, 650] {
         let mut s = writing("backend");
         typed(&mut s, "@here look @minsu");
         (0..16).for_each(|_| tap(&mut s, gap));

@@ -77,9 +77,10 @@ const HAND_EVENTS: usize = 16;
 pub(crate) const HELD_KEY: Duration = Duration::from_millis(700);
 
 /// The least time between two presses that says a hand made them, where it comes twice in a row:
-/// a held key has one long gap, before its first repeat, then only the short ones between repeats
-/// (a system set to repeat slower than this reads as a hand).
-const TAP_GAP: Duration = Duration::from_millis(150);
+/// a held key has one long gap, before its first repeat, then only the short ones between
+/// repeats. That first gap always counts, so one repeat that comes later than this right after it
+/// reads as a hand: longer than slow repeats (180 ms), and than a usual one that comes 100 ms late.
+const TAP_GAP: Duration = Duration::from_millis(250);
 
 /// The key that wrote last: when it was pressed last, and how many of its presses in a row came
 /// more than [`TAP_GAP`] after the one before.
