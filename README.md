@@ -265,7 +265,22 @@ images, and settings. This README only lists what works; it will grow with each 
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
-    a link. The message shows at once under the newest one, where it will stay (on your own
+    a link. To mention someone, type `@`: a list opens over the composer with the people
+    slakio has seen in this run (those you have a DM with, those in your open group DMs, and
+    whoever wrote in what was loaded), whoever wrote here last first. What is typed after it
+    searches their name, real name and handle: a first or last name, a Korean given name
+    alone, or its initial consonants. `Enter` or `Tab` picks who is highlighted (`↑` and `↓`
+    choose; nobody is until you type or choose), a click whoever is under it, and `Esc`
+    closes the list and keeps the text. The person picked shows as one piece (`@Minsu Kim`,
+    with the handle where someone else goes by that name too): `Backspace` removes it whole,
+    and `m i` and `m s` keep it. Only a pick mentions someone: a name typed or pasted, or
+    `<@U…>`, is plain text and notifies nobody. The `Enter` that picks never sends. When no
+    one is found, `Enter` only closes the list and says that this `@` mentions no one;
+    pressed again about a second later, it sends the text. An `Enter` right after the list
+    closed by itself does the same. A quiet member of a large channel is often not listed;
+    the list says so. In a DM or a group DM people who are not in it are marked; for a
+    channel slakio cannot tell, nor what Slack does with a mention of someone who is not
+    there. The message shows at once under the newest one, where it will stay (on your own
     group of messages there, so nothing moves once it is sent), `Sending…` beside it, then as
     your own;
     refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
