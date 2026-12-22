@@ -14,10 +14,11 @@ mod scripted;
 
 use demo::KEY;
 use mentions::{
-    composer, enter, id_of, names, on, person, picked, press, said, typed, with_people, with_snapshot, writing,
+    composer, enter, id_of, idle, names, on, person, picked, press, read_after, said, typed, with_people,
+    with_snapshot, writing,
 };
 use posting::{answer_post, ch, key, posts, push_live, refused, sent_texts, slack_message};
-use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers};
+use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{FailKind, Snapshot, WriteOutcome};
 use slakio_core::i18n::Label;
@@ -152,12 +153,8 @@ fn letters_inside_a_name_highlight_no_one() {
     typed(&mut s, "thanks @ally");
     assert_eq!((names(&s), on(&s)), (vec!["Sally Yoo".to_string()], None));
     enter(&mut s);
-    s.d.now += LATER;
-    enter(&mut s);
     assert_eq!((composer(&s).as_str(), posts(&s).len()), ("thanks @ally", 0));
-    press(&mut s, "esc");
-    enter(&mut s);
-    assert_eq!(sent_texts(&s), ["thanks @ally"]);
+    assert_eq!((names(&s), on(&s)), (vec!["Sally Yoo".to_string()], None), "the list stays to choose from");
 }
 
 #[test]
@@ -306,7 +303,6 @@ fn an_enter_held_on_no_one_found_for_3_s_sends_nothing() {
 /// A click in the composer meanwhile lets no held `Enter` send, after a pick neither.
 #[test]
 fn an_enter_held_while_the_mouse_clicks_sends_nothing() {
-    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
     for (text, after) in [("@nobodyatall", "@nobodyatall"), ("@minsu", "@Minsu Kim ")] {
         let mut s = writing("backend");
         typed(&mut s, text);
@@ -374,36 +370,297 @@ fn a_person_named_channel_is_picked_with_their_handle_and_asks_nothing() {
     assert_eq!(sent_texts(&s)[1], "<@U0CHANNEL> and <!channel>");
 }
 
-/// An input method hands its syllable over with the `Enter`, in one read, in either order.
+/// Two more of the family name KIM, beside the demo's KIM MIN JI.
+fn more_kims(people: &[User]) -> Vec<User> {
+    vec![
+        person(people, "U0KIMMINSU", "minsu.k", "\u{AE40}\u{BBFC}\u{C218}"),
+        person(people, "U0KIMNARI", "nari.k", "\u{AE40}\u{B098}\u{B9AC}"),
+    ]
+}
+
+/// An input method hands the last syllable over with the `Enter` (in either order), or just
+/// before it, so the `Enter` comes before the list shows whom that syllable found: they are
+/// picked all the same, once shown a moment, and nothing is sent, however the `Enter` is held.
 #[test]
-fn a_syllable_and_enter_in_one_read_pick_only_who_was_highlighted() {
-    let (first, last) = LEE_SEOYEON.split_at(LEE_SEOYEON.len() - 3);
-    let last = last.chars().next().expect("a syllable");
-    for enter_first in [false, true] {
-        let read = |c: char| match enter_first {
-            true => vec![key(KeyCode::Enter), ch(c)],
-            false => vec![ch(c), key(KeyCode::Enter)],
-        };
-        // Highlighted before the last syllable and after it: one Enter picks.
-        let mut s = writing("backend");
-        typed(&mut s, &format!("@{first}"));
-        assert_eq!(on(&s), Some(format!("@{LEE_SEOYEON}")));
-        s.d.now += KEY;
-        s.burst(read(last));
-        assert_eq!(picked(&s), [format!("@{LEE_SEOYEON}")], "Enter first: {enter_first}");
-        // Highlighted only now: nothing is picked, the list shows them, a later Enter picks.
-        let mut s = writing("backend");
-        typed(&mut s, "@");
-        s.d.now += KEY;
-        s.burst(read('\u{C774}'));
-        s.d.screen();
-        assert_eq!((composer(&s).as_str(), posts(&s).len()), ("@\u{C774}", 0), "Enter first: {enter_first}");
-        assert!(on(&s).is_some() && picked(&s).is_empty());
-        s.d.now += LATER;
-        enter(&mut s);
-        assert_eq!(picked(&s).len(), 1);
-        assert!(posts(&s).is_empty());
+fn an_enter_that_comes_with_the_last_syllable_picks_whom_it_found() {
+    // KIM; KIM MIN, KIM NA, I SEO, I EUN; KIM MIN JI, KIM MIN SU, I SEO YEON.
+    let words = [
+        "\u{AE40}",
+        "\u{AE40}\u{BBFC}",
+        "\u{AE40}\u{B098}",
+        "\u{C774}\u{C11C}",
+        "\u{C774}\u{C740}",
+        "\u{AE40}\u{BBFC}\u{C9C0}",
+        "\u{AE40}\u{BBFC}\u{C218}",
+        LEE_SEOYEON,
+    ];
+    let mut tops: std::collections::HashSet<(usize, bool)> = std::collections::HashSet::new();
+    for word in words {
+        let last = word.chars().last().expect("a syllable");
+        let (before, count) = (&word[..word.len() - last.len_utf8()], word.chars().count());
+        // One syllable is on top before it comes only when chosen by hand.
+        for by_hand in if count == 1 { vec![false, true] } else { vec![false] } {
+            // One read (the syllable first, or the Enter), or the Enter some time after.
+            for (gap, enter_first) in [(0, false), (0, true), (5, false), (20, false), (45, false)] {
+                let what = format!("{} by hand: {by_hand}, {gap} ms, {enter_first}", word.escape_unicode());
+                let mut s = with_people(more_kims, "backend");
+                typed(&mut s, "@");
+                if by_hand {
+                    // Someone the whole word finds, chosen before its last syllable.
+                    let mut found = with_people(more_kims, "backend");
+                    typed(&mut found, &format!("@{word}"));
+                    let one = names(&found).pop().expect("someone");
+                    while on(&s) != Some(format!("@{one}")) {
+                        press(&mut s, "down");
+                    }
+                }
+                typed(&mut s, before);
+                let top = on(&s);
+                let enter = key(KeyCode::Enter);
+                match (gap, enter_first) {
+                    (0, false) => read_after(&mut s, 80, vec![ch(last), enter.clone()]),
+                    (0, true) => read_after(&mut s, 80, vec![enter.clone(), ch(last)]),
+                    _ => {
+                        read_after(&mut s, 80, vec![ch(last)]);
+                        read_after(&mut s, gap, vec![enter.clone()]);
+                    }
+                }
+                let after = on(&s);
+                // Shown long enough already, whoever was on top is picked at once.
+                tops.insert((count, after.as_ref().is_some_and(|after| Some(after) != top.as_ref())));
+                idle(&mut s, 60);
+                assert_eq!((picked(&s).len(), posts(&s).len()), (1, 0), "{what}: {}", composer(&s));
+                assert!(after.is_none() || picked(&s) == [after.expect("highlighted")], "{what}: whoever was shown");
+                assert!(s.d.app.mention_names().is_none(), "{what}: the list is gone");
+                // Held on, it sends nothing; the words typed next go with the mention.
+                for _ in 0..40 {
+                    read_after(&mut s, 30, vec![enter.clone()]);
+                }
+                assert!(posts(&s).is_empty(), "{what}: held on");
+                typed(&mut s, "ok");
+                press(&mut s, "enter");
+                let wire = sent_texts(&s).pop().unwrap_or_else(|| panic!("{what}: the next Enter sends"));
+                assert!(wire.starts_with("<@U") && wire.ends_with("> ok"), "{what}: {wire}");
+            }
+        }
     }
+    let all = [1, 2, 3].into_iter().flat_map(|n| [(n, true), (n, false)]).collect();
+    assert_eq!(tops, all, "each length, with the one on top changed by the last syllable and not");
+}
+
+/// `Tab` comes with a syllable too, and picks the same way.
+#[test]
+fn a_tab_that_comes_with_the_last_syllable_picks_whom_it_found() {
+    let mut s = with_people(more_kims, "backend");
+    typed(&mut s, "@");
+    let tab = Term::Key(slakio_tui::keymap::parse_keys("tab").unwrap()[0].to_event());
+    read_after(&mut s, 80, vec![ch('\u{AE40}'), tab]);
+    assert!(picked(&s).is_empty(), "not before they were shown");
+    idle(&mut s, 60);
+    assert_eq!((picked(&s).len(), posts(&s).len()), (1, 0));
+    enter(&mut s);
+    assert_eq!(posts(&s).len(), 1, "and Enter sends at once");
+}
+
+/// Another key before they were shown long enough: no one is picked, and what is typed on does
+/// not go out as if someone was.
+#[test]
+fn another_key_right_after_a_kept_enter_picks_no_one_and_the_next_send_says_so() {
+    for next in ["x", "backspace", "left", "down"] {
+        let mut s = with_people(more_kims, "backend");
+        typed(&mut s, "cc @\u{AE40}\u{BBFC}");
+        read_after(&mut s, 80, vec![ch('\u{C218}'), key(KeyCode::Enter)]);
+        let k = slakio_tui::keymap::parse_keys(next).unwrap()[0].to_event();
+        read_after(&mut s, 10, vec![Term::Key(k)]);
+        idle(&mut s, 200);
+        assert!(picked(&s).is_empty(), "{next}");
+    }
+    // Later than that, whoever was shown is picked before the key acts, whichever comes first.
+    let mut s = with_people(more_kims, "backend");
+    typed(&mut s, "cc @\u{AE40}\u{BBFC}");
+    read_after(&mut s, 80, vec![ch('\u{C218}'), key(KeyCode::Enter)]);
+    read_after(&mut s, 45, vec![ch('x')]);
+    assert_eq!(composer(&s), "cc @\u{AE40}\u{BBFC}\u{C218} x");
+    assert_eq!(picked(&s).len(), 1);
+}
+
+/// An `Enter` was meant to pick and did not, and more is typed: however much later, the next one
+/// says that no one is mentioned, once, and the one after it sends.
+#[test]
+fn a_word_an_enter_was_swallowed_for_stops_the_next_send_once() {
+    let swallowed = |more: &str| {
+        let mut s = with_people(more_kims, "backend");
+        typed(&mut s, "cc @\u{AE40}\u{BBFC}");
+        read_after(&mut s, 80, vec![ch('\u{C218}'), key(KeyCode::Enter)]);
+        read_after(&mut s, 10, vec![ch('x')]);
+        typed(&mut s, more);
+        s.d.now += Duration::from_secs(5);
+        s.d.app.on_tick(s.d.now);
+        s
+    };
+    let mut s = swallowed(" please look");
+    let text = composer(&s);
+    enter(&mut s);
+    assert_eq!((composer(&s), posts(&s).len()), (text.clone(), 0));
+    assert!(said(&s, Label::MentionNoOne), "{}", s.d.status_line());
+    s.d.now += LATER;
+    enter(&mut s);
+    assert_eq!(sent_texts(&s), [text], "said once");
+    // The next message, with a name typed that no Enter was meant for, goes at once.
+    typed(&mut s, "@\u{AE40}\u{BBFC}\u{C218}x and more words here");
+    enter(&mut s);
+    assert_eq!(posts(&s).len(), 2);
+    // A click on Send is stopped the same way.
+    let mut s = swallowed(" please look");
+    let click = |s: &mut Scripted| {
+        let b = s.d.app.send_button(s.d.app.focused_pane().unwrap().handle()).expect("a Send button");
+        s.d.now += LATER;
+        // The pointer comes first: a press alone after a long idle presses nothing.
+        let moves = MouseEventKind::Moved;
+        for kind in [moves, MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left)] {
+            s.d.now += Duration::from_millis(80);
+            s.d.mouse(kind, b.x + 1, b.y);
+        }
+        s.pump();
+        s.d.screen();
+    };
+    click(&mut s);
+    assert!(posts(&s).is_empty() && said(&s, Label::MentionNoOneClick), "{}", s.d.status_line());
+    click(&mut s);
+    assert_eq!(posts(&s).len(), 1);
+    // Over the list, closing it says so: once too.
+    let mut s = writing("backend");
+    typed(&mut s, "see you @");
+    enter(&mut s);
+    click(&mut s);
+    assert!(posts(&s).is_empty() && said(&s, Label::MentionNoOneClick), "{}", s.d.status_line());
+    click(&mut s);
+    assert_eq!(sent_texts(&s), ["see you @"]);
+    // Deleted since, or picked after all: nothing to say.
+    let mut s = swallowed(" ok");
+    press(&mut s, "ctrl+u");
+    typed(&mut s, "never mind");
+    enter(&mut s);
+    assert_eq!(sent_texts(&s), ["never mind"]);
+    let mut s = swallowed("");
+    press(&mut s, "backspace");
+    press(&mut s, "tab");
+    typed(&mut s, "thanks");
+    enter(&mut s);
+    assert!(sent_texts(&s)[0].starts_with("cc <@U0KIMMINSU> thanks"), "{:?}", sent_texts(&s));
+}
+
+/// The list ran out of matches as an arrow or `End` was pressed for it: the `Enter` after it was
+/// meant for the list too.
+#[test]
+fn an_arrow_then_enter_after_the_matches_ended_sends_nothing() {
+    for text in ["cc @jihoz", "@Minsu Kin", "cc @nobodyatall", "cc @minsu"] {
+        for by in ["up", "down", "left", "right", "home", "end"] {
+            // With someone found, up and down choose.
+            if text == "cc @minsu" && ["up", "down"].contains(&by) {
+                continue;
+            }
+            for gap in [60, 150, 300] {
+                let mut s = writing("backend");
+                typed(&mut s, text);
+                let arrow = Term::Key(slakio_tui::keymap::parse_keys(by).unwrap()[0].to_event());
+                read_after(&mut s, gap, vec![arrow]);
+                read_after(&mut s, gap, vec![key(KeyCode::Enter)]);
+                let what = format!("{text:?}, {by}, {gap} ms");
+                assert_eq!((composer(&s).as_str(), posts(&s).len()), (text, 0), "{what}");
+                assert!(said(&s, Label::MentionNoOne), "{what}: {}", s.d.status_line());
+                s.d.now += LATER;
+                enter(&mut s);
+                assert_eq!(posts(&s).len(), 1, "{what}: the next one sends");
+            }
+        }
+    }
+}
+
+/// Whatever ends a message, `Enter` sends it in the end, done as the status line says.
+#[test]
+fn no_word_after_an_at_keeps_a_message_from_being_sent() {
+    let sally = |people: &[User]| vec![person(people, "U0SALLY", "sally", "Sally Yoo")];
+    for (text, says) in [
+        ("see you @", vec![Label::MentionChoose, Label::MentionNoOne]),
+        ("thanks @ally", vec![Label::MentionChoose, Label::MentionNoOne]),
+        ("lunch @noon?", vec![Label::MentionNoOne]),
+        ("npm i @types/node", vec![Label::MentionNoOne]),
+    ] {
+        let mut s = with_people(sally, "backend");
+        typed(&mut s, text);
+        for label in says {
+            enter(&mut s);
+            assert!(said(&s, label), "{text:?}, {label:?}: {}", s.d.status_line());
+            assert!(posts(&s).is_empty(), "{text:?}");
+            s.d.now += LATER;
+        }
+        enter(&mut s);
+        assert_eq!(sent_texts(&s), [text], "{text:?}");
+        // `Esc` says that it is text, as the words say: no wait then.
+        let mut s = with_people(sally, "backend");
+        typed(&mut s, text);
+        if s.d.app.mention_names().is_some_and(|n| !n.is_empty()) {
+            enter(&mut s);
+            press(&mut s, "esc");
+            enter(&mut s);
+            assert_eq!(sent_texts(&s), [text], "{text:?}, Esc");
+        }
+    }
+}
+
+/// While nothing may be sent, the words do not promise that `Enter` sends.
+#[test]
+fn with_sending_off_no_one_found_does_not_say_that_enter_sends() {
+    let mut s = writing("backend");
+    s.d.app.prefs.config.messages = "off".to_string();
+    typed(&mut s, "cc @nobodyatall");
+    enter(&mut s);
+    assert!(said(&s, Label::MentionNoOneOff) && !said(&s, Label::MentionNoOne), "{}", s.d.status_line());
+}
+
+/// Hidden, or past the most characters that search, the list looks through no one however long
+/// the text gets.
+#[test]
+fn a_hidden_list_searches_no_more() {
+    let mut s = writing("backend");
+    typed(&mut s, "@minsu k");
+    let before = s.d.app.mention_searches();
+    assert_eq!(before, 7, "once a letter while it finds someone");
+    typed(&mut s, "x and then a long line of text that goes on for a while after the name");
+    assert_eq!(s.d.app.mention_searches(), before + 1, "the letter that ended the matches");
+    let mut s = writing("backend");
+    typed(&mut s, &format!("@{}", "z".repeat(80)));
+    assert_eq!(s.d.app.mention_searches(), 40);
+    // Back in reach, it finds them again.
+    let mut s = writing("backend");
+    typed(&mut s, "@minsu kx and");
+    press(&mut s, "backspace backspace backspace backspace backspace");
+    assert_eq!(on(&s).as_deref(), Some("@Minsu Kim"));
+}
+
+/// The blank put after someone picked is the one typed next.
+#[test]
+fn a_blank_typed_right_after_a_pick_makes_no_second_one() {
+    for by in ["tab", "enter"] {
+        let mut s = writing("backend");
+        typed(&mut s, "@minsu");
+        press(&mut s, by);
+        typed(&mut s, " lgtm  ok");
+        assert_eq!(composer(&s), "@Minsu Kim lgtm  ok", "{by}: only the first");
+    }
+    // Not after another key, nor in another conversation.
+    let mut s = writing("backend");
+    typed(&mut s, "@minsu");
+    press(&mut s, "tab left right");
+    typed(&mut s, " x");
+    assert_eq!(composer(&s), "@Minsu Kim  x");
+    let mut s = writing("backend");
+    typed(&mut s, "@minsu");
+    press(&mut s, "tab");
+    s.writing("deploys");
+    typed(&mut s, " x");
+    assert_eq!(composer(&s), " x");
 }
 
 #[test]
@@ -752,30 +1009,77 @@ fn the_handle_is_never_cut_in_a_narrow_box() {
         assert!(screen.contains("only people slakio has seen"), "{w}x{h}:\n{screen}");
         let rect = s.d.app.mention_rect().expect("the list");
         assert!(rect.right() <= w && rect.width >= 30, "{rect:?}");
-        assert!(screen.lines().any(|l| l.contains("Enter/Tab pick")), "{w}x{h}:\n{screen}");
+        assert!(screen.lines().any(|l| l.contains("Tab pick")), "{w}x{h}:\n{screen}");
     }
 }
 
+/// On the lowest screen a composer of four lines leaves a row for the list, but not for who is
+/// found and that only people seen are listed: it does not open, and `Enter` sends the text.
 #[test]
 fn a_list_that_has_no_room_does_not_open() {
-    // Ten rows and a composer of several lines: too few rows above it for a person and the note.
-    let mut s = writing("backend");
-    s.d.app.resize(50, 10);
-    typed(&mut s, "@");
-    assert!(s.d.app.mention_names().is_some(), "{}", s.d.screen());
-    let mut s = writing("backend");
-    s.d.app.resize(50, 10);
-    for _ in 0..3 {
-        typed(&mut s, "x");
-        press(&mut s, "ctrl+j");
+    for (lines, opens) in [(0, true), (2, true), (3, false)] {
+        let mut s = writing("backend");
+        s.d.app.resize(50, 10);
+        for _ in 0..lines {
+            typed(&mut s, "x");
+            press(&mut s, "ctrl+j");
+        }
+        typed(&mut s, "@minsu");
+        assert_eq!(s.d.app.mention_names().is_some(), opens, "{lines} lines above:\n{}", s.d.screen());
+        let shown = s.d.screen().contains("only people slakio has seen");
+        assert_eq!(shown, opens, "{lines} lines above: never without that line");
+        s.d.now += LATER;
+        enter(&mut s);
+        let text = format!("{}@minsu", "x\n".repeat(lines));
+        match opens {
+            true => assert_eq!((picked(&s).len(), posts(&s).len()), (1, 0)),
+            false => assert_eq!(sent_texts(&s), [text], "plain text, as if there were no list"),
+        }
     }
-    typed(&mut s, "@minsu");
-    let shown = s.d.app.mention_names();
-    let rect = s.d.app.mention_rect();
-    assert_eq!(shown.is_some(), rect.is_some());
-    demo::assert_harmless(&s.d.screen());
-    enter(&mut s);
-    assert!(posts(&s).is_empty() || picked(&s).is_empty());
+}
+
+/// In a DM the marks take more of a row: two people of one name are told apart all the same, in
+/// the smallest box, and the name is there too.
+#[test]
+fn the_handles_of_two_people_of_one_name_are_whole_in_a_narrow_dm() {
+    let twins = |people: &[User]| {
+        let twin = |id: &str, handle: &str| User {
+            org: Org::External(Remote::new("T9")),
+            ..person(people, id, handle, "Zq Kim")
+        };
+        vec![twin("U0ZQA", "zq.minsu.kim.the.1st"), twin("U0ZQB", "zq.minsu.kim.the.2nd")]
+    };
+    for (w, h) in [(50, 14), (60, 20), (80, 24)] {
+        let mut s = with_people(twins, "Minsu Kim");
+        s.d.app.resize(w, h);
+        typed(&mut s, "@zq");
+        let screen = s.d.screen();
+        for handle in ["@zq.minsu.kim.the.1st", "@zq.minsu.kim.the.2nd"] {
+            let row =
+                screen.lines().find(|l| l.contains(handle)).unwrap_or_else(|| panic!("{w}x{h}: {handle}\n{screen}"));
+            assert!(row.contains("Zq Kim") && row.contains("  ext"), "{w}x{h}: {row}");
+        }
+    }
+}
+
+/// Where one long row leaves no column for the handles, all of them end at the right.
+#[test]
+fn the_handles_stand_in_one_column_or_all_at_the_right() {
+    let long = "Zq Minsu Kim of the Product Development Team and More";
+    for (name, column) in [("Zq Bae", true), (long, false)] {
+        let people = |people: &[User]| {
+            vec![person(people, "U0ZQA", "zq.a", name), person(people, "U0ZQB", "zq.longer", "Zq Bae")]
+        };
+        let mut s = with_people(people, "backend");
+        typed(&mut s, "@zq");
+        let screen = s.d.screen();
+        let place = |handle: &str| {
+            let line = screen.lines().find(|l| l.contains(handle)).unwrap_or_else(|| panic!("{screen}"));
+            let from = slakio_tui::text::width(line.split(handle).next().expect("before it"));
+            if column { from } else { from + handle.len() }
+        };
+        assert_eq!(place("@zq.a"), place("@zq.longer"), "{screen}");
+    }
 }
 
 /// What the status line says of an `Enter` the list took is whole at 80 columns, in both
@@ -808,6 +1112,28 @@ fn what_an_enter_the_list_took_says_fits_at_80_columns() {
             typed(&mut s, text);
             let keys = s.d.app.i18n.label(label).to_string();
             assert!(s.d.screen().contains(&keys), "{lang:?}: {keys} in\n{}", s.d.screen());
+        }
+    }
+}
+
+/// On a narrower screen they say at least what to do.
+#[test]
+fn what_an_enter_the_list_took_says_what_to_do_at_50_columns() {
+    use slakio_core::i18n::{I18n, Lang};
+    for (w, lang) in [(60, Lang::En), (60, Lang::Ko), (50, Lang::En), (50, Lang::Ko)] {
+        for (text, presses, label) in [
+            ("cc @nobodyatall", 1, Label::MentionWaitShort),
+            ("cc @nobodyatall", 2, Label::MentionWaitShort),
+            ("cc @", 1, Label::MentionChooseShort),
+        ] {
+            let mut s = writing("backend");
+            s.d.app.i18n = I18n::new(lang);
+            s.d.app.resize(w, 14);
+            typed(&mut s, text);
+            for _ in 0..presses {
+                enter(&mut s);
+            }
+            assert!(said(&s, label), "{w} {lang:?} {label:?}: {}", s.d.status_line());
         }
     }
 }

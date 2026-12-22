@@ -78,6 +78,7 @@ fn a_pasted_at_opens_nothing_and_pasted_enter_or_tab_picks_nothing() {
             let mut s = writing("backend");
             s.d.now += LATER;
             read(&mut s, keys(text), at_once, gap);
+            mentions::idle(&mut s, 300);
             assert!(picked(&s).is_empty(), "{text:?}, {at_once} a read, {gap} ms apart: {}", composer(&s));
             assert!(short || at_once < 100 || s.d.app.mention_names().is_none(), "{text:?} opened the list");
         }
@@ -180,6 +181,35 @@ fn a_click_picks_whom_it_is_pressed_and_let_go_on() {
     }
 }
 
+/// The highlight moved by a key while the button is down: letting go picks neither the one now
+/// highlighted nor the one pressed.
+#[test]
+fn an_arrow_between_a_press_and_its_release_picks_no_one() {
+    for by in ["down", "up", "x"] {
+        let mut s = listed();
+        let to = row(&s, 2);
+        mouse(&mut s, DOWN, to);
+        press(&mut s, by);
+        mouse(&mut s, UP, to);
+        assert!(picked(&s).is_empty(), "{by}: {}", composer(&s));
+    }
+}
+
+/// A key kept for whom its syllable found is given up for a press or the wheel, too.
+#[test]
+fn a_press_or_the_wheel_right_after_a_kept_enter_picks_no_one_by_it() {
+    for kind in [DOWN, MouseEventKind::ScrollDown] {
+        let mut s = writing("backend");
+        typed(&mut s, "@");
+        // I: two people in the demo.
+        mentions::read_after(&mut s, 80, vec![posting::ch('\u{C774}'), keys("\n").remove(0)]);
+        let to = row(&s, 0);
+        mentions::read_after(&mut s, 10, vec![at(kind, to)]);
+        mentions::idle(&mut s, 200);
+        assert!(picked(&s).is_empty(), "{kind:?}");
+    }
+}
+
 #[test]
 fn a_press_before_the_rows_settled_only_highlights() {
     for (wait, picks) in [(100, false), (300, false), (400, true)] {
@@ -223,6 +253,7 @@ fn a_press_outside_only_closes_the_list_and_sends_nothing() {
     let to = (button.x + 1, button.y);
     mouse(&mut s, DOWN, to);
     assert!(s.d.app.mention_names().is_none(), "closed");
+    assert!(said(&s, Label::MentionNoOneClick), "and says so: {}", s.d.status_line());
     mouse(&mut s, UP, to);
     assert_eq!((composer(&s).as_str(), posts(&s).len()), ("hello @", 0));
     assert!(s.d.app.typing_text());

@@ -5,8 +5,9 @@
 //! cursor stays in the composer. In a channel, or with no one found, a line says that only
 //! people slakio has seen are listed.
 //!
-//! Two people may have one name, one of them not listed: the handle and the marks are never cut
-//! (a handle wider than its row alone is), the real name goes first, then the name is cut.
+//! Two people may have one name, one of them not listed: the handle is never cut (one wider than
+//! its row alone is). The real name goes first, then `not in DM`, then the name is cut. The
+//! handles stand in one column, or where a row has no room there, all at the right.
 //!
 //! ```text
 //! ╭ Mention ─────────────────────────────╮
@@ -18,7 +19,7 @@
 
 use super::{avatar_chip, modal, set_line};
 use crate::app::App;
-use crate::app::mention::{MentionView, Person};
+use crate::app::mention::{GAP, MentionView, Person};
 use crate::text::{clip, width};
 use crate::theme::Selection;
 use ratatui::Frame;
@@ -28,21 +29,18 @@ use ratatui::widgets::Paragraph;
 use slakio_core::i18n::Label;
 use std::time::Instant;
 
-/// The blanks between the names and the handle.
-const GAP: usize = 2;
-
 pub(super) fn draw(f: &mut Frame, app: &App, now: Instant) {
     let Some(v) = app.mention_view() else { return };
     // A key and a click pick only what has been on screen a moment.
     app.mention_drawn(&v, now);
     let t = &app.theme;
-    let keys = match (v.shown.is_empty(), app.mention_highlights()) {
-        (true, _) => Label::MentionKeysNone,
-        (false, true) => Label::MentionKeys,
-        (false, false) => Label::MentionKeysChoose,
+    let keys: &[Label] = match (v.shown.is_empty(), app.mention_highlights()) {
+        (true, _) => &[Label::MentionKeysNone],
+        (false, true) => &[Label::MentionKeysTab, Label::MentionKeys],
+        (false, false) => &[Label::MentionKeysChoose],
     };
     let title = app.i18n.label(Label::MentionTitle);
-    modal(f, app, v.rect, &title, &footer(&app.i18n.label(keys), usize::from(v.rect.width)));
+    modal(f, app, v.rect, &title, &footer(app, keys, usize::from(v.rect.width)));
     let said = |f: &mut Frame, row: Rect, label: Label| {
         let at = Rect { x: row.x + 1, width: row.width.saturating_sub(1), ..row };
         let words = clip(&app.i18n.label(label), usize::from(at.width));
@@ -57,13 +55,18 @@ pub(super) fn draw(f: &mut Frame, app: &App, now: Instant) {
     }
 }
 
-/// `keys` where the box `w` cells wide has room for them whole, else the first of them.
-fn footer(keys: &str, w: usize) -> String {
-    if width(keys) + 6 <= w { keys.to_string() } else { keys.split(" \u{B7} ").next().unwrap_or(keys).to_string() }
+/// The first of `keys` a box `w` cells wide has room for whole, else the first key of the last.
+fn footer(app: &App, keys: &[Label], w: usize) -> String {
+    let words: Vec<String> = keys.iter().map(|l| app.i18n.label(*l).to_string()).collect();
+    let fits = words.iter().find(|k| width(k) + 6 <= w);
+    let least = || words.last().and_then(|k| k.split(" \u{B7} ").next());
+    fits.map(String::as_str).or_else(least).unwrap_or_default().to_string()
 }
 
-/// What a row says of a person, laid out in its room: the names (cut to what the rest leaves),
-/// the handle and the marks (never cut).
+/// The cells a name keeps before `not in DM` is said.
+const NAME_LEAST: usize = 8;
+
+/// What a row says of a person, laid out in its room.
 struct Row {
     name: String,
     real: String,
@@ -73,14 +76,12 @@ struct Row {
 
 impl Row {
     fn of(app: &App, p: &Person, room: usize) -> Self {
-        let mark = |on: bool, label: Label| if on { format!("  {}", app.i18n.label(label)) } else { String::new() };
-        let marks = [
-            mark(p.app, Label::MessageApp),
-            mark(p.external, Label::ListExternal),
-            mark(p.outsider, Label::MentionOutsider),
-        ]
-        .concat();
+        let (mut marks, outsider) = app.mention_marks(p);
         let handle = if p.handle.is_empty() { String::new() } else { format!("@{}", p.handle) };
+        let name = GAP + width(&p.name).min(NAME_LEAST);
+        if name + width(&handle) + width(&marks) + width(&outsider) <= room {
+            marks += &outsider;
+        }
         let handle = clip(&handle, room.saturating_sub(width(&marks)));
         let left = room.saturating_sub(width(&handle) + width(&marks) + GAP);
         let real = p.real.as_ref().map(|r| format!("  {r}")).unwrap_or_default();
@@ -94,7 +95,7 @@ impl Row {
     }
 }
 
-/// The people of `v`, the handles in one column where every name leaves them room there.
+/// The people of `v`, the handles in one column, else all at the right.
 fn draw_people(f: &mut Frame, app: &App, v: &MentionView) {
     let t = &app.theme;
     let (people, ws) = (app.mention_people(), app.work.focused().map(|p| p.target.workspace().clone()));
@@ -105,10 +106,11 @@ fn draw_people(f: &mut Frame, app: &App, v: &MentionView) {
     let rows: Vec<(usize, &Person, Row)> =
         (v.shown.iter()).filter_map(|i| people.get(*i).map(|p| (*i, p, Row::of(app, p, room)))).collect();
     let column = rows.iter().map(|(.., r)| r.widths().0).max().unwrap_or(0) + GAP;
+    let fits = rows.iter().all(|(.., r)| column + r.widths().1 <= room);
     for (k, (i, p, r)) in rows.into_iter().enumerate() {
         let at = Rect { y: v.rows.y + k as u16, height: 1, ..v.rows };
         let (left, right) = r.widths();
-        let start = if column + right <= room { column } else { room.saturating_sub(right) };
+        let start = if fits { column } else { room.saturating_sub(right) };
         let mut spans = vec![Span::raw(" ")];
         if let Some(chip) = avatar_chip(app, &ws, p.who.id(), &p.name) {
             spans.extend([chip, Span::raw(" ")]);

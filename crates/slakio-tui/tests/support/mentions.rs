@@ -4,11 +4,13 @@
 #![allow(dead_code, reason = "each test file uses a part of it")]
 
 use crate::scripted::Scripted;
+use ratatui::crossterm::event::Event;
 use slakio_core::backend::Snapshot;
 use slakio_core::i18n::Label;
 use slakio_core::model::{User, UserId};
 use slakio_core::sanitize::Remote;
 use slakio_world::World;
+use std::time::Duration;
 
 /// `name` open over a backend that posts, its composer written in, a frame drawn.
 pub fn writing(name: &str) -> Scripted {
@@ -66,6 +68,28 @@ pub fn press(s: &mut Scripted, keys: &str) {
         s.keys(k);
         s.d.screen();
     }
+}
+
+/// `events` read together `gap` ms after what came before, a frame after each, as the binary's
+/// loop runs them.
+pub fn read_after(s: &mut Scripted, gap: u64, events: Vec<Event>) {
+    s.d.now += Duration::from_millis(gap);
+    s.d.app.take_events(events, s.d.now);
+    while s.d.app.next_event(s.d.now).is_some() {
+        s.pump();
+        s.d.screen();
+    }
+}
+
+/// `ms` pass with nothing read: the loop wakes when the app asked it to, and draws.
+pub fn idle(s: &mut Scripted, ms: u64) {
+    let end = s.d.now + Duration::from_millis(ms);
+    while let Some(at) = s.d.app.deadline().filter(|at| *at <= end) {
+        s.d.now = at.max(s.d.now);
+        assert!(s.d.app.on_tick(s.d.now), "it wakes for something");
+        s.d.screen();
+    }
+    s.d.now = end;
 }
 
 pub fn enter(s: &mut Scripted) {

@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 const EMPTY: &str = "Shift+Enter sends here";
 /// The first send's question.
 const FIRST_SEND: &str = "Enter now sends to Slack as you";
-/// The bottom of the list while someone is highlighted.
-const PICK: &str = "Enter/Tab pick";
+/// The bottom of the list while someone is highlighted, in a wide box and in a narrow one.
+const PICK: &str = "Tab pick";
 /// Past the hold of a key, and of a question.
 const HOLD: Duration = Duration::from_millis(800);
 
@@ -217,6 +217,28 @@ fn a_korean_name_is_picked_through_the_pty() {
     pick(&mut run, "\u{C5F0}\r".as_bytes(), &format!("@{name}"));
     std::thread::sleep(HOLD);
     assert_eq!(m.calls("chat.postMessage"), 0);
+    send_first(&mut run);
+    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    assert_eq!(m.texts(), [format!("<@{}>", m.id(name))]);
+    run.wait_for("in place", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
+    leave(run);
+}
+
+/// One syllable, and the `Enter` that comes with it: whom it found is picked, not lost.
+#[test]
+fn a_syllable_and_its_enter_in_one_write_pick_whom_it_found() {
+    // CHOE SO RA: the only CHOE.
+    let name = "\u{CD5C}\u{C18C}\u{B77C}";
+    let m = Machine::new("syllable");
+    let Some(mut run) = m.writing_in_deploys() else { return };
+    type_after(&mut run, "", "@");
+    run.wait_for("the list", |t| t.contains("Esc keep text"));
+    std::thread::sleep(Duration::from_millis(150));
+    run.type_bytes("\u{CD5C}\r".as_bytes());
+    let want = format!("\u{203a} {}", shown(&format!("@{name}")));
+    run.wait_for("picked", |t| t.contains(&want) && !t.contains("Esc keep text"));
+    assert_eq!(m.calls("chat.postMessage"), 0);
+    std::thread::sleep(HOLD);
     send_first(&mut run);
     wait_until("posted", || m.calls("chat.postMessage") == 1);
     assert_eq!(m.texts(), [format!("<@{}>", m.id(name))]);

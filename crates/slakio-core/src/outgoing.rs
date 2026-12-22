@@ -263,6 +263,11 @@ pub fn in_code(text: &str) -> bool {
     false
 }
 
+/// A word may begin right after `before`: it ends with nothing, or with what joins no word.
+pub fn word_may_begin(before: &str) -> bool {
+    boundary(before.chars().next_back())
+}
+
 /// Nothing, or a character that does not join a word (not a letter, a digit or `_`).
 fn boundary(c: Option<char>) -> bool {
     c.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))

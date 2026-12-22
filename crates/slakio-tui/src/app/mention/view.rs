@@ -1,18 +1,23 @@
 //! Where the list of people is drawn, and what it shows there: a box right above the divider of
 //! the composer it is over, inside the pane (over its border and what is beside it, kept on the
-//! screen, where the pane is narrow), never over the tab bar. In a channel, whose people slakio does not all know, a
-//! line under them says so: who is meant may be someone not listed.
+//! screen, where the pane is narrow or a row needs more), never over the tab bar. In a channel,
+//! whose people slakio does not all know, a line under them says so: who is meant may be someone
+//! not listed.
 
-use super::List;
+use super::{List, Person};
 use crate::app::App;
 use crate::screen;
+use crate::text::width;
 use ratatui::layout::{Position, Rect};
+use slakio_core::i18n::Label;
 use std::time::Instant;
 
 /// The least and the most cells the box is wide.
 const WIDTH: (u16, u16) = (30, 56);
 /// The most people shown at once.
 const ROWS: usize = 8;
+/// The blanks between the names of a row and its handle.
+pub(crate) const GAP: usize = 2;
 
 /// The list as laid out now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +44,8 @@ impl MentionView {
 /// What was drawn last: whom it highlighted and since when, and which people where, since when.
 #[derive(Clone, Debug)]
 pub(crate) struct Drawn {
+    /// When the list was drawn first.
+    pub since: Instant,
     pub on: Option<usize>,
     pub on_since: Instant,
     pub view: MentionView,
@@ -61,8 +68,9 @@ impl App {
         let note = (channel || none) && !(none && room < 2);
         let most = room.checked_sub(u16::from(note)).filter(|most| *most > 0)?;
         let rows = list.found.len().clamp(1, ROWS).min(usize::from(most)) as u16;
-        // Inside the pane's border, where it is wide enough.
-        let width = pane.rect.width.saturating_sub(2).clamp(WIDTH.0, WIDTH.1).min(self.size.width);
+        // Inside the pane's border, where it is wide enough for the rows.
+        let needs = u16::try_from(list.wide + 2).unwrap_or(u16::MAX);
+        let width = pane.rect.width.saturating_sub(2).max(needs).clamp(WIDTH.0, WIDTH.1).min(self.size.width);
         let height = rows + u16::from(note) + 2;
         let x = (pane.rect.x + 1).min(self.size.right().saturating_sub(width));
         let rect = Rect::new(x, divider - height, width, height);
@@ -78,6 +86,25 @@ impl App {
         })
     }
 
+    /// The cells the widest row of `list` takes to say who everyone found is: the initials, the
+    /// name, the handle and the marks, between two blanks.
+    pub(super) fn mention_rows_width(&self, list: &List) -> usize {
+        let chips = if self.settings.avatars { 3 } else { 0 };
+        let row = |p: &Person| {
+            let (marks, outsider) = self.mention_marks(p);
+            width(&p.name) + GAP + 1 + width(&p.handle) + width(&marks) + width(&outsider) + chips + 2
+        };
+        list.found.iter().map(|(i, _)| row(&list.people[*i])).max().unwrap_or(0)
+    }
+
+    /// What a row says of `person` after their handle, each word with blanks before it: an app,
+    /// of another organisation; and, first to give way, not in the DM written in.
+    pub(crate) fn mention_marks(&self, person: &Person) -> (String, String) {
+        let mark = |on: bool, label: Label| if on { format!("  {}", self.i18n.label(label)) } else { String::new() };
+        let marks = mark(person.app, Label::MessageApp) + &mark(person.external, Label::ListExternal);
+        (marks, mark(person.outsider, Label::MentionOutsider))
+    }
+
     /// The people the list offers, by the indices of its view.
     pub(crate) fn mention_people(&self) -> &[super::Person] {
         self.mention_shown().map_or(&[], |l| &l.people)
@@ -91,7 +118,8 @@ impl App {
         let on_since = was.as_ref().filter(|d| d.on == view.on).map_or(now, |d| d.on_since);
         let same = |d: &&Drawn| (&d.view.shown, d.view.rows) == (&view.shown, view.rows);
         let view_since = was.as_ref().filter(same).map_or(now, |d| d.view_since);
-        *drawn = Some(Drawn { on: view.on, on_since, view: view.clone(), view_since });
+        let since = was.as_ref().map_or(now, |d| d.since);
+        *drawn = Some(Drawn { since, on: view.on, on_since, view: view.clone(), view_since });
     }
 
     /// Scroll the list so that the one highlighted is on it.

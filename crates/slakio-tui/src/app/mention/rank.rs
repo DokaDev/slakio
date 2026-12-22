@@ -65,7 +65,7 @@ impl Person {
 
 /// What people are ordered by: apps last, the group they are in, the one heard of last first,
 /// their name, their id.
-type Order<'a> = (bool, u8, Reverse<Ts>, String, &'a str);
+type Order<'a> = (bool, u8, Reverse<Ts>, &'a str, &'a str);
 
 /// Which of `people` the names of fit `query`, the better first, else in their order; at most
 /// [`FOUND_MAX`].
@@ -83,48 +83,62 @@ pub fn find(people: &[Person], query: &str) -> Vec<(usize, Fit)> {
 fn shown(name: &Remote) -> String {
     let line = name.line();
     let mut name = line.as_str().trim();
-    while !name.is_empty() && format!("@{name}").graphemes(true).next() != Some("@") {
+    // Nothing ASCII joins the `@`, and no character takes more cells than bytes: most names are
+    // as they are, which counts with thousands of them.
+    while !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii())
+        && format!("@{name}").graphemes(true).next() != Some("@")
+    {
         let mut chars = name.chars();
         chars.next();
         name = chars.as_str().trim_start();
     }
-    clip(name, NAME_MAX)
+    if name.len() <= NAME_MAX { name.to_string() } else { clip(name, NAME_MAX) }
 }
 
 impl App {
     /// Whom the list offers in `target`'s composer, in order.
     pub(super) fn people_to_mention(&self, target: &Target) -> Vec<Person> {
         let ws = target.workspace();
-        let users: Vec<(&User, String)> = self.model.people(ws).map(|u| (u, shown(&u.display_name))).collect();
-        let mut named: HashMap<String, usize> = HashMap::new();
-        for (_, name) in &users {
-            *named.entry(folded(name)).or_default() += 1;
+        // Each with the name shown, and as names are compared.
+        let users: Vec<(&User, String, String)> = (self.model.people(ws))
+            .map(|u| {
+                let name = shown(&u.display_name);
+                let key = folded(&name);
+                (u, name, key)
+            })
+            .collect();
+        let mut named: HashMap<&str, usize> = HashMap::with_capacity(users.len());
+        for (.., key) in &users {
+            *named.entry(key).or_default() += 1;
         }
         let me = self.model.me(ws);
         let places = Places::of(self, target);
-        let mut out: Vec<(Order, Person)> = (users.into_iter())
-            .filter(|(u, name)| {
-                Some(&u.id) != me && u.id.as_str() != SLACKBOT && u.deactivated != Some(true) && !name.is_empty()
-            })
-            .filter_map(|(u, name)| {
+        let listed = |u: &User| Some(&u.id) != me && u.id.as_str() != SLACKBOT && u.deactivated != Some(true);
+        let mut out: Vec<(Order, Person)> = (users.iter())
+            .filter(|(u, name, _)| listed(u) && !name.is_empty())
+            .filter_map(|(u, name, key)| {
+                let who = Mentionable::new(&u.id)?;
                 let (group, at) = places.of_person(&u.id);
-                let key = folded(&name);
                 let handle = u.name.line().into_string();
                 let real = u.real_name.as_ref().map(shown).filter(|r| !r.is_empty());
-                let names =
-                    [Some(folded(u.display_name.line().as_str())), real.as_deref().map(folded), Some(folded(&handle))];
+                let real = real.map(|r| (folded(&r), r));
+                // One cut is found by all of it.
+                let whole = if name.len() < NAME_MAX { key.clone() } else { folded(u.display_name.line().as_str()) };
+                let names = [Some(whole), real.as_ref().map(|(folded, _)| folded.clone()), Some(folded(&handle))];
                 let person = Person {
-                    who: Mentionable::new(&u.id)?,
-                    real: real.filter(|r| folded(r) != key),
-                    ambiguous: named.get(&key).is_some_and(|n| *n > 1) || starts_with_broadcast(&format!("@{name}")),
+                    who,
+                    real: real.filter(|(folded, _)| folded != key).map(|(_, real)| real),
+                    ambiguous: named.get(key.as_str()).is_some_and(|n| *n > 1)
+                        || starts_with_broadcast(&format!("@{name}")),
                     app: u.bot,
                     external: matches!(u.org, Org::External(_)),
                     outsider: places.members.as_ref().is_some_and(|m| !m.contains(&u.id)),
                     names: names.into_iter().flatten().filter(|n| !n.is_empty()).collect(),
-                    name,
+                    name: name.clone(),
                     handle,
                 };
-                Some(((u.bot, group, Reverse(at), key, u.id.as_str()), person))
+                Some(((u.bot, group, Reverse(at), key.as_str(), u.id.as_str()), person))
             })
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));

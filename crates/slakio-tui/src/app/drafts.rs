@@ -13,12 +13,13 @@
 //!
 //! A thread's draft may be marked to go to its conversation too ("Also send to #general",
 //! [`DraftStore::also_channel`]): only a thread's, never a conversation's, and only until its text
-//! is sent ([`DraftStore::take`]) or the draft goes. Its `Debug` print says how many drafts there
+//! is sent ([`DraftStore::take`]) or the draft goes. So is an `@` word of a draft that an `Enter`
+//! was meant to pick someone for and did not ([`DraftStore::miss`]). Its `Debug` print says how many drafts there
 //! are, never what they hold or where they go.
 
 use super::composer::Composer;
 use slakio_core::model::{ClientMsgId, Target};
-use slakio_core::outgoing::Typed;
+use slakio_core::outgoing::{Typed, word_may_begin};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -30,6 +31,9 @@ pub struct DraftStore {
     marks: HashMap<Target, Vec<Mark>>,
     /// The threads whose reply goes to their conversation too: thread targets only.
     also: HashSet<Target>,
+    /// The `@` word of a draft an `Enter` was meant to pick someone for and did not
+    /// ([`super::mention`]).
+    missed: HashMap<Target, String>,
 }
 
 /// Where a thread's reply goes as well when its "Also send to" is on, as the row under its
@@ -93,7 +97,27 @@ impl DraftStore {
     pub fn take(&mut self, target: &Target) -> String {
         self.marks.remove(target);
         self.also.remove(target);
+        self.missed.remove(target);
         self.entry(target).take()
+    }
+
+    /// An `Enter` or `Tab` was meant to pick someone for `word` (the `@` and what follows it) of
+    /// `target`'s draft, and picked no one.
+    pub fn miss(&mut self, target: &Target, word: String) {
+        self.missed.insert(target.clone(), word);
+    }
+
+    /// `target`'s draft holds a word it was missed for ([`DraftStore::miss`]) still, no one
+    /// picked for it: told once, then forgotten.
+    pub fn missed(&mut self, target: &Target) -> bool {
+        let Some(word) = self.missed.remove(target) else { return false };
+        let text = self.typed(target).blanked();
+        text.match_indices(&word).any(|(at, _)| word_may_begin(&text[..at]))
+    }
+
+    /// The text of `target`'s draft is kept as it is typed, whatever it was missed for.
+    pub fn forget_missed(&mut self, target: &Target) {
+        self.missed.remove(target);
     }
 
     /// The reply written in `target` goes to its conversation too. Never for a conversation.
@@ -150,6 +174,7 @@ impl DraftStore {
         self.drafts.retain(|t, c| keep(t, c));
         self.marks.retain(|t, _| self.drafts.contains_key(t));
         self.also.retain(|t| self.drafts.contains_key(t));
+        self.missed.retain(|t, _| self.drafts.contains_key(t));
     }
 
     /// Any draft holds text that was not sent.

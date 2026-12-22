@@ -23,6 +23,7 @@ impl App {
         let mouse = matches!(ev, Event::Mouse(_));
         // Pasted text is never looked at for whom to mention.
         if matches!(ev, Event::Paste(_)) {
+            self.mention_give_up();
             self.mention_end();
         }
         let changed = self.handle(ev, now);
@@ -55,6 +56,8 @@ impl App {
             }
             Event::Key(k) if k.kind == KeyEventKind::Press => {
                 let key = KeyChord::from_event(&k);
+                // Whoever the key before asked for is picked first, if they were shown long enough.
+                self.mention_tick(now);
                 if self.key_held(key, now) {
                     // A question whose yes sends is held on, and says an `Enter` was dropped.
                     let asks = self.asks_to_send();

@@ -59,6 +59,11 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
         Msg::JumpDateQuiet { .. } => return clip(&app.i18n.label(Label::JumpDateQuietShort).to_string(), room),
         _ => {}
     }
+    if let Msg::Label(l) = msg
+        && let Some(short) = shorter(*l)
+    {
+        return clip(&app.i18n.label(short).to_string(), room);
+    }
     // A host that opens is cut from its start, to the cells free.
     if let Msg::OpenOpening { host } = msg {
         let around = width(&whole).saturating_sub(width(host));
@@ -79,6 +84,16 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
     let around = width(&whole).saturating_sub(width(name));
     let kept = room.saturating_sub(around).max(NOTICE_NAME_KEPT.min(width(name)));
     clip(&app.i18n.msg(&renamed(msg, clip(name, kept))), room)
+}
+
+/// What is left of notice `label` where it does not fit whole: what to do now.
+fn shorter(label: Label) -> Option<Label> {
+    Some(match label {
+        Label::MentionNoOne | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOneClick => Label::MentionClickShort,
+        Label::MentionChoose => Label::MentionChooseShort,
+        _ => return None,
+    })
 }
 
 /// The least of a file's name a notice about it keeps before its folder is cut (or a download's

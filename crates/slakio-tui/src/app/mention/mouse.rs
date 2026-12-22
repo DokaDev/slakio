@@ -3,13 +3,14 @@
 //! and with the release read apart from it ([`App::released_apart`]); a press sooner only
 //! highlights them. The wheel over the list scrolls it, whoever is highlighted staying so (a
 //! trackpad still coasting when it opens chooses no one). A press outside only closes it, and
-//! presses nothing under it, a Send button included.
+//! presses nothing under it; on a Send button it says so.
 
 use super::view::MentionView;
 use crate::app::App;
 use crate::app::mouse::LINK_SETTLE;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
+use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
 /// A left press on someone, that a release on them picks: who, and the burst it was read in.
@@ -28,16 +29,27 @@ impl App {
         let inside = v.rect.contains(at);
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if inside => {
+                self.mention_give_up();
                 self.mention_wheel(m.kind == MouseEventKind::ScrollDown);
             }
-            MouseEventKind::Down(_) if !inside => self.mention_end(),
+            MouseEventKind::Down(button) if !inside => {
+                self.mention_give_up();
+                self.mention_leave(now);
+                let send = self.frame().pane_at(at).and_then(|p| p.parts.send).is_some_and(|b| b.contains(at));
+                if send && button == MouseButton::Left && self.messages_allowed() {
+                    // Said now: the next click sends.
+                    self.mention_missed();
+                    self.info(Msg::Label(Label::MentionNoOneClick), now);
+                }
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 let Some(person) = v.person_at(at) else { return Some(false) };
+                self.mention_give_up();
                 let armed = self.mention_settled(&v, now);
                 let press = Press { person, burst: self.burst.id };
                 let list = self.mentions.list.as_mut()?;
-                list.press = armed.then_some(press);
                 list.choose(person);
+                list.press = armed.then_some(press);
             }
             // Dragged off whoever was pressed: letting go picks no one.
             MouseEventKind::Drag(MouseButton::Left) => {
@@ -50,7 +62,7 @@ impl App {
                     && v.person_at(at) == Some(press.person)
                     && self.mention_settled(&v, now)
                 {
-                    self.mention_pick(now);
+                    self.mention_pick(press.person, now);
                 }
             }
             MouseEventKind::Down(_) => return Some(false),
