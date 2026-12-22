@@ -26,7 +26,8 @@ impl Model {
     }
 
     /// People of `ws` whose profile changed: those kept go by their new names, and one whose
-    /// account was deactivated is known to be. `true` when one is kept.
+    /// account was deactivated is known to be. `true` when a mention of one is drawn by another name
+    /// now (a workspace's every change comes this way: a new status draws nothing).
     pub fn change_kept(&mut self, ws: &WorkspaceId, users: &[User]) -> bool {
         let Some(kept) = self.kept.get_mut(ws) else { return false };
         let mut changed = false;
@@ -34,8 +35,8 @@ impl Model {
             if let Some(old) = kept.at.get(&u.id).map(|i| &mut kept.users[*i]) {
                 let mut new = User { org: old.org.clone(), bot: old.bot, avatar: None, status: None, ..u.clone() };
                 new.keep_unsaid(old);
+                changed |= old.display_name != new.display_name;
                 *old = new;
-                changed = true;
             }
         }
         changed

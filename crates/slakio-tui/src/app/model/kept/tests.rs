@@ -53,4 +53,7 @@ fn a_live_change_is_told_to_the_people_kept() {
     assert!(now.bot, "nor does a change say who is a bot");
     assert_eq!(m.kept_people(&ws).count(), 1);
     assert!(!m.change_kept(&ws, &[someone(&one, "U0NOBODY", "Nobody")]));
+    let back = User { deactivated: Some(false), ..someone(&one, "U0KEPT1", "MS") };
+    assert!(!m.change_kept(&ws, &[back]), "the same name: nothing to draw");
+    assert_eq!(m.kept(&ws, &UserId::new("U0KEPT1")).unwrap().deactivated, Some(false));
 }
