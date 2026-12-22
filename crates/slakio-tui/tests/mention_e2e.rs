@@ -192,7 +192,7 @@ fn a_picked_person_reaches_the_fake_as_their_id_once() {
     type_after(&mut run, "cc @Minsu Kim ", "a<b");
     std::thread::sleep(HOLD);
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("cc <@{}> a&lt;b", m.id("Minsu Kim"))]);
     // In place, by their name, and never twice.
     run.wait_for("in place", |t| {
@@ -215,7 +215,7 @@ fn a_typed_name_and_a_typed_id_reach_the_fake_as_text() {
     std::thread::sleep(HOLD);
     assert_eq!(m.calls("chat.postMessage"), 0, "the first Enter sends nothing");
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("&lt;@{}&gt; @nobody", m.id("Minsu Kim"))]);
     run.wait_for("in place", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
     leave(run);
@@ -234,7 +234,7 @@ fn a_mention_in_a_thread_reply_reaches_the_fake() {
     type_after(&mut run, "", "@minsu");
     pick(&mut run, b"\t", "@Minsu Kim");
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("<@{}>", m.id("Minsu Kim"))]);
     assert!(m.fake.posts()[0].1["thread_ts"].is_string(), "{}", m.fake.posts()[0].1);
     run.wait_for("in the thread", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
@@ -253,7 +253,7 @@ fn a_korean_name_is_picked_through_the_pty() {
     std::thread::sleep(HOLD);
     assert_eq!(m.calls("chat.postMessage"), 0);
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("<@{}>", m.id(name))]);
     run.wait_for("in place", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
     leave(run);
@@ -275,7 +275,7 @@ fn a_syllable_and_its_enter_in_one_write_pick_whom_it_found() {
     assert_eq!(m.calls("chat.postMessage"), 0);
     std::thread::sleep(HOLD);
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("<@{}>", m.id(name))]);
     run.wait_for("in place", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
     leave(run);
@@ -409,7 +409,7 @@ fn an_emoji_picked_reaches_the_fake_as_slack_reads_it() {
     pick(&mut run, b"\t", &format!("go {tada} :ship-it:"));
     assert!(m.calls("emoji.list") <= 1, "{:?}", m.fake.methods());
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.texts().len() == 1);
     assert_eq!(m.texts(), [format!("go {tada} :ship-it:")]);
     run.wait_for("in place", |t| t.contains(EMPTY) && t.contains(tada) && !t.contains("Sending\u{2026}"));
     leave(run);

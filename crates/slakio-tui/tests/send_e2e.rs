@@ -332,7 +332,7 @@ fn a_hung_post_shows_unknown_then_sent_from_the_reread_and_is_never_posted_twice
     m.write_in_deploys(&mut run);
     type_text(&mut run, "zq is it there");
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.posts().len() == 1);
     run.wait_for("on its way", |t| t.contains("Sending\u{2026}"));
     // A busy channel: what the catch-up after the network comes back reads is newer than it.
     m.fake.fill(&m.deploys(), 30);
@@ -437,7 +437,7 @@ fn a_pasted_escape_sequence_never_reaches_the_fake() {
     run.type_bytes(b"\x1b[200~\x1b[31mzqred\x1b[0m\x07\x1b[201~");
     run.wait_for("pasted", |t| t.contains("\u{203a} zqred"));
     send_first(&mut run);
-    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    wait_until("posted", || m.posts().len() == 1);
     let text = m.posts()[0]["text"].as_str().unwrap().to_string();
     assert_eq!(text, "zqred");
     assert!(!text.chars().any(|c| (c < ' ' && c != '\n') || c == '\u{FFFD}' || c == '\u{7f}'), "{text:?}");
