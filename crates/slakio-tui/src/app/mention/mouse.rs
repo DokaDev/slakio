@@ -25,15 +25,17 @@ impl App {
     /// the screen changed.
     pub(in crate::app) fn mention_mouse(&mut self, m: MouseEvent, now: Instant) -> Option<bool> {
         let v = self.mention_view()?;
+        // Anything but a move comes before a key kept, wherever it is.
+        if m.kind != MouseEventKind::Moved {
+            self.mention_give_up();
+        }
         let at = Position { x: m.column, y: m.row };
         let inside = v.rect.contains(at);
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if inside => {
-                self.mention_give_up();
                 self.mention_wheel(m.kind == MouseEventKind::ScrollDown);
             }
             MouseEventKind::Down(button) if !inside => {
-                self.mention_give_up();
                 self.mention_leave(now);
                 let send = self.frame().pane_at(at).and_then(|p| p.parts.send).is_some_and(|b| b.contains(at));
                 if send && button == MouseButton::Left && self.messages_allowed() {
@@ -44,7 +46,6 @@ impl App {
             }
             MouseEventKind::Down(MouseButton::Left) => {
                 let Some(person) = v.person_at(at) else { return Some(false) };
-                self.mention_give_up();
                 let armed = self.mention_settled(&v, now);
                 let press = Press { person, burst: self.burst.id };
                 let list = self.mentions.list.as_mut()?;

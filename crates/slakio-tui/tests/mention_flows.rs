@@ -1309,7 +1309,7 @@ fn what_an_enter_the_list_took_says_fits_at_80_columns() {
     for lang in [Lang::En, Lang::Ko] {
         for (text, presses, label) in [
             ("cc @nobodyatall", 1, Label::MentionNoOne),
-            ("cc @nobodyatall", 2, Label::MentionHeld),
+            ("cc @nobodyatall", 2, Label::MentionNoOneHeld),
             ("cc @", 1, Label::MentionChoose),
         ] {
             let mut s = writing("backend");
@@ -1326,7 +1326,7 @@ fn what_an_enter_the_list_took_says_fits_at_80_columns() {
         s.d.app.i18n = I18n::new(lang);
         s.d.app.resize(80, 24);
         for (text, label) in
-            [("@", Label::MentionKeysChoose), ("mi", Label::MentionKeys), ("zz", Label::MentionKeysNone)]
+            [("@", Label::MentionKeysChoose), ("mi", Label::MentionKeysTabShort), ("zz", Label::MentionKeysNone)]
         {
             typed(&mut s, text);
             let keys = s.d.app.i18n.label(label).to_string();

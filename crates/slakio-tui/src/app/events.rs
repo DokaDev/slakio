@@ -7,7 +7,7 @@ use super::{App, Guide, WHICH_KEY_DELAY};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
-use slakio_core::i18n::{Label, Msg};
+use slakio_core::i18n::Msg;
 use std::time::Instant;
 
 impl App {
@@ -21,9 +21,12 @@ impl App {
     pub(super) fn handle_one(&mut self, ev: Event, now: Instant) -> bool {
         let input = matches!(ev, Event::Key(_) | Event::Paste(_) | Event::Mouse(_));
         let mouse = matches!(ev, Event::Mouse(_));
+        // As a key and the mouse do, these come before a key kept for whom to mention.
+        if matches!(ev, Event::Paste(_) | Event::Resize(..) | Event::FocusLost) {
+            self.mention_give_up();
+        }
         // Pasted text is never looked at for whom to mention.
         if matches!(ev, Event::Paste(_)) {
-            self.mention_give_up();
             self.mention_end();
         }
         let changed = self.handle(ev, now);
@@ -67,7 +70,7 @@ impl App {
                     // Held in the composer it was the list of people that took it: said there.
                     let writing = key.is_enter() && self.key_context() == Ctx::ComposerInsert;
                     if writing {
-                        self.info(Msg::Label(Label::MentionHeld), now);
+                        self.mention_held(now);
                     }
                     return asks || writing;
                 }

@@ -91,18 +91,19 @@ impl App {
     pub(super) fn mention_rows_width(&self, list: &List) -> usize {
         let chips = if self.settings.avatars { 3 } else { 0 };
         let row = |p: &Person| {
-            let (marks, outsider) = self.mention_marks(p);
+            let (marks, [outsider, _]) = self.mention_marks(p);
             width(&p.name) + GAP + 1 + width(&p.handle) + width(&marks) + width(&outsider) + chips + 2
         };
         list.found.iter().map(|(i, _)| row(&list.people[*i])).max().unwrap_or(0)
     }
 
     /// What a row says of `person` after their handle, each word with blanks before it: an app,
-    /// of another organisation; and, first to give way, not in the DM written in.
-    pub(crate) fn mention_marks(&self, person: &Person) -> (String, String) {
+    /// of another organisation; and not in the DM written in, whole and in short.
+    pub(crate) fn mention_marks(&self, person: &Person) -> (String, [String; 2]) {
         let mark = |on: bool, label: Label| if on { format!("  {}", self.i18n.label(label)) } else { String::new() };
         let marks = mark(person.app, Label::MessageApp) + &mark(person.external, Label::ListExternal);
-        (marks, mark(person.outsider, Label::MentionOutsider))
+        let outsider = [Label::MentionOutsider, Label::MentionOutsiderShort].map(|l| mark(person.outsider, l));
+        (marks, outsider)
     }
 
     /// The people the list offers, by the indices of its view.

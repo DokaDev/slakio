@@ -179,6 +179,7 @@ impl App {
         }
         // A click ignored before is made up for.
         self.status.forget(now, |m| *m == Msg::Label(Label::WritePastedClick));
+        self.mention_words_over(now);
         let (anchor, at) = (self.anchor(&target), self.now_ts());
         let post = Post { target: target.clone(), text: text.clone(), client, also_channel };
         let request = self.work.requests.ask(Some(target.workspace().clone()), Command::Post(Box::new(post)));

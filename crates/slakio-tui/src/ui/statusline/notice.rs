@@ -95,7 +95,8 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
 /// What is left of notice `label` where it does not fit whole: what to do now.
 fn shorter(label: Label) -> Option<Label> {
     Some(match label {
-        Label::MentionNoOne | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOne | Label::MentionNoOneHeld | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOneTap | Label::MentionTapSend | Label::MentionTapPick => Label::MentionTapShort,
         Label::MentionNoOneClick => Label::MentionClickShort,
         Label::MentionChoose => Label::MentionChooseShort,
         _ => return None,

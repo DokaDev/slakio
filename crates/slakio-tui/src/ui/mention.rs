@@ -6,8 +6,10 @@
 //! people slakio has seen are listed.
 //!
 //! Two people may have one name, one of them not listed: the handle is never cut (one wider than
-//! its row alone is). The real name goes first, then `not in DM`, then the name is cut. The
-//! handles stand in one column, or where a row has no room there, all at the right.
+//! its row alone is). The real name goes first, then the name is cut to [`NAME_LEAST`] cells,
+//! then `not in DM` is said in short (never left out: without it the row is of someone in the
+//! DM), then the name gives up the rest. The handles stand in one column, or where a row has no
+//! room there, all at the right.
 //!
 //! ```text
 //! ╭ Mention ─────────────────────────────╮
@@ -36,7 +38,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, now: Instant) {
     let t = &app.theme;
     let keys: &[Label] = match (v.shown.is_empty(), app.mention_highlights()) {
         (true, _) => &[Label::MentionKeysNone],
-        (false, true) => &[Label::MentionKeysTab, Label::MentionKeys],
+        (false, true) => &[Label::MentionKeysTab, Label::MentionKeysTabShort, Label::MentionKeys],
         (false, false) => &[Label::MentionKeysChoose],
     };
     let title = app.i18n.label(Label::MentionTitle);
@@ -63,7 +65,7 @@ fn footer(app: &App, keys: &[Label], w: usize) -> String {
     fits.map(String::as_str).or_else(least).unwrap_or_default().to_string()
 }
 
-/// The cells a name keeps before `not in DM` is said.
+/// The cells a name keeps before `not in DM` is said in short.
 const NAME_LEAST: usize = 8;
 
 /// What a row says of a person, laid out in its room.
@@ -76,12 +78,11 @@ struct Row {
 
 impl Row {
     fn of(app: &App, p: &Person, room: usize) -> Self {
-        let (mut marks, outsider) = app.mention_marks(p);
+        let (mut marks, [outsider, short]) = app.mention_marks(p);
         let handle = if p.handle.is_empty() { String::new() } else { format!("@{}", p.handle) };
         let name = GAP + width(&p.name).min(NAME_LEAST);
-        if name + width(&handle) + width(&marks) + width(&outsider) <= room {
-            marks += &outsider;
-        }
+        let fits = name + width(&handle) + width(&marks) + width(&outsider) <= room;
+        marks += if fits { &outsider } else { &short };
         let handle = clip(&handle, room.saturating_sub(width(&marks)));
         let left = room.saturating_sub(width(&handle) + width(&marks) + GAP);
         let real = p.real.as_ref().map(|r| format!("  {r}")).unwrap_or_default();
