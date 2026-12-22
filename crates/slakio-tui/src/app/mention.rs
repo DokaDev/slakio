@@ -162,7 +162,9 @@ impl App {
     /// picks from it only once it has been on screen itself.
     fn mention_refill(&mut self, list: &mut List) {
         list.offers = Offers::People(self.people_to_mention(&list.target));
-        self.mentions.searches += u64::from(list.search(list.query.clone()));
+        // That nobody was found says nothing of those who came.
+        let query = std::mem::take(&mut list.query);
+        self.mentions.searches += u64::from(list.search(query));
         (list.came, list.drawn) = (false, RefCell::default());
     }
 

@@ -363,6 +363,18 @@ fn a_letter_that_leaves_no_one_finds_whoever_came_since_the_list_opened() {
     }
 }
 
+/// A blank typed on after no one was found says nothing of someone who came since.
+#[test]
+fn someone_who_came_is_found_by_a_name_of_two_words() {
+    let mut s = with_people(|p| vec![person(p, "U0ZRUN", "zq.run", "Zq Run")], "backend");
+    typed(&mut s, "@zq");
+    kept(&mut s, &[("U0ZASKED", "Zq Asked")]);
+    typed(&mut s, " a");
+    assert_eq!(names(&s), ["Zq Asked"]);
+    typed(&mut s, "sk");
+    assert_eq!(names(&s), ["Zq Asked"]);
+}
+
 /// "No one found" is up, the answer fills the list, and a letter comes with its `Enter` before the
 /// list that filled was seen: no one is picked. Once it was, they are, as from any list.
 #[test]
