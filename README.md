@@ -266,8 +266,12 @@ images, and settings. This README only lists what works; it will grow with each 
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
     a link. To mention someone, type `@`: a list opens over the composer with the people
-    slakio has seen in this run (those you have a DM with, those in your open group DMs, and
-    whoever wrote in what was loaded), whoever wrote here last first. What is typed after it
+    slakio has seen: whoever wrote here last first, then who reacted or is mentioned here, then
+    those you have a DM with, those in your open group DMs and whoever wrote elsewhere, and last
+    those only an earlier run met (kept in the [Local cache](#local-cache); none with it off).
+    An account Slack says is deactivated is not listed. Slack is asked for no list of members:
+    the first time you type `@` in a conversation, slakio asks once who the people are whom its
+    messages name by id only, and they are listed from the next `@` on. What is typed after it
     searches their name, real name and handle: a first or last name, a Korean given name
     alone, or its initial consonants. `Enter` or `Tab` picks who is highlighted, also when
     the name's last Korean syllable comes with it (`↑` and `↓` choose; nobody is highlighted
@@ -589,7 +593,9 @@ signing in to a workspace as someone else starts that workspace's part again fro
 the other workspaces' parts are left as they are.
 
 - It keeps at most 200 messages a conversation, 500 MB in all, and drops a conversation not
-  opened for 30 days (a conversation open on screen is never dropped); `cache_messages`,
+  opened for 30 days (a conversation open on screen is never dropped). The names of people
+  slakio met (who wrote, reacted or was mentioned in what you read) are kept too, to mention
+  them after the next start, and go once Slack has not named them for 30 days; `cache_messages`,
   `cache_max_mb` and `cache_days` change the limits, and `cache = "off"` keeps nothing between
   runs ([Configuration](#configuration)). The threads you opened are kept the same way, each
   with the same limits.

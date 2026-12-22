@@ -25,8 +25,9 @@
 //! **An `Enter` or `Tab` picks only what was on screen**: the one highlighted once drawn so for
 //! [`SHOWN_FOR`]. An input method hands over a word's last syllable together with the key that
 //! ends it, so the key may come before the list shows what that syllable found: it is kept
-//! ([`App::mention_keeps`]), and picks once they have been drawn that long, unless another key, a
-//! press or the wheel comes first. Input that may be pasted picks no one, then or later.
+//! ([`App::mention_keeps`]), and picks once they have been drawn that long, unless another key, the
+//! mouse (but a move), a new size or the terminal losing the focus comes first. Input that may be
+//! pasted picks no one, then or later.
 //!
 //! **An `Enter` the list takes never sends**: one that picks, closes the list or is swallowed is
 //! held on ([`App::key_wrote`]), so a held `Enter` does nothing more. A word it was meant for and
