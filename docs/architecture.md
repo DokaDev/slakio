@@ -615,17 +615,24 @@ between. None of them picks in input that may be pasted, then or later (`App::ma
 pasted read, one soon after it, one after a key that may have moved the keyboard, or the third read
 in a row less than 40 ms after the one before).
 
-An `Enter` the list takes never sends, and holds the key (`App::key_wrote`): it picks, is swallowed,
-or with no one found closes the list and says so. The same `Enter` is taken for 700 ms after the
-list went while a name was typed: by itself (a blank and no match, 40 characters, no room), or
-closed by an arrow, `Home`, `End` or a press; not after `@` and a blank, nor after `Esc`. The word
-an `Enter` or `Tab` was swallowed for is kept with the draft (`DraftStore::miss`): while the draft
-has it and no one was picked for it, the next `Enter` or click on Send that would send says once
-that no one is mentioned. So with no one highlighted the first `Enter` says to choose, the second
-closes the list and says so, and the third sends. `@here`, `@channel` and `@everyone` typed whole
-hide the list, so their `Enter` asks its question. Limits: text pasted without bracketed paste in
-pieces of up to three characters more than 40 ms apart reads as typed, and may pick someone; an
-`Enter` held where the first repeat comes after 700 ms picks, then sends.
+An `Enter` the list takes never sends, and holds the key (`App::key_wrote`, 700 ms from its last
+press): it picks, is swallowed, or with no one found closes the list and says so. The same `Enter`
+is taken for 700 ms after the list went while a name was typed: by itself (a blank and no match, 40
+characters, no room), or closed by an arrow, `Home`, `End` or a press; not after `@` and a blank,
+nor after `Esc`. The word an `Enter` or `Tab` was swallowed for is kept with the draft
+(`DraftStore::miss`): while the draft has it and no one was picked for it, the next `Enter` or click
+on Send that would send says once that no one is mentioned. A word the list said that of already is
+kept too, with the draft as it was then (`DraftStore::miss_said`): it stops a send once more only
+when the draft was written on since. So with no one highlighted the first `Enter` says to choose,
+the second closes the list and says so, and the third sends. In a composer the hold also ends at the
+second press in a row that came more than 150 ms after the one before (`App::key_held`): a held key
+has one long gap, before its first repeat, then short ones, so that is a hand tapping. The questions
+before a send keep their own hold and never see it. A pick says in the status line whom it mentions
+and what takes them out, worked out from the draft at each frame (`App::mention_words`). `@here`,
+`@channel` and `@everyone` typed whole hide the list, so their `Enter` asks its question. Limits:
+text pasted without bracketed paste in pieces of up to three characters more than 40 ms apart reads
+as typed, and may pick someone; an `Enter` held where the first repeat comes after 700 ms, or where
+repeats come slower than every 150 ms, reads as pressed again: it picks, then sends.
 
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
