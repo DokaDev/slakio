@@ -49,6 +49,7 @@
 //! which asks first.
 
 mod keys;
+mod list;
 mod matching;
 mod mouse;
 mod names;
@@ -60,11 +61,9 @@ pub(crate) use view::{GAP, MentionView};
 
 use super::{App, Layer};
 use crate::keymap::Ctx;
-use crate::text::folded;
-use matching::Fit;
+use list::{List, Offers};
 use slakio_core::model::{Target, WorkspaceId};
 use slakio_core::outgoing::{Mentionable, in_code, starts_with_broadcast, word_may_begin};
-use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 /// How long someone must have been drawn highlighted for a key to pick them: longer than the
@@ -104,90 +103,6 @@ struct Gone {
     word: String,
 }
 
-/// An open list.
-struct List {
-    /// The composer it is over.
-    target: Target,
-    /// The byte of its draft where the `@` is.
-    at: usize,
-    /// What is typed after it.
-    query: String,
-    /// Everyone it may offer, in order, as when it opened.
-    people: Vec<Person>,
-    /// Those `query` finds (indices into `people`), the better first.
-    found: Vec<(usize, Fit)>,
-    /// The one highlighted (an index into `people`), and whether by hand.
-    on: Option<usize>,
-    by_hand: bool,
-    /// An `Enter` or `Tab` asked for the one highlighted before they had been drawn long enough:
-    /// they are picked once they have ([`App::mention_tick`]).
-    kept: bool,
-    /// The first of those found that is shown.
-    top: usize,
-    /// The most cells a row of those found so far takes: the box only grows.
-    wide: usize,
-    hidden: bool,
-    press: Option<mouse::Press>,
-    drawn: RefCell<Option<view::Drawn>>,
-}
-
-impl List {
-    /// Search for `query`; `true` when people were looked through. Whoever is highlighted by hand
-    /// stays so while found; else the first one, if a name of theirs begins so.
-    fn search(&mut self, query: String) -> bool {
-        // Typed on after a blank and no one found, it finds no one either (compared as names are:
-        // a mark typed apart changes the letter before it); nor does one too long.
-        let longer = |query: &str| folded(query).starts_with(&folded(&self.query));
-        let none = || self.found.is_empty() && self.query.contains(char::is_whitespace) && longer(&query);
-        let looks = query.chars().count() <= QUERY_MAX && !none();
-        self.found = if looks { rank::find(&self.people, &query) } else { Vec::new() };
-        self.by_hand &= self.on.is_some_and(|on| self.found.iter().any(|(i, _)| *i == on));
-        if !self.by_hand {
-            let first = self.found.first().filter(|(_, fit)| !query.is_empty() && *fit != Fit::Inside);
-            self.on = first.map(|(i, _)| *i);
-            self.top = 0;
-        }
-        (self.query, self.press, self.kept) = (query, None, false);
-        looks
-    }
-
-    /// Highlight `person` (an index into `people`), by hand.
-    fn choose(&mut self, person: usize) {
-        (self.on, self.by_hand, self.press, self.kept) = (Some(person), true, None, false);
-    }
-
-    /// Highlight the one below (`down`) or above, the first when no one is.
-    fn step(&mut self, down: bool) {
-        let at = self.on.and_then(|on| self.found.iter().position(|(i, _)| *i == on));
-        let to = match at {
-            None => 0,
-            Some(at) if down => (at + 1).min(self.found.len().saturating_sub(1)),
-            Some(at) => at.saturating_sub(1),
-        };
-        if let Some(&(person, _)) = self.found.get(to) {
-            self.choose(person);
-        }
-    }
-
-    /// It has nothing to show: with `query` as it is, no list helps.
-    fn hides(&self) -> bool {
-        let none = self.found.is_empty();
-        none && (self.query.is_empty() || self.query.contains(char::is_whitespace))
-            || self.query.chars().count() > QUERY_MAX
-            || starts_with_broadcast(&self.word())
-    }
-
-    /// The `@` and what is typed after it.
-    fn word(&self) -> String {
-        format!("@{}", self.query)
-    }
-
-    /// It went at `now`.
-    fn gone(&self, now: Instant) -> Gone {
-        Gone { target: self.target.clone(), at: now, word: self.word() }
-    }
-}
-
 impl App {
     /// An `@` was typed at byte `at` of the active pane's draft: the list opens where a word may
     /// begin (after nothing, a blank, a symbol or someone picked; never in an address), outside
@@ -203,21 +118,7 @@ impl App {
             return;
         }
         let people = self.people_to_mention(&target);
-        let mut list = List {
-            target,
-            at,
-            query: String::new(),
-            people,
-            found: Vec::new(),
-            on: None,
-            by_hand: false,
-            kept: false,
-            top: 0,
-            wide: 0,
-            hidden: false,
-            press: None,
-            drawn: RefCell::default(),
-        };
+        let mut list = List::new(target, at, Offers::People(people));
         list.search(String::new());
         list.hidden = list.hides();
         list.wide = self.mention_rows_width(&list);
@@ -239,7 +140,7 @@ impl App {
         };
         let people = self.people_to_mention(&target);
         let Some(mut list) = self.mentions.list.take() else { return };
-        list.people = people;
+        list.offers = Offers::People(people);
         self.mentions.searches += u64::from(list.search(list.query.clone()));
         list.on = None;
         list.wide = list.wide.max(self.mention_rows_width(&list));

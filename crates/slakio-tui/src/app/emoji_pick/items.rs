@@ -83,17 +83,19 @@ fn tier(name: &str, q: &str) -> Option<u8> {
     }
 }
 
-/// The emoji `query` finds, as Slack names them, and the Korean name each one was found by:
-/// prefix matches before the others, then shorter names first; at most [`RESULTS_MAX`].
-/// `custom` is the workspace's own names.
-pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>)> {
-    let q = nfc(&query.to_lowercase()).into_owned();
-    let mut hits: Vec<(u8, String, Option<&'static str>)> = Vec::new();
+/// An emoji found: how well (as `tier` told, the lower the better), its name as Slack keeps it,
+/// and the Korean name it was found by.
+pub type Hit = (u8, String, Option<&'static str>);
+
+/// The emoji a name of which `tier` takes for `q` (lowercase and composed), in no order; one found
+/// by several names may be there more than once. `custom` is the workspace's own names.
+fn hits(q: &str, custom: &[&str], tier: impl Fn(&str, &str) -> Option<u8>) -> Vec<Hit> {
+    let mut hits: Vec<Hit> = Vec::new();
     for e in emojis::iter() {
         let Some(name) = e.shortcode().and_then(EmojiName::parse) else { continue };
-        let latin = e.shortcodes().filter_map(|n| tier(n, &q)).chain(tier(name.as_str(), &q)).min();
+        let latin = e.shortcodes().filter_map(|n| tier(n, q)).chain(tier(name.as_str(), q)).min();
         let korean = (ko_names(e.as_str()).into_iter().flat_map(|k| k.split(" | ")))
-            .filter_map(|k| Some((tier(k, &q)?, k)))
+            .filter_map(|k| Some((tier(k, q)?, k)))
             .min_by_key(|(t, _)| *t);
         let hit = match (latin, korean) {
             (Some(t), Some((k, term))) if k < t => (k, Some(term)),
@@ -104,15 +106,24 @@ pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>
         hits.push((hit.0, name.as_str().to_string(), hit.1));
     }
     for (alias, to) in ALIASES {
-        if let (Some(t), Some(name)) = (tier(alias, &q), EmojiName::parse(to)) {
+        if let (Some(t), Some(name)) = (tier(alias, q), EmojiName::parse(to)) {
             hits.push((t, name.as_str().to_string(), None));
         }
     }
     for name in custom {
-        if let Some(t) = tier(&nfc(&name.to_lowercase()), &q) {
+        if let Some(t) = tier(&nfc(&name.to_lowercase()), q) {
             hits.push((t, (*name).to_string(), None));
         }
     }
+    hits
+}
+
+/// The emoji `query` finds, as Slack names them, and the Korean name each one was found by:
+/// prefix matches before the others, then shorter names first; at most [`RESULTS_MAX`].
+/// `custom` is the workspace's own names.
+pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>)> {
+    let q = nfc(&query.to_lowercase()).into_owned();
+    let mut hits = hits(&q, custom, tier);
     hits.sort_by(|a, b| (a.0, a.1.len(), &a.1).cmp(&(b.0, b.1.len(), &b.1)));
     let mut seen = HashSet::new();
     hits.retain(|h| seen.insert(h.1.clone()));

@@ -1,6 +1,6 @@
 //! The keys of the list of people, and what an `Enter` or `Tab` may pick ([`super`]'s table).
 
-use super::{Gone, List, SHOWN_FOR};
+use super::{Gone, List, Offers, SHOWN_FOR};
 use crate::app::App;
 use crate::app::burst::HELD_KEY;
 use crate::keymap::KeyChord;
@@ -220,7 +220,7 @@ impl App {
         let (Some(list), Some(view)) = (self.mention_shown(), self.mention_view()) else { return false };
         let drawn = list.drawn.borrow();
         let up = drawn.as_ref().is_some_and(|d| now.saturating_duration_since(d.since) >= SHOWN_FOR);
-        up && view.on.is_some_and(|on| !list.people[on].later)
+        up && view.on.is_some_and(|on| !list.people()[on].later)
     }
 
     /// When whoever a kept key asked for has been drawn long enough; `None` while no key is kept,
@@ -256,7 +256,7 @@ impl App {
     /// Pick `person` (an index into the list's people): their name takes the place of the `@` and
     /// what is typed after it, and the list goes.
     pub(super) fn mention_pick(&mut self, person: usize, now: Instant) {
-        let Some(List { people, at, target, .. }) = self.mentions.list.take() else { return };
+        let Some(List { offers: Offers::People(people), at, target, .. }) = self.mentions.list.take() else { return };
         self.mentions.gone = None;
         let Some(person) = people.get(person) else { return };
         let words = person.words();
