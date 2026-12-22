@@ -2,6 +2,9 @@
 //! message mentions a person: the text typed after the `@` gives way to their name, as one unit
 //! ([`super::composer`]), sent as Slack's mention of their id; typed or pasted, `@name` is text.
 //!
+//! It lists the people of this run, and after them those kept from earlier ones ([`rank`]). Slack is asked at
+//! most once per conversation who the people named there by id only are ([`names`]).
+//!
 //! It opens for a typed `@` where a word may begin, outside code, and never from input that may
 //! be pasted. It holds no text of its own: what is written from the `@` to the cursor searches
 //! ([`matching`], [`rank`]), and stays in the composer. The keyboard stays there too: the list
@@ -46,6 +49,7 @@
 mod keys;
 mod matching;
 mod mouse;
+mod names;
 mod rank;
 mod view;
 
@@ -56,7 +60,7 @@ use super::{App, Layer};
 use crate::keymap::Ctx;
 use crate::text::folded;
 use matching::Fit;
-use slakio_core::model::Target;
+use slakio_core::model::{Target, WorkspaceId};
 use slakio_core::outgoing::{Mentionable, in_code, starts_with_broadcast, word_may_begin};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -78,8 +82,17 @@ pub(crate) struct Mentions {
     /// The draft someone was just picked in and the cursor after the blank put after them: a blank
     /// typed there next is that one.
     spaced: Option<(Target, usize)>,
+    /// The conversations whose people Slack was asked for in this run ([`names`]).
+    asked: names::Asked,
     /// How many times people were searched.
     searches: u64,
+}
+
+impl Mentions {
+    /// Workspace `ws` is signed in to as someone else: what was asked for it is not theirs.
+    pub(super) fn forget_workspace(&mut self, ws: &WorkspaceId) {
+        self.asked.retain(|(w, _), _| w != ws);
+    }
 }
 
 /// A list that went: over which composer, when, and the word it was for.
@@ -206,10 +219,13 @@ impl App {
         list.search(String::new());
         list.hidden = list.hides();
         list.wide = self.mention_rows_width(&list);
+        let target = list.target.clone();
         self.mentions.list = Some(list);
         if self.mention_view().is_none() {
             self.mentions.list = None;
+            return;
         }
+        self.mention_ask_names(&target);
     }
 
     /// What is typed after the `@` of the list open, while the cursor is in that word of that

@@ -50,6 +50,7 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Image { .. }
         | Command::Emoji
         | Command::Groups
+        | Command::Names { .. }
         | Command::React { .. }
         | Command::Post(_) => request.workspace.as_ref(),
     }

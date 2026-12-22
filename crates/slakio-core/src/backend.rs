@@ -117,6 +117,10 @@ pub enum Command {
     /// The request's workspace's user groups (Slack's `usergroups.list`, without their members),
     /// read in the background: answered with [`Event::Groups`].
     Groups,
+    /// Who the people `who` of the request's workspace are, by id: those a conversation's loaded
+    /// messages mention, or who reacted to them, whom no one named yet. One request at most (the
+    /// first [`NAMES_MAX`]), in the background: answered with [`Event::Names`].
+    Names { who: Vec<crate::outgoing::Mentionable> },
     /// Add (`add`) or remove the user's own reaction `name` on the message at `ts` of
     /// `conversation` (a reply by its own `ts`) in the request's workspace, once: answered with
     /// [`Event::Reacted`], never `Failed`, and never sent again by the backend.
@@ -153,12 +157,16 @@ impl Command {
             | Command::Image { .. }
             | Command::Emoji
             | Command::Groups
+            | Command::Names { .. }
             | Command::Reread { .. }
             | Command::Recheck { .. } => false,
             Command::Save { .. } | Command::React { .. } | Command::Post(_) => true,
         }
     }
 }
+
+/// The most people one [`Command::Names`] asks for.
+pub const NAMES_MAX: usize = 80;
 
 /// A change to a saved item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,6 +369,11 @@ pub enum Event {
     Groups {
         groups: Vec<(String, crate::sanitize::Remote)>,
     },
+    /// The people a [`Command::Names`] asked for, as far as Slack named them (none when it could
+    /// not be asked).
+    Names {
+        users: Vec<User>,
+    },
     /// How a [`Command::React`] ended ([`Reacted`]). A write's only answer: it is never
     /// [`Event::Failed`], so nothing that asks again after a failure ever sees it.
     Reacted(Box<Reacted>),
@@ -419,6 +432,10 @@ pub enum Live {
     /// People of `workspace` who reacted to messages the UI was given, named after those came
     /// (a page never waits for them): added to what the UI knows, like a page's people.
     Named { workspace: WorkspaceId, users: Vec<User> },
+    /// People of `workspace` the local cache kept from earlier runs whom its boot does not list,
+    /// the one Slack named last first (never the backend's: the cache hands them on once a run,
+    /// after the first messages answered). Their names may be old: what this run learns of one goes before it.
+    Kept { workspace: WorkspaceId, users: Vec<User> },
     /// The own emoji of `workspace` changed (one added, removed or renamed): its list, when the
     /// UI has it, is patched in place ([`crate::images::emoji::apply`]), nothing asked.
     Emoji { workspace: WorkspaceId, change: crate::images::emoji::Change },

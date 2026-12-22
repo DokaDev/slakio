@@ -112,6 +112,13 @@ pub const MIGRATIONS: &[&str] = &[
     // 12: for a reply, the ts of its thread's own message (NULL: none, or not known); kept
     // before: none.
     "ALTER TABLE messages ADD COLUMN parent INTEGER;",
+    // 13: a person's real name and whether their account is deactivated (NULL: not known), and
+    // when Slack last named them (seconds since the Unix epoch), by which they are dropped; kept
+    // before: not known, and named now, so no one goes before their time.
+    "ALTER TABLE users ADD COLUMN real_name TEXT;
+     ALTER TABLE users ADD COLUMN deactivated INTEGER;
+     ALTER TABLE users ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0;
+     UPDATE users SET seen_at = CAST(strftime('%s', 'now') AS INTEGER);",
 ];
 
 /// Where a database stands against `migrations`.

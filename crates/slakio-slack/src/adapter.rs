@@ -43,6 +43,7 @@ use slakio_core::backend::{
     BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Page, Request, refused,
 };
 use slakio_core::model::{ConversationId, Message, Target, Ts, UserId};
+use slakio_core::outgoing::Mentionable;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -211,6 +212,15 @@ pub(crate) async fn reacted(client: &Client, ctx: &Session, tx: &mpsc::Sender<En
     }
 }
 
+/// The people `who` ([`Command::Names`]), as far as they are known or Slack names them: looked up
+/// as those who reacted are ([`crate::people`]: in the background share, each id once a session),
+/// by one request at most. One that failed names no one: nothing waits for it.
+async fn who_are(client: Arc<Client>, ctx: Arc<Session>, who: Vec<Mentionable>) -> Result<Event, SlackError> {
+    let ids: Vec<String> = who.iter().take(LOOKUP_BATCH).map(|w| w.id().as_str().to_string()).collect();
+    ctx.people.reactors(&client, &ids).await;
+    Ok(Event::Names { users: ctx.people.held(&ids) })
+}
+
 /// The conversation `command` reads, and the thread when it reads one, remembered as read this
 /// session.
 fn opened(session: &Session, command: &Command) {
@@ -313,6 +323,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             }
             // The user groups ([`crate::groups`]), on a task of their own.
             Command::Groups => _ = spawn_once(&mut tasks, tx, id, None, crate::groups::groups(client, ctx)),
+            Command::Names { who } => _ = spawn_once(&mut tasks, tx, id, None, who_are(client, ctx, who)),
             Command::React { conversation, ts, name, add } => {
                 react::spawn(&mut tasks, client, tx, id, (conversation, ts, name, add))
             }

@@ -2,7 +2,8 @@
 //! for so many days dropped, and the whole file under a size — dropping the conversations used
 //! longest ago first. A conversation in `protect` (shown in a pane, or asked for during this run)
 //! is never touched by any of the three. A thread kept is a place of its own
-//! ([`crate::messages`]): capped, aged and dropped as a conversation is.
+//! ([`crate::messages`]): capped, aged and dropped as a conversation is. The people kept from
+//! pages go once Slack has not named them for as many days ([`crate::people`]).
 
 use crate::codec::int;
 use crate::db::Store;
@@ -17,8 +18,16 @@ pub struct Caps {
     pub per_conversation: u32,
     /// The most bytes the database may use.
     pub max_bytes: u64,
-    /// A conversation not opened for this many days is dropped.
+    /// A conversation not opened for this many days is dropped, and so is a person Slack has not
+    /// named for as many.
     pub max_days: u32,
+}
+
+impl Caps {
+    /// The oldest time (seconds since the Unix epoch) at `now` that is not too old to be kept.
+    pub(crate) fn oldest(&self, now: u64) -> rusqlite::Result<i64> {
+        int(now.saturating_sub(u64::from(self.max_days) * 86_400))
+    }
 }
 
 impl Default for Caps {
@@ -98,7 +107,7 @@ impl Store {
             tx.execute("DELETE FROM seen WHERE workspace = ?1 AND conversation = ?2", params![k.0, k.1])?;
             Ok(n)
         };
-        let oldest = int(now.saturating_sub(u64::from(caps.max_days) * 86_400))?;
+        let oldest = caps.oldest(now)?;
         let mut st = tx.prepare(
             "SELECT workspace, conversation FROM seen WHERE at < ?1
              UNION SELECT DISTINCT workspace, conversation FROM messages m WHERE NOT EXISTS
@@ -143,6 +152,13 @@ impl Store {
             "DELETE FROM users WHERE ord IS NULL AND instr(id, '~') > 0 AND NOT EXISTS
                  (SELECT 1 FROM messages m WHERE m.workspace = users.workspace AND m.user = users.id)",
             [],
+        )?;
+        // A person Slack has not named for that long, unless the last boot lists them or a message
+        // kept is theirs.
+        tx.execute(
+            "DELETE FROM users WHERE ord IS NULL AND seen_at < ?1
+                 AND (workspace, id) NOT IN (SELECT workspace, user FROM messages)",
+            [oldest],
         )?;
         tx.commit()?;
         Ok(out)

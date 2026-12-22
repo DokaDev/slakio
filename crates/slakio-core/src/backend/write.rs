@@ -55,6 +55,7 @@ impl Capabilities {
             | Command::Image { .. }
             | Command::Emoji
             | Command::Groups
+            | Command::Names { .. }
             | Command::Reread { .. }
             | Command::Recheck { .. } => true,
             Command::Save { .. } => !self.read_only,

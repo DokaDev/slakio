@@ -1,19 +1,25 @@
 //! Whom the list offers, and in what order. It lists the people of the composer's workspace
-//! slakio knows in this run, whoever a message can mention ([`Mentionable`]), but the user,
-//! Slackbot, an account Slack says is deactivated, and whoever has no name left once it is
-//! sanitised. They are read once, when the list opens, so nothing that comes meanwhile moves a
-//! row under the hand; what is typed only leaves some out ([`find`]).
+//! slakio knows, in this run or kept from earlier ones ([`crate::app::model::Model::kept_people`]),
+//! whoever a message can mention ([`Mentionable`]), but the user, Slackbot, an account Slack says,
+//! or last said, is deactivated, and whoever has no name left once it is sanitised. They are read
+//! once, when the list opens, so nothing that comes meanwhile moves a row under the hand; what is
+//! typed only leaves some out ([`find`]).
 //!
 //! The order: how well a name fits, people before apps, then
 //!
 //! 1. in a thread's composer who wrote in it, in a DM or a group DM the people in it;
 //! 2. who wrote in the conversation, as far as it is loaded;
-//! 3. who has a DM with the user;
-//! 4. everyone else;
+//! 3. who reacted there, or is mentioned;
+//! 4. who has a DM with the user;
+//! 5. everyone else met in this run;
 //!
-//! the one heard of last first, then by name.
+//! the one heard of last first, then by name. **Whom only an earlier run met follows them all**,
+//! however well their name fits, the one Slack named last first: the more people are kept, the
+//! longer the list, but it starts as it would without them, and whoever it highlights by itself
+//! is the same. One kept whom the conversation names (3) is among its people.
 
 use super::matching::{Fit, fit};
+use super::names::named_by;
 use crate::app::App;
 use crate::text::{clip, folded};
 use slakio_core::model::{ConversationKind, Org, Target, Ts, User, UserId};
@@ -48,6 +54,8 @@ pub struct Person {
     /// Their name does not say who they are: someone else known goes by it, or it reads as a
     /// word that notifies everyone.
     pub ambiguous: bool,
+    /// Only an earlier run met them, and nothing in the conversation names them.
+    later: bool,
     /// Every name they are found by.
     names: Vec<String>,
 }
@@ -63,17 +71,20 @@ impl Person {
     }
 }
 
-/// What people are ordered by: apps last, the group they are in, the one heard of last first,
-/// their name, their id.
-type Order<'a> = (bool, u8, Reverse<Ts>, &'a str, &'a str);
+/// What people are ordered by: whom only an earlier run met last, before them apps, then the group
+/// they are in, the one heard of last first, their name, their id.
+type Order<'a> = (bool, bool, u8, Reverse<Ts>, &'a str, &'a str);
 
-/// Which of `people` the names of fit `query`, the better first, else in their order; at most
-/// [`FOUND_MAX`].
+/// The group of whom only an earlier run met.
+const LATER: u8 = 5;
+
+/// Which of `people` the names of fit `query`, the better first, else in their order; whom only
+/// an earlier run met after the others; at most [`FOUND_MAX`].
 pub fn find(people: &[Person], query: &str) -> Vec<(usize, Fit)> {
     let query = folded(query);
     let fits = |p: &Person| p.names.iter().filter_map(|n| fit(n, &query)).min();
     let mut found: Vec<(usize, Fit)> = people.iter().enumerate().filter_map(|(i, p)| Some((i, fits(p)?))).collect();
-    found.sort_by_key(|(_, fit)| *fit);
+    found.sort_by_key(|(i, fit)| (people[*i].later, *fit));
     found.truncate(FOUND_MAX);
     found
 }
@@ -96,16 +107,22 @@ fn shown(name: &Remote) -> String {
     if name.len() <= NAME_MAX { name.to_string() } else { clip(name, NAME_MAX) }
 }
 
+/// Person `id` may be offered: not the user (`me`) nor Slackbot.
+pub(super) fn offered(id: &UserId, me: Option<&UserId>) -> bool {
+    Some(id) != me && id.as_str() != SLACKBOT
+}
+
 impl App {
     /// Whom the list offers in `target`'s composer, in order.
     pub(super) fn people_to_mention(&self, target: &Target) -> Vec<Person> {
         let ws = target.workspace();
-        // Each with the name shown, and as names are compared.
-        let users: Vec<(&User, String, String)> = (self.model.people(ws))
-            .map(|u| {
+        // Each with where they are among the people kept, the name shown, and as names are compared.
+        let kept = self.model.kept_people(ws).enumerate().map(|(i, u)| (u, Some(i as u64)));
+        let users: Vec<(&User, Option<u64>, String, String)> = (self.model.people(ws).map(|u| (u, None)).chain(kept))
+            .map(|(u, kept)| {
                 let name = shown(&u.display_name);
                 let key = folded(&name);
-                (u, name, key)
+                (u, kept, name, key)
             })
             .collect();
         let mut named: HashMap<&str, usize> = HashMap::with_capacity(users.len());
@@ -114,14 +131,17 @@ impl App {
         }
         let me = self.model.me(ws);
         let places = Places::of(self, target);
-        let listed = |u: &User| Some(&u.id) != me && u.id.as_str() != SLACKBOT && u.deactivated != Some(true);
+        // What this run does not say of someone is as an earlier one knew it.
+        let before = |u: &User| self.model.kept(ws, &u.id);
+        let gone = |u: &User| u.deactivated.or_else(|| before(u)?.deactivated) == Some(true);
         let mut out: Vec<(Order, Person)> = (users.iter())
-            .filter(|(u, name, _)| listed(u) && !name.is_empty())
-            .filter_map(|(u, name, key)| {
+            .filter(|(u, _, name, _)| offered(&u.id, me) && !name.is_empty() && !gone(u))
+            .filter_map(|(u, kept, name, key)| {
                 let who = Mentionable::new(&u.id)?;
-                let (group, at) = places.of_person(&u.id);
+                let (group, at) = places.of_person(&u.id, *kept);
                 let handle = u.name.line().into_string();
-                let real = u.real_name.as_ref().map(shown).filter(|r| !r.is_empty());
+                let real = u.real_name.as_ref().or_else(|| before(u)?.real_name.as_ref());
+                let real = real.map(shown).filter(|r| !r.is_empty());
                 let real = real.map(|r| (folded(&r), r));
                 // One cut is found by all of it.
                 let whole = if name.len() < NAME_MAX { key.clone() } else { folded(u.display_name.line().as_str()) };
@@ -133,12 +153,13 @@ impl App {
                         || starts_with_broadcast(&format!("@{name}")),
                     app: u.bot,
                     external: matches!(u.org, Org::External(_)),
+                    later: group == LATER,
                     outsider: places.members.as_ref().is_some_and(|m| !m.contains(&u.id)),
                     names: names.into_iter().flatten().filter(|n| !n.is_empty()).collect(),
                     name: name.clone(),
                     handle,
                 };
-                Some(((u.bot, group, Reverse(at), key.as_str(), u.id.as_str()), person))
+                Some(((person.later, u.bot, group, Reverse(at), key.as_str(), u.id.as_str()), person))
             })
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -154,14 +175,17 @@ struct Places<'a> {
     thread: HashMap<&'a UserId, Ts>,
     /// Who wrote in the conversation, and when last.
     here: HashMap<&'a UserId, Ts>,
+    /// Who reacted there or in the thread, or is mentioned, and at which message last.
+    named: HashMap<&'a str, Ts>,
     /// Who has a DM with the user, and its newest message.
     dms: HashMap<&'a UserId, Ts>,
 }
 
 impl<'a> Places<'a> {
     fn of(app: &'a App, target: &Target) -> Self {
+        let loaded = |target: &Target| app.work.timelines.get(target).map_or(&[][..], |tl| tl.items.as_slice());
         let wrote = |target: &Target| {
-            let items = app.work.timelines.get(target).map_or(&[][..], |tl| tl.items.as_slice());
+            let items = loaded(target);
             let mut out: HashMap<&UserId, Ts> = HashMap::new();
             for m in items {
                 let at = out.entry(&m.user).or_insert(m.ts);
@@ -170,6 +194,14 @@ impl<'a> Places<'a> {
             out
         };
         let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
+        let whole = Target::Conversation { workspace, conversation };
+        let mut named: HashMap<&str, Ts> = HashMap::new();
+        for m in loaded(&whole).iter().chain(if *target == whole { &[] } else { loaded(target) }) {
+            for id in named_by(m) {
+                let at = named.entry(id).or_insert(m.ts);
+                *at = m.ts.max(*at);
+            }
+        }
         let thread = if matches!(target, Target::Thread { .. }) { wrote(target) } else { HashMap::new() };
         let members = app.model.target(target).and_then(|c| match &c.kind {
             ConversationKind::Dm { user } => Some(HashSet::from([user])),
@@ -183,11 +215,12 @@ impl<'a> Places<'a> {
                 _ => None,
             })
             .collect();
-        Self { members, thread, here: wrote(&Target::Conversation { workspace, conversation }), dms }
+        Self { members, thread, here: wrote(&whole), named, dms }
     }
 
-    /// The group person `id` is in, and when they were heard of last there.
-    fn of_person(&self, id: &UserId) -> (u8, Ts) {
+    /// The group person `id` is in, and when they were heard of last there; `kept`: where they are
+    /// among the people kept from earlier runs, the last heard of first.
+    fn of_person(&self, id: &UserId, kept: Option<u64>) -> (u8, Ts) {
         let here = self.here.get(id).copied();
         if let Some(at) = self.thread.get(id) {
             return (0, *at);
@@ -195,10 +228,9 @@ impl<'a> Places<'a> {
         if self.members.as_ref().is_some_and(|m| m.contains(id)) {
             return (0, here.unwrap_or_default());
         }
-        match (here, self.dms.get(id)) {
-            (Some(at), _) => (1, at),
-            (None, Some(at)) => (2, *at),
-            (None, None) => (3, Ts::default()),
-        }
+        let named = self.named.get(id.as_str()).map(|at| (2, *at));
+        let dm = || self.dms.get(id).map(|at| (3, *at));
+        let kept = || kept.map(|i| (LATER, Ts(u64::MAX - i)));
+        here.map(|at| (1, at)).or(named).or_else(dm).or_else(kept).unwrap_or((4, Ts::default()))
     }
 }

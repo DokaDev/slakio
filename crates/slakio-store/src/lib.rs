@@ -20,6 +20,7 @@ mod codec;
 pub mod db;
 pub mod layer;
 pub mod messages;
+pub mod people;
 pub mod prune;
 pub mod schema;
 pub mod snapshot;

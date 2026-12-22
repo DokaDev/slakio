@@ -227,6 +227,7 @@ impl App {
             Event::Emoji { emoji, truncated } => self.images.customs.answered(id, emoji, truncated),
             // A workspace's user groups: its text is drawn again with their handles.
             Event::Groups { groups } => self.model.groups.answered(id, groups),
+            Event::Names { users } => self.mention_names_answered(id, &users),
             Event::Image { bytes } => {
                 if let Some(job) = self.images.answered(id, bytes) {
                     self.effects.push(Effect::Decode(job));

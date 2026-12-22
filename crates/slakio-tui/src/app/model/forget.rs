@@ -26,6 +26,7 @@ impl Model {
         self.live.remove(ws);
         self.notices.forget(ws);
         self.groups.forget(ws);
+        self.kept.remove(ws);
         self.index_users();
     }
 }

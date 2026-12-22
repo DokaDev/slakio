@@ -60,18 +60,26 @@ impl Machine {
 
     /// The binary started, `#deploys` opened from the list, its composer written in.
     fn writing_in_deploys(&self) -> Option<Run> {
+        self.writing_in("deploys", 1, false)
+    }
+
+    /// Run `n` of the binary, keeping a cache or not, `#name` opened from the list and its
+    /// composer written in.
+    fn writing_in(&self, name: &str, n: usize, cache: bool) -> Option<Run> {
         let creds = format!("{}|{TOKEN}|{COOKIE}", self.world.snapshot().workspaces[0].id.as_str());
         let addr = self.fake.addr().to_string();
         let env = [("SLAKIO_TEST_CREDENTIALS", creds.as_str()), ("SLAKIO_TEST_SLACK_ADDR", addr.as_str())];
-        let config = self.dir.join("config-1.toml");
-        std::fs::write(&config, "icons = \"off\"\ncache = \"off\"\n").unwrap();
-        let mut run = Run::spawn(&self.dir, &config, &self.dir.join("typescript-1"), &env, (120, 40))?;
-        run.wait_for("the list", |t| t.contains("deploys"));
+        let config = self.dir.join(format!("config-{n}.toml"));
+        let cache = if cache { "on" } else { "off" };
+        std::fs::write(&config, format!("icons = \"off\"\ncache = \"{cache}\"\n")).unwrap();
+        let mut run = Run::spawn(&self.dir, &config, &self.dir.join(format!("typescript-{n}")), &env, (120, 40))?;
+        run.wait_for("the list", |t| t.contains(name) && !t.contains("cached"));
         let screen = run.output();
-        let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains("deploys")).expect("the row");
-        let (x, y) = (line[..line.find("deploys").unwrap()].chars().count() + 2, row + 1);
+        let (row, line) = screen.lines().enumerate().find(|(_, l)| l.contains(name)).expect("the row");
+        let (x, y) = (line[..line.find(name).unwrap()].chars().count() + 2, row + 1);
         run.type_bytes(format!("\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m").as_bytes());
-        run.wait_for("its first page", |t| t.contains("Message #deploys") && !t.contains("Loading"));
+        let composer = format!("Message #{name}");
+        run.wait_for("its first page", |t| t.contains(&composer) && !t.contains("Loading") && !t.contains("cached"));
         run.type_bytes(b"i");
         run.wait_for("writing", |t| t.contains("INSERT") && t.contains(EMPTY));
         Some(run)
@@ -243,5 +251,60 @@ fn a_syllable_and_its_enter_in_one_write_pick_whom_it_found() {
     wait_until("posted", || m.calls("chat.postMessage") == 1);
     assert_eq!(m.texts(), [format!("<@{}>", m.id(name))]);
     run.wait_for("in place", |t| t.contains(EMPTY) && !t.contains("Sending\u{2026}"));
+    leave(run);
+}
+
+/// Someone who wrote in `#backend` lately, and neither has a DM with the user nor is named in what
+/// `#deploys` shows: their name and handle.
+fn only_in_backend(world: &World) -> (String, String) {
+    let s = world.snapshot();
+    let ws = &s.workspaces[0];
+    let newest = |name: &str| world.history(&world.find(ws.id.as_str(), name).expect("listed").id, None, 28).0;
+    let deploys = newest("deploys");
+    let seen = |id: &str| {
+        let named = |m: &slakio_core::model::Message| {
+            m.user.as_str() == id
+                || m.text.unsanitized().contains(id)
+                || m.reactions.iter().any(|r| r.users.iter().any(|u| u.as_str() == id))
+        };
+        id == ws.me.as_str()
+            || deploys.iter().any(named)
+            || s.conversations.iter().any(|c| match &c.kind {
+                slakio_core::model::ConversationKind::Dm { user } => user.as_str() == id,
+                slakio_core::model::ConversationKind::GroupDm { users } => users.iter().any(|u| u.as_str() == id),
+                slakio_core::model::ConversationKind::Channel { .. } => false,
+            })
+    };
+    let wrote = newest("backend").into_iter().rev().map(|m| m.user).find(|u| !seen(u.as_str()));
+    let id = wrote.expect("someone who wrote in #backend only");
+    let u = s.users.iter().find(|u| u.workspace == ws.id && u.id == id).expect("listed");
+    (u.display_name.unsanitized().to_string(), u.name.unsanitized().to_string())
+}
+
+/// Whoever wrote in a conversation read in one run is offered in another one in the next, and
+/// their mention sent; without the cache nothing of them is left.
+#[test]
+fn someone_met_in_an_earlier_run_is_mentioned_in_the_next() {
+    let m = Machine::new("earlier-run");
+    let (name, handle) = only_in_backend(&m.world);
+    let Some(run) = m.writing_in("backend", 1, true) else { return };
+    leave(run);
+    let first: String = handle.chars().take(6).collect();
+
+    let mut run = m.writing_in("deploys", 2, true).expect("started before");
+    type_after(&mut run, "", &format!("@{first}"));
+    pick(&mut run, b"\t", &format!("@{name}"));
+    type_after(&mut run, &format!("@{name} "), "hi");
+    send_first(&mut run);
+    wait_until("the message", || !m.texts().is_empty());
+    assert_eq!(m.texts(), [format!("<@{}> hi", m.id(&name))]);
+    leave(run);
+
+    let mut run = m.writing_in("deploys", 3, false).expect("started before");
+    type_after(&mut run, "", &format!("@{handle}"));
+    run.wait_for("no one found", |t| t.contains("No one found") && !t.contains(PICK));
+    // Nothing left unsent, which quitting would ask about.
+    run.type_bytes(b"\x15");
+    run.wait_for("an empty composer", |t| t.contains(EMPTY));
     leave(run);
 }

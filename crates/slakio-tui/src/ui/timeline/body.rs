@@ -148,7 +148,7 @@ fn runs_of(
         Piece::User { id, marks, .. } => {
             let me = app.model.me(ws).is_some_and(|me| me.as_str() == id);
             let mut out = vec![(text, marked(t.mention(me), *marks))];
-            let user = app.model.named(ws, p).and_then(|_| app.model.user(ws, &slakio_core::model::UserId::new(id)));
+            let user = app.model.named(ws, p).and_then(|_| app.model.person(ws, &slakio_core::model::UserId::new(id)));
             if user.is_some_and(|u| u.bot) {
                 out.push((format!(" {}", app.i18n.label(slakio_core::i18n::Label::MessageApp)), t.faint()));
             }

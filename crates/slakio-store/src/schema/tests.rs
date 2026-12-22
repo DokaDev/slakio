@@ -236,3 +236,46 @@ fn a_message_kept_before_threads_were_kept_has_none() {
     let parent: Option<i64> = conn.query_row("SELECT parent FROM messages", [], |r| r.get(0)).unwrap();
     assert_eq!(parent, None);
 }
+
+/// A cache of the version before kept everyone its pages brought, with no word of when: no one is
+/// lost by the upgrade, nor by the first prune after it, and each goes in their time unless named
+/// again.
+#[test]
+fn everyone_kept_before_people_expired_stays_for_as_long_as_the_cache_keeps() {
+    use crate::db::Store;
+    use crate::testutil::scratch;
+    let dir = scratch("people-upgrade").join("cache");
+    let store = Store::open(&dir).unwrap().store;
+    let path = store.dir().join(crate::db::FILE);
+    drop(store);
+    std::fs::remove_file(&path).unwrap();
+    let mut conn = Connection::open(&path).unwrap();
+    migrate(&mut conn, &MIGRATIONS[..12]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO users (workspace, id, ord, name, display_name, org, bot, presence, avatar, avatar_guessed)
+             VALUES ('T1', 'U1', 0, 'ann', 'Ann', NULL, 0, 0, '', 1),
+                    ('T1', 'U2', NULL, 'minsu.k', 'Minsu Kim', 'T9', 0, 0, 'https://photos.example.com/x', 0);
+         INSERT INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited, files)
+             VALUES ('T1', 'C1', 1, 'U1', 'hi', NULL, NULL, '', 0, '');
+         INSERT INTO seen VALUES ('T1', 'C1', 1);",
+    )
+    .unwrap();
+    drop(conn);
+    let mut store = Store::open(&dir).unwrap().store;
+    assert_eq!(version(&store.conn).unwrap() as usize, MIGRATIONS.len());
+    let day = 86_400;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let (caps, ws) = (crate::prune::Caps::default(), slakio_core::model::WorkspaceId::new("T1"));
+    let kept = |store: &Store, now| -> Vec<String> {
+        store.people(&ws, caps, now).unwrap().iter().map(|u| u.display_name.unsanitized().to_string()).collect()
+    };
+    let rows = |store: &Store, table: &str| -> i64 {
+        store.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(kept(&store, now), ["Minsu Kim"], "offered from the first start on");
+    let open = std::collections::HashSet::from([crate::testutil::other("T1", "C1")]);
+    store.prune(caps, &open, now + 29 * day).unwrap();
+    assert_eq!((rows(&store, "users"), rows(&store, "messages")), (2, 1), "nothing is lost");
+    store.prune(caps, &open, now + 31 * day).unwrap();
+    assert_eq!(rows(&store, "users"), 1, "the one no boot lists and no message kept is by");
+}

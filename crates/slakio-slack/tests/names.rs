@@ -3,7 +3,8 @@
 //! reacted, after the page (which never waits for them), each id asked once a session.
 
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, Generation, Live, Request};
-use slakio_core::model::{ConversationKind, Target};
+use slakio_core::model::{ConversationKind, Target, UserId};
+use slakio_core::outgoing::Mentionable;
 use slakio_core::secret::Credentials;
 use slakio_fake::{FakeSlack, Fault};
 use slakio_slack::Client;
@@ -247,5 +248,68 @@ fn who_reacted_is_looked_up_after_the_page_the_first_three_of_a_reaction() {
         }
         let r = &page.messages[0].reactions[0];
         assert_eq!((r.count, r.users.len()), (5, 5), "everyone who reacted is kept, named or not");
+    });
+}
+
+/// People asked for by id (whom a conversation's messages mention): one request for as many as it
+/// holds, each id once a session whatever the answer, those known already with them.
+#[test]
+fn people_asked_for_by_id_are_named_by_one_request_at_most() {
+    rt().block_on(async {
+        let (world, fake) = (World::new(7), FakeSlack::start(World::new(7)).await.unwrap());
+        let (mut handle, before) = booted(&fake).await;
+        let known = lookups(&fake).concat().remove(0);
+        let ids = unasked(&world, &fake, 3);
+        let who = |ids: &[String]| ids.iter().map(|id| Mentionable::new(&UserId::new(id)).unwrap()).collect();
+        let named = |e: Envelope| {
+            let Event::Names { users } = e.event else { panic!("names") };
+            users.iter().map(|u| u.id.as_str().to_string()).collect::<HashSet<_>>()
+        };
+        let asked = [&ids[..], &["U0NOSUCH".to_string(), known.clone()]].concat();
+        ask(&handle, 2, Command::Names { who: who(&asked) });
+        let found = named(next(&mut handle).await);
+        assert_eq!(found, ids.iter().cloned().chain([known.clone()]).collect());
+        assert_eq!(lookups(&fake).len(), before + 1);
+        let last: HashSet<String> = lookups(&fake).pop().unwrap().into_iter().collect();
+        assert_eq!(last, ids.iter().cloned().chain(["U0NOSUCH".to_string()]).collect(), "not whoever is known");
+        // Again, one Slack does not know too: nothing more is asked.
+        ask(&handle, 3, Command::Names { who: who(&asked) });
+        assert_eq!(named(next(&mut handle).await).len(), 4);
+        assert_eq!(lookups(&fake).len(), before + 1);
+        // More than a request holds: one all the same.
+        let many: Vec<String> = (0..200).map(|i| format!("U0MANY{i:03}")).collect();
+        ask(&handle, 4, Command::Names { who: who(&many) });
+        assert!(named(next(&mut handle).await).is_empty());
+        assert_eq!((lookups(&fake).len(), lookups(&fake).pop().unwrap().len()), (before + 2, LOOKUP_BATCH));
+    });
+}
+
+/// They are asked for in the background share: with none left nothing is sent, which fails
+/// nothing, and what the user opens is still read. Nor does a page wait for their answer.
+#[test]
+fn people_asked_for_by_id_take_the_background_share_and_hold_back_no_page() {
+    rt().block_on(async {
+        let (world, fake) = (World::new(7), FakeSlack::start(World::new(7)).await.unwrap());
+        let who = vec![Mentionable::new(&UserId::new("U0SOMEONE")).unwrap()];
+        let limits = Limits { background_per_hour: 0, ..Limits::default() };
+        let governor = Governor::new(limits, Box::new(FakeClock::default()), true);
+        let client = Client::new(Credentials::new(TOKEN, "c"), Endpoints::local(fake.addr()).unwrap(), governor);
+        let mut handle = slakio_slack::serve(client);
+        ask(&handle, 1, Command::Boot);
+        while !matches!(next(&mut handle).await.event, Event::Booted(_)) {}
+        let before = lookups(&fake).len();
+        ask(&handle, 2, Command::Names { who: who.clone() });
+        assert_eq!(next(&mut handle).await.event, Event::Names { users: Vec::new() });
+        assert_eq!(lookups(&fake).len(), before);
+
+        let (mut handle, _) = booted(&fake).await;
+        fake.fail_next("users/info", Fault::Hang);
+        ask(&handle, 2, Command::Names { who });
+        let s = world.snapshot();
+        let dm = s.conversations.iter().find(|c| matches!(c.kind, ConversationKind::Dm { .. })).unwrap();
+        let target = Target::Conversation { workspace: dm.workspace.clone(), conversation: dm.id.clone() };
+        ask(&handle, 3, Command::History { target, before: None, limit: 28 });
+        let e = next(&mut handle).await;
+        assert!(e.generation == Generation(3) && matches!(e.event, Event::History(_)), "{e:?}");
     });
 }

@@ -103,6 +103,10 @@ impl Backend for DemoBackend {
             }
             // The demo's messages name no user group.
             Command::Groups => Event::Groups { groups: Vec::new() },
+            Command::Names { who } => {
+                let known = self.world.snapshot().users.iter();
+                Event::Names { users: known.filter(|u| who.iter().any(|w| *w.id() == u.id)).cloned().collect() }
+            }
             // Every download is answered as it is asked for: none is still on its way.
             Command::Cancel { request } => Event::Cancelled { request, stopping: false },
             // Kept in memory: nothing is sent anywhere.

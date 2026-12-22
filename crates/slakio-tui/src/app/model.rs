@@ -115,6 +115,8 @@ pub struct Model {
     gone_photos: Vec<String>,
     /// The workspaces' user groups' handles, as far as read.
     pub groups: mentions::Groups,
+    /// The people the local cache kept from earlier runs, by workspace.
+    kept: HashMap<WorkspaceId, kept::Kept>,
 }
 
 /// Whether anything may be sent.
@@ -146,6 +148,7 @@ impl Model {
             notices: activity::Notices::default(),
             gone_photos: Vec::new(),
             groups: mentions::Groups::default(),
+            kept: HashMap::new(),
         };
         m.index_users();
         m
@@ -183,6 +186,7 @@ impl Model {
             s.workspaces.push(at.map_or_else(placeholder, |at| Workspace { color, ..old.swap_remove(at) }));
         }
         self.notices.retain(|w| keep.contains(w));
+        self.kept.retain(|w, _| keep.contains(w));
         for set in [&mut self.fresh, &mut self.cached, &mut self.saved_unknown] {
             set.retain(|w| keep.contains(w));
         }
@@ -487,6 +491,7 @@ impl Model {
 pub mod activity;
 pub mod destination;
 mod forget;
+mod kept;
 mod mentions;
 mod people;
 pub use people::BOT_NAMES;

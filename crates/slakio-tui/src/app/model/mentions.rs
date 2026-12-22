@@ -32,7 +32,7 @@ impl Model {
             // mention: a sender could make it name anyone.
             Piece::User { id, .. } if id.contains('~') => None,
             Piece::User { id, .. } => {
-                self.user(ws, &UserId::new(id.as_str())).map(|u| u.display_name.line().into_string())
+                self.person(ws, &UserId::new(id.as_str())).map(|u| u.display_name.line().into_string())
             }
             Piece::Channel { id, .. } => {
                 let conversation = ConversationId::new(id.as_str());
