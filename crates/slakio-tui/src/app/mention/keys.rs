@@ -1,6 +1,6 @@
 //! The keys of the list of people, and what an `Enter` or `Tab` may pick ([`super`]'s table).
 
-use super::{List, SHOWN_FOR};
+use super::{Gone, List, SHOWN_FOR};
 use crate::app::App;
 use crate::app::burst::HELD_KEY;
 use crate::keymap::KeyChord;
@@ -63,12 +63,13 @@ impl App {
             return !pasted && self.mention_stops(now);
         };
         if list.found.is_empty() {
+            let word = list.word();
             if pasted {
                 // The new line leaves the word; an `Enter` right after it was meant for the list.
                 self.mention_leave(now);
                 return false;
             }
-            self.mention_no_one(now);
+            self.mention_no_one(Some(word), now);
             return true;
         }
         if self.mention_picks(now) {
@@ -78,7 +79,7 @@ impl App {
         let on = self.mention_highlights();
         // Told to choose already, and no one chosen: the text is meant as it is.
         if !on && !self.maybe_pasted_key() && self.mention_missed() {
-            self.mention_no_one(now);
+            self.mention_no_one(None, now);
             return true;
         }
         self.mention_miss();
@@ -93,11 +94,11 @@ impl App {
     /// before it, or the draft holds a word that an earlier one was meant to pick someone for.
     fn mention_stops(&mut self, now: Instant) -> bool {
         let here = self.work.focused().map(|p| &p.target);
-        let gone = self.mentions.gone.as_ref();
-        let just = gone.is_some_and(|(t, at)| Some(t) == here && now.saturating_duration_since(*at) < HELD_KEY);
-        let stops = just || self.mention_missed();
+        let just = |g: &Gone| Some(&g.target) == here && now.saturating_duration_since(g.at) < HELD_KEY;
+        let word = self.mentions.gone.take_if(|g| just(g)).map(|g| g.word);
+        let stops = word.is_some() || self.mention_missed();
         if stops {
-            self.mention_no_one(now);
+            self.mention_no_one(word, now);
         }
         stops
     }
@@ -112,9 +113,14 @@ impl App {
         stops
     }
 
-    /// The list goes, the text stays as typed: no one is mentioned by it, which is said once.
-    fn mention_no_one(&mut self, now: Instant) {
+    /// The list goes, the text stays as typed: no one is mentioned by it, which is said. A hand
+    /// that wrote on without a look at it may still mean `word`, the list's own.
+    fn mention_no_one(&mut self, word: Option<String>, now: Instant) {
         self.mention_keep_text();
+        if let (Some(word), Some(pane)) = (word, self.work.focused()) {
+            let target = pane.target.clone();
+            self.work.drafts.miss_said(&target, word);
+        }
         self.key_wrote(now);
         let sends = self.messages_allowed();
         self.info(Msg::Label(if sends { Label::MentionNoOne } else { Label::MentionNoOneOff }), now);
@@ -221,10 +227,28 @@ impl App {
         let Some(draft) = self.work.draft_mut() else { return };
         if draft.mention(at, person.who.clone(), &words) {
             let cursor = draft.cursor();
-            self.mentions.spaced = draft.text()[..cursor].ends_with(' ').then_some((target, cursor));
+            self.mentions.spaced = draft.text()[..cursor].ends_with(' ').then_some((target.clone(), cursor));
+            self.mentions.picked = Some((target, person.who.clone()));
+            self.info(Msg::MentionPicked { name: words.trim_start_matches('@').to_string() }, now);
         } else {
             self.warn(Msg::Label(Label::SendNoRoom), now);
         }
+    }
+
+    /// Notice `msg` as the status line shows it: the words about the last pick say what takes them
+    /// out from where the cursor is now, only whom once more is written, and nothing once they are
+    /// out of the draft (sent, deleted) or another one is written in.
+    pub(in crate::app) fn mention_words(&self, msg: Msg) -> Option<Msg> {
+        let Msg::MentionPicked { name } = msg else { return Some(msg) };
+        let (target, who) = self.mentions.picked.as_ref()?;
+        let draft = self.work.draft(self.work.focused().filter(|p| &p.target == target)?);
+        let (typed, cursor) = (draft.typed(), draft.cursor());
+        let end = typed.mentions().iter().rev().find(|m| &m.who == who)?.range().end;
+        Some(match typed.text().get(end..cursor) {
+            Some("") => Msg::MentionPickedOnce { name },
+            Some(" ") => Msg::MentionPicked { name },
+            _ => Msg::MentionPickedOnly { name },
+        })
     }
 
     /// Someone is highlighted: `Enter` picks them.

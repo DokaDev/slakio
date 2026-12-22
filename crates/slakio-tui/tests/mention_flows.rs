@@ -609,6 +609,197 @@ fn no_word_after_an_at_keeps_a_message_from_being_sent() {
     }
 }
 
+/// What `Enter` ends in, and how many of its presses that count it takes to send: someone chosen
+/// first, no one found, a name that hid the list, letters inside a name only, a pick.
+const ENDINGS: [(&str, usize); 5] =
+    [("cc @", 3), ("thanks @ally", 3), ("cc @nobodyatall", 2), ("cc @Minsu Kin", 2), ("thanks @minsu", 2)];
+
+fn with_sally() -> Scripted {
+    with_people(|people| vec![person(people, "U0SALLY", "sally", "Sally Yoo")], "backend")
+}
+
+/// `Enter` pressed `gap` ms after what came before, a frame drawn, the loop woken as it asked.
+fn tap(s: &mut Scripted, gap: u64) {
+    idle(s, gap);
+    read_after(s, 0, vec![key(KeyCode::Enter)]);
+}
+
+/// A hand that taps `Enter` gets the message out, however fast: every second press counts.
+#[test]
+fn tapping_enter_sends_in_the_end_and_once() {
+    for (text, counts) in ENDINGS {
+        for gap in [200, 300, 400, 650] {
+            let mut s = with_sally();
+            typed(&mut s, text);
+            let mut sent_at = None;
+            for press in 0..12 {
+                tap(&mut s, gap);
+                if sent_at.is_none() && !posts(&s).is_empty() {
+                    sent_at = Some(press);
+                }
+            }
+            assert_eq!(sent_at, Some(2 * (counts - 1)), "{text:?}, every {gap} ms");
+            assert_eq!(posts(&s).len(), 1, "{text:?}, every {gap} ms: once");
+            assert!(composer(&s).is_empty(), "{text:?}");
+        }
+    }
+}
+
+/// A key held down has one long gap, before its first repeat, then short ones: it never sends,
+/// and once let go, tapping does.
+#[test]
+fn a_held_enter_never_reads_as_tapping() {
+    for (text, _) in ENDINGS {
+        for first in [225, 400, 650] {
+            for repeat in [15, 30, 90] {
+                let mut s = with_sally();
+                typed(&mut s, text);
+                tap(&mut s, 80);
+                tap(&mut s, first);
+                for n in 0..(3000 / repeat) {
+                    // Now and then a slow connection holds a repeat back.
+                    tap(&mut s, if n % 20 == 10 { 200 } else { repeat });
+                }
+                assert!(posts(&s).is_empty(), "{text:?}, first repeat at {first} ms, then every {repeat} ms");
+                (0..6).for_each(|_| tap(&mut s, 300));
+                assert_eq!(posts(&s).len(), 1, "{text:?}: let go and tapped");
+            }
+        }
+    }
+}
+
+/// The question before a message to everyone keeps its own hold: tapping opens it, and never
+/// answers it.
+#[test]
+fn tapping_enter_never_answers_the_question_before_a_send() {
+    for gap in [200, 300, 400, 650] {
+        let mut s = writing("backend");
+        typed(&mut s, "@here look @minsu");
+        (0..16).for_each(|_| tap(&mut s, gap));
+        assert_eq!((s.d.app.question(), posts(&s).len()), (Some(Question::Broadcast), 0), "every {gap} ms");
+        idle(&mut s, 1000);
+        read_after(&mut s, 0, vec![key(KeyCode::Enter)]);
+        assert_eq!(posts(&s).len(), 1);
+    }
+}
+
+/// No one found, said, and written on without a look at it: said once more before it goes. Not
+/// when nothing was added, and not a third time.
+#[test]
+fn a_name_no_one_has_written_on_after_enter_is_said_once_more() {
+    // CHOE: no one of that name here.
+    for (text, shown) in [("cc @\u{CD5C}\u{BBFC}\u{D638}", true), ("cc @Minsu Kin", false)] {
+        let start = || {
+            let mut s = writing("backend");
+            typed(&mut s, text);
+            assert_eq!(s.d.app.mention_names().is_some(), shown);
+            enter(&mut s);
+            assert!(said(&s, Label::MentionNoOne) && posts(&s).is_empty());
+            s
+        };
+        let mut s = start();
+        typed(&mut s, " \u{D655}\u{C778} please");
+        s.d.now += Duration::from_secs(5);
+        s.d.app.on_tick(s.d.now);
+        enter(&mut s);
+        assert!(said(&s, Label::MentionNoOne) && posts(&s).is_empty(), "{text:?}: {}", s.d.status_line());
+        s.d.now += LATER;
+        enter(&mut s);
+        assert_eq!(sent_texts(&s), [format!("{text} \u{D655}\u{C778} please")]);
+        // More added after that: not said again.
+        let mut s = start();
+        typed(&mut s, " a");
+        enter(&mut s);
+        typed(&mut s, "b");
+        enter(&mut s);
+        assert_eq!(sent_texts(&s), [format!("{text} ab")]);
+        // Nothing added (a letter typed and taken back is nothing): the next one sends.
+        let mut s = start();
+        typed(&mut s, "x");
+        press(&mut s, "backspace");
+        enter(&mut s);
+        assert_eq!(sent_texts(&s), [text]);
+    }
+}
+
+/// A pick says whom it mentions and what takes them out, as it is from where the cursor is; then
+/// only whom, and nothing once they are gone.
+#[test]
+fn a_pick_says_whom_it_mentions_and_how_to_take_them_out() {
+    let picked = |by: &str| {
+        let mut s = writing("backend");
+        typed(&mut s, "cc @minsu");
+        press(&mut s, by);
+        s
+    };
+    let line = |s: &Scripted| s.d.status_line();
+    for by in ["enter", "tab"] {
+        let mut s = picked(by);
+        assert!(line(&s).contains("Mentioning Minsu Kim \u{B7} Backspace twice to remove"), "{by}: {}", line(&s));
+        press(&mut s, "backspace");
+        assert!(line(&s).contains("Mentioning Minsu Kim \u{B7} Backspace to remove"), "{by}: {}", line(&s));
+        press(&mut s, "backspace");
+        assert_eq!(composer(&s), "cc ", "as it said");
+        assert!(!line(&s).contains("Mentioning"), "{by}: {}", line(&s));
+    }
+    // Written on: only whom.
+    let mut s = picked("tab");
+    typed(&mut s, "ok");
+    assert!(line(&s).contains("Mentioning Minsu Kim") && !line(&s).contains("Backspace"), "{}", line(&s));
+    // Sent, or another conversation: nothing.
+    enter(&mut s);
+    assert!(posts(&s).len() == 1 && !line(&s).contains("Mentioning"), "{}", line(&s));
+    let mut s = picked("tab");
+    s.writing("deploys");
+    assert!(!line(&s).contains("Mentioning"), "{}", line(&s));
+    // A name someone else has too, with the handle; one that came with its last syllable too.
+    let mut s = with_people(more_kims, "backend");
+    typed(&mut s, "@");
+    read_after(&mut s, 80, vec![ch('\u{AE40}'), key(KeyCode::Enter)]);
+    idle(&mut s, 60);
+    let name = composer(&s).trim_start_matches('@').trim_end().to_string();
+    assert!(!name.is_empty() && line(&s).contains(&format!("Mentioning {name} \u{B7}")), "{}", line(&s));
+    let twin = |people: &[User]| vec![person(people, "U0MINSUX", "minsu.x", "Minsu Kim")];
+    let mut s = with_people(twin, "backend");
+    typed(&mut s, "@minsu.x");
+    press(&mut s, "tab");
+    assert!(line(&s).contains("Mentioning Minsu Kim (minsu.x) \u{B7} Backspace twice"), "{}", line(&s));
+    // Short of room it says who, handle and all, rather than how; a name too long is cut.
+    let two = |people: &[User]| {
+        let long = "Zq Minsu Kim of the Product Development Team and More";
+        vec![person(people, "U0MINSUX", "minsu.x", "Minsu Kim"), person(people, "U0LONG", "zq", long)]
+    };
+    for (query, name) in [("@minsu.x", "Mentioning Minsu Kim (minsu.x) "), ("@zq", "Mentioning Zq Minsu Kim of the ")] {
+        let mut s = with_people(two, "backend");
+        s.d.app.resize(80, 24);
+        typed(&mut s, query);
+        press(&mut s, "tab");
+        assert!(line(&s).contains(name) && !line(&s).contains("Backspace"), "{}", line(&s));
+    }
+    // In Korean, whole at 80 columns.
+    let mut s = picked("tab");
+    s.d.app.i18n = slakio_core::i18n::I18n::new(slakio_core::i18n::Lang::Ko);
+    s.d.app.resize(80, 24);
+    assert!(line(&s).contains("Minsu Kim \u{BA58}\u{C158} \u{B7} Backspace"), "{}", line(&s));
+    let words = s.d.app.i18n.msg(&slakio_core::i18n::Msg::MentionPicked { name: "Minsu Kim".to_string() });
+    assert!(line(&s).contains(&words.to_string()), "{}", line(&s));
+}
+
+/// A letter whose accent, or a syllable whose last jamo, is typed apart after a blank finds whom
+/// the whole one does.
+#[test]
+fn a_letter_typed_in_parts_after_a_blank_finds_the_same_people() {
+    // GANG as jamo; the name in syllables.
+    let two = |people: &[User]| {
+        vec![person(people, "U0ELAN", "z.elan", "Zkim \u{E9}lan"), person(people, "U0GANG", "z.gang", "Zkim \u{AC15}")]
+    };
+    for (query, who) in [("@zkim e\u{301}", "Zkim \u{E9}lan"), ("@zkim \u{1100}\u{1161}\u{11BC}", "Zkim \u{AC15}")] {
+        let mut s = with_people(two, "backend");
+        typed(&mut s, query);
+        assert_eq!(names(&s), [who], "{}", query.escape_unicode());
+    }
+}
+
 /// While nothing may be sent, the words do not promise that `Enter` sends.
 #[test]
 fn with_sending_off_no_one_found_does_not_say_that_enter_sends() {

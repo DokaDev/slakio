@@ -33,7 +33,15 @@ pub struct DraftStore {
     also: HashSet<Target>,
     /// The `@` word of a draft an `Enter` was meant to pick someone for and did not
     /// ([`super::mention`]).
-    missed: HashMap<Target, String>,
+    missed: HashMap<Target, Missed>,
+}
+
+/// An `@` word an `Enter` was meant to pick someone for, and did not.
+#[derive(Clone)]
+struct Missed {
+    word: String,
+    /// The draft when the status line said that it mentions no one, if it did.
+    said: Option<Typed>,
 }
 
 /// Where a thread's reply goes as well when its "Also send to" is on, as the row under its
@@ -104,15 +112,23 @@ impl DraftStore {
     /// An `Enter` or `Tab` was meant to pick someone for `word` (the `@` and what follows it) of
     /// `target`'s draft, and picked no one.
     pub fn miss(&mut self, target: &Target, word: String) {
-        self.missed.insert(target.clone(), word);
+        self.missed.insert(target.clone(), Missed { word, said: None });
+    }
+
+    /// [`DraftStore::miss`], and the status line says so of the draft as it is now: only once it
+    /// is written on is that worth saying again.
+    pub fn miss_said(&mut self, target: &Target, word: String) {
+        let said = Some(self.typed(target));
+        self.missed.insert(target.clone(), Missed { word, said });
     }
 
     /// `target`'s draft holds a word it was missed for ([`DraftStore::miss`]) still, no one
-    /// picked for it: told once, then forgotten.
+    /// picked for it, and this was not said of it as it is: told once, then forgotten.
     pub fn missed(&mut self, target: &Target) -> bool {
-        let Some(word) = self.missed.remove(target) else { return false };
-        let text = self.typed(target).blanked();
-        text.match_indices(&word).any(|(at, _)| word_may_begin(&text[..at]))
+        let Some(Missed { word, said }) = self.missed.remove(target) else { return false };
+        let now = self.typed(target);
+        let text = now.blanked();
+        said != Some(now) && text.match_indices(&word).any(|(at, _)| word_may_begin(&text[..at]))
     }
 
     /// The text of `target`'s draft is kept as it is typed, whatever it was missed for.

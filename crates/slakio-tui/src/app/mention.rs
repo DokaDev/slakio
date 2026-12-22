@@ -29,7 +29,11 @@
 //! held on ([`App::key_wrote`]), so a held `Enter` does nothing more. A word it was meant for and
 //! picked no one ([`super::drafts::DraftStore::miss`]) is not forgotten, however long is typed
 //! on: while the draft has it still, the next `Enter` (or click on Send) that would send says
-//! once that no one is mentioned, and only the one after that sends.
+//! once that no one is mentioned, and only the one after that sends. So it does for a word the
+//! list said that of already, once the draft is written on.
+//!
+//! A pick says for a moment whom it mentions and how to take them out ([`App::mention_words`]):
+//! after one syllable the one on top may be someone else than meant.
 //!
 //! The list goes for good once someone is picked, it is closed, or the cursor leaves the word.
 //! Once a blank follows a name no one has, or after [`QUERY_MAX`] characters, it hides and
@@ -50,9 +54,10 @@ pub(crate) use view::{GAP, MentionView};
 
 use super::{App, Layer};
 use crate::keymap::Ctx;
+use crate::text::folded;
 use matching::Fit;
 use slakio_core::model::Target;
-use slakio_core::outgoing::{in_code, starts_with_broadcast, word_may_begin};
+use slakio_core::outgoing::{Mentionable, in_code, starts_with_broadcast, word_may_begin};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -66,13 +71,22 @@ const QUERY_MAX: usize = 40;
 #[derive(Default)]
 pub(crate) struct Mentions {
     list: Option<List>,
-    /// Where and when a list went without a pick as its word was typed, until an `Enter`.
-    gone: Option<(Target, Instant)>,
+    /// The list that went last without a pick as its word was typed, until an `Enter`.
+    gone: Option<Gone>,
+    /// Whom the last pick put in which draft, for the words about it ([`App::mention_words`]).
+    picked: Option<(Target, Mentionable)>,
     /// The draft someone was just picked in and the cursor after the blank put after them: a blank
     /// typed there next is that one.
     spaced: Option<(Target, usize)>,
     /// How many times people were searched.
     searches: u64,
+}
+
+/// A list that went: over which composer, when, and the word it was for.
+struct Gone {
+    target: Target,
+    at: Instant,
+    word: String,
 }
 
 /// An open list.
@@ -106,9 +120,11 @@ impl List {
     /// Search for `query`; `true` when people were looked through. Whoever is highlighted by hand
     /// stays so while found; else the first one, if a name of theirs begins so.
     fn search(&mut self, query: String) -> bool {
-        // Typed on after a blank and no one found, it finds no one either; nor does one too long.
-        let none = self.found.is_empty() && self.query.contains(char::is_whitespace) && query.starts_with(&self.query);
-        let looks = !none && query.chars().count() <= QUERY_MAX;
+        // Typed on after a blank and no one found, it finds no one either (compared as names are:
+        // a mark typed apart changes the letter before it); nor does one too long.
+        let longer = |query: &str| folded(query).starts_with(&folded(&self.query));
+        let none = || self.found.is_empty() && self.query.contains(char::is_whitespace) && longer(&query);
+        let looks = query.chars().count() <= QUERY_MAX && !none();
         self.found = if looks { rank::find(&self.people, &query) } else { Vec::new() };
         self.by_hand &= self.on.is_some_and(|on| self.found.iter().any(|(i, _)| *i == on));
         if !self.by_hand {
@@ -149,6 +165,11 @@ impl List {
     /// The `@` and what is typed after it.
     fn word(&self) -> String {
         format!("@{}", self.query)
+    }
+
+    /// It went at `now`.
+    fn gone(&self, now: Instant) -> Gone {
+        Gone { target: self.target.clone(), at: now, word: self.word() }
     }
 }
 
@@ -222,7 +243,7 @@ impl App {
     /// may have been meant for the `Enter` that comes next; when one hid before is remembered.
     fn mention_leave(&mut self, now: Instant) {
         if let Some(list) = self.mentions.list.take().filter(|l| !l.hidden && !l.query.is_empty()) {
-            self.mentions.gone = Some((list.target, now));
+            self.mentions.gone = Some(list.gone(now));
         }
     }
 
@@ -252,7 +273,7 @@ impl App {
             self.mentions.gone = None;
         }
         if went && !starts_with_broadcast(&list.word()) {
-            self.mentions.gone = Some((list.target.clone(), now));
+            self.mentions.gone = Some(list.gone(now));
         }
         if !drawn {
             self.mentions.list = None;
