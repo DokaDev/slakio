@@ -33,6 +33,12 @@ pub fn get(name: &str) -> Option<&'static str> {
     Some(skin.and_then(|s| e.with_skin_tone(s)).unwrap_or(e).as_str())
 }
 
+/// Emoji `e` in skin tone `n` (`2` to `6`, as Slack counts them), if it takes one.
+pub fn toned(e: &str, n: &str) -> Option<&'static str> {
+    let skin = tone(&format!("skin-tone-{n}"))?;
+    Some(emojis::iter().find(|x| x.as_str() == e)?.with_skin_tone(skin)?.as_str())
+}
+
 /// `text` with every `:name:` (and a `:skin-tone-N:` right after it) of a standard emoji drawn
 /// as the emoji; anything else is left as it is.
 pub fn replace(text: &str) -> String {

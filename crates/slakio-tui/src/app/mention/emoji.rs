@@ -2,20 +2,24 @@
 //!
 //! It opens for a typed `:` at the start of the text, after a blank, an opening bracket or an
 //! emoji, outside code, once what follows it finds an emoji: two characters, or one Hangul
-//! syllable ([`complete`]). So `10:30`, `https://` and `:)` list nothing. It takes Slack's names,
+//! syllable that is an emoji's name by itself ([`complete`]). So `10:30`, `https://` and `:)` list nothing. It takes Slack's names,
 //! the Korean ones and the workspace's own, the ones the user reacts with most first. It has no
 //! box that says nothing is found: it goes, and is back when what is typed finds something again.
 //!
 //! | Key | One highlighted | None highlighted (the letters are only inside names) |
 //! |---|---|---|
-//! | `Enter` | picks it | sends, as with no list |
+//! | `Enter` | picks it, once seen or meant (below) | sends, as with no list |
 //! | `Tab` | picks it | highlights the first |
 //! | `Up`, `Down` | highlights another | highlights the first |
 //! | `Esc`, `Ctrl+C` | closes it, the text stays | the same |
 //! | `:` | after a whole name: that emoji, no pick needed | the same |
 //!
-//! An emoji notifies no one, so it does without what keeps `@` from the wrong person: a key picks
-//! at once, whatever the last frame showed (the last syllable may come with it); an `Enter` after
+//! **An `Enter` picks what has been highlighted on screen for a moment ([`SEEN_FOR`]), what a hand highlighted, or
+//! what is typed whole**: a name, or an everyday word for it. An input method hands over the last
+//! syllable with the `Enter`: another word was not seen as an emoji, and is sent as the text it is.
+//!
+//! An emoji notifies no one, so it does without the rest of what keeps `@` from the wrong person: no
+//! key is kept for a frame to come, and `Tab` picks at once; an `Enter` after
 //! the list went, or with none highlighted, is the composer's; nothing is said of a word that
 //! picked none; a press outside closes the list and does what it does there. Shared with `@`: input
 //! that may be pasted opens none, an `Enter` in pasted text is a new line, and the `Enter` that
@@ -37,8 +41,13 @@ use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::WorkspaceId;
 use slakio_core::outgoing::in_code;
 use slakio_core::sanitize::sanitize_composer;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
+
+/// How long an emoji must have been drawn highlighted for an `Enter` to pick it, unless its name was
+/// typed whole: longer than an input method or a rolling hand takes from the last letter to the key,
+/// shorter than a fast hand's next key.
+const SEEN_FOR: Duration = Duration::from_millis(60);
 
 /// An emoji's `:` may stand right after `before`: at the start, after a blank, an opening bracket
 /// or an emoji. Not after other symbols, as `@` may: a colon follows many of them in plain text
@@ -57,16 +66,11 @@ fn character(name: &str) -> Option<&'static str> {
     emoji::get(name).filter(|e| sanitize_composer(e).as_str() == *e)
 }
 
-/// What the text gets for emoji `name`.
-fn written(name: &str) -> String {
-    character(name).map_or_else(|| format!(":{name}:"), str::to_string)
-}
-
 impl App {
     /// A `:` was typed at byte `at` of the active pane's draft, at `now`: it completes the whole
     /// name typed before it, or begins one.
     pub(in crate::app) fn emoji_colon(&mut self, at: usize, now: Instant) {
-        if self.emoji_completed(at) || self.maybe_pasted_key() {
+        if self.emoji_completed(at, now) || self.maybe_pasted_key() {
             return;
         }
         let Some(pane) = self.work.focused() else { return };
@@ -86,32 +90,54 @@ impl App {
 
     /// The `:` typed at byte `at` ends a whole name that the list is for: `true`, and a standard
     /// emoji's character stands in its place. A name of the workspace's own is written already.
-    fn emoji_completed(&mut self, at: usize) -> bool {
+    fn emoji_completed(&mut self, at: usize, now: Instant) -> bool {
         let Some(list) = self.mentions.list.as_ref().filter(|l| l.is_emoji() && l.at < at) else { return false };
         let from = list.at;
         let here = self.work.focused().filter(|p| p.target == list.target);
         let typed = here.and_then(|p| self.work.draft(p).text().get(from + 1..at)).filter(|t| *t == list.query);
         let Some(query) = typed.filter(|t| !t.is_empty()) else { return false };
         let ws = list.target.workspace();
-        // The one Slack knows by that name; else, for another whole name, the one highlighted.
+        if let Some(tone) = query.strip_prefix("skin-tone-") {
+            // Slack writes a tone as a name of its own, right after the emoji.
+            let before = here.map_or("", |p| &self.work.draft(p).text()[..from]);
+            let last = before.graphemes(true).next_back().unwrap_or_default();
+            let Some(toned) = emoji::toned(last, tone) else { return false };
+            let from = from - last.len();
+            return self.emoji_put(from, toned, now);
+        }
+        // The one Slack knows by that name; else the one another name or a keyword whole is for: the
+        // one highlighted by hand among them, or the first.
         let by_slack = emoji::get(query).is_some() || self.images.customs.has(ws, query);
         let name = by_slack.then(|| query.to_string()).or_else(|| {
-            let whole = self.emoji_found(ws, query).iter().any(|h| h.0 == WHOLE);
-            list.on.filter(|_| whole).and_then(|on| list.emoji().get(on)).map(|i| i.name.clone())
+            let chosen = list.on.filter(|_| list.by_hand).and_then(|on| list.emoji().get(on)).map(|i| &i.name);
+            let whole: Vec<Hit> = self.emoji_found(ws, query).into_iter().filter(|h| h.0 <= WHOLE).collect();
+            whole.iter().find(|h| Some(&h.1) == chosen).or(whole.first()).map(|h| h.1.clone())
         });
-        let Some(name) = name else { return false };
+        let Some(text) = name.map(|n| self.emoji_text(ws, &n)) else { return false };
+        self.emoji_put(from, &text, now)
+    }
+
+    /// The list goes, and `text` takes the place of the draft's from byte `from` to the cursor.
+    fn emoji_put(&mut self, from: usize, text: &str, now: Instant) -> bool {
         self.mention_close();
-        if let Some(draft) = self.work.draft_mut() {
-            draft.complete(from, &written(&name), false);
+        if self.work.draft_mut().is_some_and(|draft| !draft.complete(from, text, false)) {
+            self.warn(Msg::Label(Label::SendNoRoom), now);
         }
         true
+    }
+
+    /// What the text gets for emoji `name` of workspace `ws`: a name of its own as such, though a
+    /// standard emoji goes by it elsewhere (Slack calls that one something else).
+    fn emoji_text(&self, ws: &WorkspaceId, name: &str) -> String {
+        let standard = character(name).filter(|_| !self.images.customs.has(ws, name));
+        standard.map_or_else(|| format!(":{name}:"), str::to_string)
     }
 
     /// The emoji `query` finds in workspace `ws`, the better first.
     fn emoji_found(&self, ws: &WorkspaceId, query: &str) -> Vec<Hit> {
         let names = self.images.customs.names(ws).unwrap_or_default();
         let mut found = complete(query, &names, &self.frequent_emoji_held(ws, MAX));
-        found.retain(|h| emoji::get(&h.1).is_none() || character(&h.1).is_some());
+        found.retain(|h| emoji::get(&h.1).is_none() || character(&h.1).is_some() || names.contains(&h.1.as_str()));
         found
     }
 
@@ -147,7 +173,8 @@ impl App {
         if pasted {
             return false;
         }
-        if !self.mention_highlights() {
+        let sure = self.mention_shown().is_some_and(|l| l.sure || l.by_hand);
+        if !self.mention_highlights() || !(sure || self.mention_shown_for(SEEN_FOR, now)) {
             return self.mention_stops(now);
         }
         self.emoji_pick_highlighted(now);
@@ -176,8 +203,10 @@ impl App {
     /// Pick emoji `i` of the list: it takes the place of the `:` and what is typed after it, and
     /// the list goes.
     pub(super) fn emoji_pick_offered(&mut self, i: usize, now: Instant) {
-        let picked =
-            self.mentions.list.as_ref().and_then(|l| Some((l.target.clone(), l.at, written(&l.emoji().get(i)?.name))));
+        let picked = self.mentions.list.as_ref().and_then(|l| {
+            let text = self.emoji_text(l.target.workspace(), &l.emoji().get(i)?.name);
+            Some((l.target.clone(), l.at, text))
+        });
         self.mention_close();
         let (Some((target, at, text)), Some(draft)) = (picked, self.work.draft_mut()) else { return };
         if draft.complete(at, &text, true) {

@@ -74,22 +74,36 @@ fn a_whole_name_comes_first_then_those_used_often_then_the_closer_fit() {
     assert!(at("earth_asia") < at("heart_eyes") && at("heart_eyes") < at("heart"), "{found:?}");
 }
 
-/// U+C5C4 EOM, U+C9C0 JI is a keyword of the thumb down and a word of the name of the thumb up;
-/// U+D558 HA, U+D2B8 TEU one of the heart suit and a word of the name of the red heart.
+/// The everyday words come first, then the emoji whose own name it is, then its keywords: both here
+/// and in the reaction picker.
 #[test]
-fn a_korean_word_finds_the_one_used_often_before_one_it_is_a_keyword_of() {
-    assert_eq!(completed("\u{C5C4}\u{C9C0}", &[], &["+1"])[0], "+1");
-    assert_eq!(completed("\u{D558}\u{D2B8}", &[], &["heart"])[0], "heart");
+fn a_korean_word_finds_the_emoji_a_person_expects() {
+    // EOM JI, HWAG IN, CHUG HA, HA TEU, POG JUG (words); BYEOL, LO KES (own names, whichever was used often).
+    let cases = [
+        ("\u{C5C4}\u{C9C0}", "+1"),
+        ("\u{D655}\u{C778}", "white_check_mark"),
+        ("\u{CD95}\u{D558}", "tada"),
+        ("\u{D558}\u{D2B8}", "heart"),
+        ("\u{D3ED}\u{C8FD}", "tada"),
+        ("\u{BCC4}", "star"),
+        ("\u{B85C}\u{CF13}", "rocket"),
+    ];
+    for (word, name) in cases {
+        assert_eq!(completed(word, &[], &["dizzy", "gift", "man_astronaut"])[0], name, "{word}");
+        assert_eq!(search(word, &[])[0].0, name, "{word} in the picker");
+    }
     assert_eq!(
         completed("\u{C5C4}\u{C9C0}", &["\u{C5C4}\u{C9C0}"], &["+1"])[0],
         "\u{C5C4}\u{C9C0}",
         "a name of its own"
     );
+    // What an everyday word begins with finds it too: HWA I of HWA I TING.
+    assert_eq!(completed("\u{D654}\u{C774}", &[], &["muscle"])[0], "muscle");
 }
 
 #[test]
 fn text_that_only_looks_like_a_name_completes_to_nothing() {
-    for q in ["", "a", "30", "00", "-D", "-", "+", "_a", "\u{314B}"] {
+    for q in ["", "a", "30", "00", "-D", "-", "+", "_a", "\u{314B}", "\u{B098}", "\u{D558}"] {
         assert_eq!(completed(q, &[], &[]), [""; 0], "{q}");
     }
     assert!(!completed("da", &[], &[]).contains(&"tada".to_string()), "two letters inside a word");

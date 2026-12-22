@@ -26,6 +26,8 @@ use terminal::{drawn, terminal_differs};
 
 /// Longer than a held key.
 const LATER: Duration = Duration::from_secs(1);
+/// U+BD88 BUL: fire.
+const BUL: &str = "\u{BD88}";
 const TADA: &str = "\u{1F389}";
 const HEART: &str = "\u{2764}\u{FE0F}";
 /// U+D558 HA, U+D2B8 TEU: heart.
@@ -72,7 +74,10 @@ fn it_opens_at_a_word_s_start_after_two_characters_or_one_syllable() {
         assert!(on(&s).is_some_and(|n| n.starts_with("ta")), "after {before:?}: {:?}", listed(&s));
         press(&mut s, "backspace backspace");
         typed(&mut s, "\u{D558}");
-        assert!(on(&s).is_some(), "one syllable after {before:?}");
+        assert_eq!(listed(&s), None, "a syllable that only begins names");
+        press(&mut s, "backspace");
+        typed(&mut s, BUL);
+        assert_eq!(on(&s).as_deref(), Some("fire"), "one that is a name, after {before:?}");
     }
     for before in ["a", "1", "\u{D655}\u{C778}", ":", "\"", ")", "/", "`", "``` ", "x_"] {
         let mut s = writing("backend");
@@ -164,24 +169,72 @@ fn a_held_enter_picks_once_and_never_sends() {
     assert_eq!(sent_texts(&s), [TADA]);
 }
 
-/// An input method hands over the last syllable with its `Enter`, in either order, also the only
-/// one: the emoji it finds is picked, seen or not.
+/// An input method hands over the last syllable with its `Enter`, in either order, or just before
+/// it. A whole name or an everyday word is picked; a word that only begins one, or is a keyword, was
+/// never seen as an emoji and goes out as the text it is.
 #[test]
-fn an_enter_that_comes_with_a_syllable_picks_what_it_finds() {
-    for (before, last) in [(":", '\u{D558}'), (":\u{D558}", '\u{D2B8}')] {
-        for enter_first in [false, true] {
+fn an_enter_that_comes_with_the_last_syllable_picks_only_a_whole_name() {
+    // (typed before, the last syllable, what it becomes): BUL fire, BYEOL star, HA TEU heart, HWAG IN
+    // check mark, KEO PI coffee, PA I TING muscle; then NA and JEON CHE, of a label, UL NEUN.
+    let cases = [
+        ("ok :", '\u{BD88}', Some("\u{1F525}")),
+        (":", '\u{BCC4}', Some("\u{2B50}")),
+        (":\u{D558}", '\u{D2B8}', Some(HEART)),
+        (":\u{D655}", '\u{C778}', Some("\u{2705}")),
+        (":\u{CEE4}", '\u{D53C}', Some("\u{2615}")),
+        (":\u{D30C}\u{C774}", '\u{D305}', Some("\u{1F4AA}")),
+        ("\u{B2F4}\u{B2F9} :", '\u{B098}', None),
+        ("\u{B2F4}\u{B2F9} :\u{C804}", '\u{CCB4}', None),
+        (":\u{C6B0}", '\u{B294}', None),
+    ];
+    for (before, last, want) in cases {
+        for gap in [None, Some(0), Some(5), Some(20), Some(45)] {
             let mut s = writing("backend");
             typed(&mut s, before);
-            let mut keys = vec![ch(last), key(KeyCode::Enter)];
-            if enter_first {
-                keys.reverse();
+            match gap {
+                None => read_after(&mut s, 200, vec![key(KeyCode::Enter), ch(last)]),
+                Some(0) => read_after(&mut s, 200, vec![ch(last), key(KeyCode::Enter)]),
+                Some(ms) => {
+                    read_after(&mut s, 200, vec![ch(last)]);
+                    read_after(&mut s, ms, vec![key(KeyCode::Enter)]);
+                }
             }
-            read_after(&mut s, 200, keys);
             idle(&mut s, 300);
-            assert!(!composer(&s).contains([':', last]) && composer(&s).ends_with(' '), "{:?}", composer(&s));
-            assert!(posts(&s).is_empty());
+            let what = format!("{before}{last}, {gap:?} ms apart");
+            let start = &before[..before.find(':').unwrap()];
+            match want {
+                Some(emoji) => {
+                    assert_eq!((composer(&s), posts(&s).len()), (format!("{start}{emoji} "), 0), "{what}");
+                }
+                None => assert_eq!(sent_texts(&s), [format!("{before}{last}")], "{what}"),
+            }
         }
     }
+}
+
+/// Seen on screen, also under another letter, an emoji is picked by the `Enter` as it was.
+#[test]
+fn an_enter_on_an_emoji_seen_picks_it() {
+    let mut s = writing("backend");
+    typed(&mut s, "\u{B2F4}\u{B2F9} :\u{C804}\u{CCB4}");
+    let top = on(&s).expect("highlighted");
+    s.d.now += Duration::from_millis(80);
+    enter(&mut s);
+    assert!(posts(&s).is_empty() && composer(&s).contains(slakio_tui::emoji::get(&top).unwrap()));
+    // On top before the last letter too: it need not wait again.
+    let mut s = writing("backend");
+    typed(&mut s, ":hea");
+    let top = on(&s);
+    s.d.now += Duration::from_millis(100);
+    read_after(&mut s, 5, vec![ch('r'), key(KeyCode::Enter)]);
+    assert_eq!(top.as_deref(), Some("heart"));
+    assert_eq!((composer(&s), posts(&s).len()), (format!("{HEART} "), 0));
+    // One a hand chose is meant, however soon the `Enter` comes.
+    let mut s = writing("backend");
+    typed(&mut s, ":hea");
+    read_after(&mut s, 100, vec![key(KeyCode::Down)]);
+    read_after(&mut s, 5, vec![key(KeyCode::Enter)]);
+    assert!(posts(&s).is_empty() && composer(&s).ends_with(' '));
 }
 
 #[test]
@@ -207,6 +260,13 @@ fn a_closing_colon_completes_a_whole_name() {
         enter(&mut s);
         assert_eq!(sent_texts(&s), [want]);
     }
+    // A tone goes with the emoji before it, where that takes one.
+    for (text, want) in [(":+1::skin-tone-3:", "\u{1F44D}\u{1F3FC}"), (":tada::skin-tone-3:", "\u{1F389}:skin-tone-3:")]
+    {
+        let mut s = writing("backend");
+        typed(&mut s, text);
+        assert_eq!(composer(&s), want);
+    }
     // A Korean name whole gives the emoji on top, or the one chosen.
     let mut s = writing("backend");
     typed(&mut s, &format!(":{HA_TEU}"));
@@ -229,14 +289,15 @@ fn the_workspace_s_own_are_found_and_go_in_by_name() {
     own(&mut s, &["tada-dance", NEULBO, "party_tango"]);
     typed(&mut s, "da-");
     assert_eq!(listed(&s), Some((vec!["tada-dance".into()], Some("tada-dance".into()))));
+    s.d.now += LATER;
     enter(&mut s);
     assert_eq!(composer(&s), ":tada-dance: ");
     typed(&mut s, ":tango");
     assert_eq!(on(&s).as_deref(), Some("party_tango"), "by a word of it");
     press(&mut s, "tab");
-    typed(&mut s, ":\u{B298}");
+    typed(&mut s, &format!(":{NEULBO}"));
     assert_eq!(on(&s).as_deref(), Some(NEULBO));
-    typed(&mut s, "\u{BCF4}:");
+    typed(&mut s, ":");
     assert_eq!((composer(&s), listed(&s)), (format!(":tada-dance: :party_tango: :{NEULBO}:"), None));
     enter(&mut s);
     assert_eq!(sent_texts(&s), [format!(":tada-dance: :party_tango: :{NEULBO}:")]);
@@ -252,8 +313,16 @@ fn the_workspace_s_own_join_a_list_that_found_nothing_when_they_come() {
     assert_eq!((listed(&s), asked(&mut s)), (None, 1));
     own(&mut s, &["zq-party"]);
     assert_eq!(on(&s).as_deref(), Some("zq-party"));
+    s.d.now += LATER;
     enter(&mut s);
     assert_eq!((composer(&s).as_str(), posts(&s).len()), (":zq-party: ", 0));
+    // An `Enter` meant to send the text, just as they come, sends it.
+    let mut s = writing("backend");
+    typed(&mut s, "ok :zq");
+    asked(&mut s);
+    own(&mut s, &["zq-party"]);
+    read_after(&mut s, 3, vec![key(KeyCode::Enter)]);
+    assert_eq!(sent_texts(&s), ["ok :zq"]);
     let mut s = writing("backend");
     typed(&mut s, ":tad");
     let before = listed(&s);
@@ -268,6 +337,27 @@ fn the_workspace_s_own_join_a_list_that_found_nothing_when_they_come() {
     asked(&mut s);
     own(&mut s, &["zq-party"]);
     assert_eq!(listed(&s), None);
+}
+
+/// A name gemoji gives a standard emoji Slack calls otherwise is free for a workspace's own.
+#[test]
+fn the_workspace_s_own_goes_in_by_name_though_a_standard_emoji_has_it_elsewhere() {
+    for name in ["facepalm", "robot", "metal", "pen", "gb"] {
+        for how in ["enter", ":"] {
+            let mut s = writing("backend");
+            typed(&mut s, ":zq ");
+            asked(&mut s);
+            own(&mut s, &[name]);
+            press(&mut s, "ctrl+u");
+            typed(&mut s, &format!(":{name}"));
+            if how == ":" {
+                typed(&mut s, ":")
+            } else {
+                press(&mut s, how)
+            }
+            assert_eq!(composer(&s).trim_end(), format!(":{name}:"), "{how}");
+        }
+    }
 }
 
 #[test]

@@ -1,9 +1,10 @@
-//! The mouse over the list of people. A click picks whom it is pressed and let go on, by a hand:
+//! The mouse over the list of people, or of emoji. A click picks whom it is pressed and let go on, by a hand:
 //! only once the same people have been on the same rows for [`LINK_SETTLE`] before the press,
 //! and with the release read apart from it ([`App::released_apart`]); a press sooner only
 //! highlights them. The wheel over the list scrolls it, whoever is highlighted staying so (a
 //! trackpad still coasting when it opens chooses no one). A press outside only closes it, and
-//! presses nothing under it; on a Send button it says so.
+//! presses nothing under it; on a Send button it says so. Beside a list of emoji it also does what
+//! it does there.
 
 use super::view::MentionView;
 use crate::app::App;

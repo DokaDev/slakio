@@ -22,7 +22,7 @@ fn main() {
     println!("cargo::rerun-if-changed=build/emoji_names.rs");
     let mut locales = Vec::new();
     let mut errors = Vec::new();
-    let mut names_ko = std::collections::BTreeMap::new();
+    let (mut names_ko, mut words_ko) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
     for &(code, policy) in LOCALES {
         let path = dir.join(format!("{code}.toml"));
         println!("cargo::rerun-if-changed={}", path.display());
@@ -39,6 +39,9 @@ fn main() {
                 let mut locale = Locale { code: code.to_string(), file, policy, entries, one };
                 let (names, problems) = emoji_names::take(&mut locale);
                 names_ko.extend(names);
+                errors.extend(problems.iter().map(ToString::to_string));
+                let (words, problems) = emoji_names::take_words(&mut locale);
+                words_ko.extend(words);
                 errors.extend(problems.iter().map(ToString::to_string));
                 locales.push(locale);
             }
@@ -60,6 +63,7 @@ fn main() {
         return;
     }
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo")).join("messages.rs");
-    let code = catalog::generate(&locales) + &emoji_names::generate(&names_ko);
+    let code =
+        catalog::generate(&locales) + &emoji_names::generate(&names_ko) + &emoji_names::generate_words(&words_ko);
     std::fs::write(&out, code).expect("write OUT_DIR/messages.rs");
 }

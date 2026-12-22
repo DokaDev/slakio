@@ -35,3 +35,18 @@ fn ko_names_finds_an_emoji_with_or_without_its_variation_selector() {
     assert_eq!(thumbs.1, ko_text("emoji_name.1f44d"));
     assert_eq!(ko_named().count(), EMOJI_NAMES_KO.len());
 }
+
+/// A word that is some emoji's own name too goes to the emoji of the list, so there are few: U+D558
+/// U+D2B8 (the heart suit's) and U+D3ED U+C8FD (the firecracker's). Add one here only on purpose.
+#[test]
+fn every_word_names_a_standard_emoji_and_takes_only_two_own_names() {
+    let words: Vec<_> = ko_words().collect();
+    assert_eq!(words.len(), EMOJI_WORDS_KO.len());
+    assert!((40..=100).contains(&words.len()), "{}", words.len());
+    for (word, name) in &words {
+        assert!(crate::emoji_name::standard(name.as_str()).is_some(), "{word}: {name}");
+    }
+    let own = |w: &str| EMOJI_NAMES_KO.iter().any(|(_, names)| names.split(" | ").next() == Some(w));
+    let taken: Vec<&str> = words.iter().map(|(w, _)| *w).filter(|w| own(w)).collect();
+    assert_eq!(taken, ["\u{D3ED}\u{C8FD}", "\u{D558}\u{D2B8}"]);
+}

@@ -3,7 +3,7 @@
 
 use super::matching::Fit;
 use super::{Gone, Person, QUERY_MAX, mouse, rank, view};
-use crate::app::emoji_pick::{Hit, INSIDE, Item};
+use crate::app::emoji_pick::{EXACT, Hit, INSIDE, Item};
 use crate::text::folded;
 use slakio_core::model::Target;
 use slakio_core::outgoing::starts_with_broadcast;
@@ -40,6 +40,8 @@ pub(super) struct List {
     /// The most cells a row of those found so far takes: the box only grows.
     pub(super) wide: usize,
     pub(super) hidden: bool,
+    /// Of emoji: what is typed is a whole name of the first one, or an everyday word for it.
+    pub(super) sure: bool,
     /// People became known since it opened whom it does not offer.
     pub(super) came: bool,
     pub(super) press: Option<mouse::Press>,
@@ -61,6 +63,7 @@ impl List {
             top: 0,
             wide: 0,
             hidden: false,
+            sure: false,
             came: false,
             press: None,
             drawn: RefCell::default(),
@@ -89,7 +92,8 @@ impl List {
     /// `query` found the emoji `found`: they are what it offers now. The one highlighted by hand
     /// stays so while found; else the first one, if a name or a word of one begins so.
     pub(super) fn offer(&mut self, query: String, found: Vec<Hit>) {
-        let chosen = self.on.filter(|_| self.by_hand).and_then(|on| self.emoji().get(on)).map(|i| i.name.clone());
+        let was = self.on.and_then(|on| self.emoji().get(on)).map(|i| i.name.clone());
+        let chosen = was.clone().filter(|_| self.by_hand);
         let fits = |h: &Hit| if h.0 == INSIDE { Fit::Inside } else { Fit::Start };
         self.found = found.iter().map(fits).enumerate().collect();
         let on = chosen.and_then(|name| found.iter().position(|h| h.1 == name));
@@ -98,11 +102,18 @@ impl List {
             self.top = 0;
         }
         self.on = on.or_else(|| self.found.first().filter(|(_, fit)| *fit != Fit::Inside).map(|(i, _)| *i));
+        self.sure = found.first().is_some_and(|h| h.0 <= EXACT);
+        let same = self.on.is_some_and(|on| was.as_ref() == Some(&found[on].1));
         let items =
             found.into_iter().map(|(_, name, korean)| Item { name, count: 0, mine: false, korean, typed: false });
         self.offers = Offers::Emoji(items.collect());
-        // Another emoji may stand on the same row now: a click waits for it to have been drawn.
-        (self.query, self.press, self.drawn) = (query, None, RefCell::default());
+        // Another emoji may stand on the same row now: a click waits for the rows to have been drawn,
+        // and only the one highlighted still has been on screen as long as it was.
+        let kept = self.drawn.take().filter(|_| same).map(|mut d| {
+            (d.on, d.view.shown) = (self.on, Vec::new());
+            d
+        });
+        (self.query, self.press, self.drawn) = (query, None, RefCell::new(kept));
     }
 
     /// Where offer `i` is among those found.

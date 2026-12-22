@@ -5,6 +5,8 @@
 //! checks (so they need no English twin and make no `Label`), and [`generate`] writes them as
 //! the table `EMOJI_NAMES_KO`, sorted by key. The key is the emoji's code points in lowercase
 //! hex joined by `_`, U+FE0F left out (`1f44d`, `23_20e3`); the value is names joined by ` | `.
+//! Everyday words written by hand (`emoji_word.<name>`) are taken out the same way
+//! ([`take_words`]), as the table `EMOJI_WORDS_KO`.
 //! Pure, like `catalog.rs`, so `tests/catalog.rs` can feed it fixtures.
 
 use crate::catalog::{Locale, Problem, ProblemKind};
@@ -60,6 +62,44 @@ pub fn generate(names: &BTreeMap<String, String>) -> String {
     );
     for (code, text) in names {
         let _ = writeln!(o, "    ({code:?}, {text:?}),");
+    }
+    o.push_str("];\n");
+    o
+}
+
+/// The key prefix of the everyday words of an emoji.
+pub const WORDS: &str = "emoji_word.";
+
+/// Take the everyday words out of `loc`: word -> the name of its emoji, and a problem for each
+/// entry in another locale than [`LOCALE`], that is a plural table, whose key ends in no name, or
+/// that has an empty word or one another entry has.
+pub fn take_words(loc: &mut Locale) -> (BTreeMap<String, String>, Vec<Problem>) {
+    let mut words = BTreeMap::new();
+    let mut problems = Vec::new();
+    let keys: Vec<String> = loc.entries.keys().filter(|k| k.starts_with(WORDS)).cloned().collect();
+    for key in keys {
+        let text = loc.entries.remove(&key).unwrap_or_default();
+        let plural = loc.one.remove(&key).is_some();
+        let name = &key[WORDS.len()..];
+        let mut good = loc.code == LOCALE && !plural && !name.is_empty();
+        for word in text.split(" | ") {
+            good &= !word.trim().is_empty() && words.insert(word.to_string(), name.to_string()).is_none();
+        }
+        if !good {
+            problems.push(Problem { file: loc.file.clone(), key, kind: ProblemKind::BadEmojiWord });
+        }
+    }
+    (words, problems)
+}
+
+/// The generated table of everyday words, sorted by word.
+pub fn generate_words(words: &BTreeMap<String, String>) -> String {
+    let mut o = String::from(
+        "\n/// Everyday Korean words (`emoji_word.*` in `locales/ko.toml`) and the name of the emoji a\n\
+         /// person expects for each, sorted by word.\npub static EMOJI_WORDS_KO: &[(&str, &str)] = &[\n",
+    );
+    for (word, name) in words {
+        let _ = writeln!(o, "    ({word:?}, {name:?}),");
     }
     o.push_str("];\n");
     o

@@ -1,4 +1,4 @@
-//! The keys of the list of people, and what an `Enter` or `Tab` may pick ([`super`]'s table).
+//! The keys of the list of people (and those it shares with the list of emoji), and what an `Enter` or `Tab` may pick ([`super`]'s table).
 
 use super::{Gone, List, Offers, SHOWN_FOR};
 use crate::app::App;
@@ -6,7 +6,7 @@ use crate::app::burst::HELD_KEY;
 use crate::keymap::KeyChord;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use slakio_core::i18n::{Label, Msg};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Notice `msg` says that an `@` mentions no one, after an `Enter`.
 fn says_no_one(msg: &Msg) -> bool {
@@ -202,7 +202,7 @@ impl App {
         if self.maybe_pasted_key() {
             return false;
         }
-        if self.mention_shown_for(now) {
+        if self.mention_shown_for(SHOWN_FOR, now) {
             self.mention_pick_highlighted(now);
             return true;
         }
@@ -213,9 +213,9 @@ impl App {
         keeps
     }
 
-    /// The one highlighted has been drawn so for [`SHOWN_FOR`] at `now`.
-    fn mention_shown_for(&self, now: Instant) -> bool {
-        self.mention_since().is_some_and(|since| now.saturating_duration_since(since) >= SHOWN_FOR)
+    /// The one highlighted has been drawn so for `least` at `now`.
+    pub(super) fn mention_shown_for(&self, least: Duration, now: Instant) -> bool {
+        self.mention_since().is_some_and(|since| now.saturating_duration_since(since) >= least)
     }
 
     /// Since when the one highlighted has been drawn so, on a row of the list.

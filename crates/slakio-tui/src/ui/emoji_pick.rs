@@ -165,10 +165,10 @@ pub(super) fn draw_result(f: &mut Frame, app: &App, ws: &WorkspaceId, item: &Ite
         let said = clip(&app.i18n.msg(&Msg::EmojiPickUse { name }), room);
         f.render_widget(Paragraph::new(said).style(t.text()), row);
     } else {
-        // A name drawn as text is the name itself.
+        // A name drawn as text is the name itself, in the column of the names.
         let face = app.emoji_face(ws, &item.name);
-        let pad = if matches!(face, Face::Text(_)) { 0 } else { 4 };
-        if pad > 0 {
+        let pad = 4;
+        if !matches!(face, Face::Text(_)) {
             draw_face(f, app, ws, &face, (row.x, row.y, row.right()));
         }
         let mut spans = vec![Span::styled(clip(&name_of(item), room.saturating_sub(usize::from(pad))), t.text())];
