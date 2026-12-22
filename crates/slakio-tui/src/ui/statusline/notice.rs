@@ -38,7 +38,8 @@ fn renamed(msg: &Msg, name: String) -> Msg {
 
 /// The room the hints make for notice `msg`: [`NOTICE_MAX`], or more for one about a workspace,
 /// so its whole reason fits beside its name cut to [`NOTICE_NAME`] cells. One about someone
-/// picked says how to take them out only within `beside`, the cells the whole place leaves.
+/// picked says how to take them out, which nothing else does, before the place is whole (the pane
+/// says it too): wherever it fits in `beside`, the cells the place cut to its least leaves.
 pub(super) fn notice_max(app: &App, msg: &Msg, beside: usize) -> usize {
     if let Msg::OpenOpening { host } = msg {
         return width(&app.i18n.msg(&Msg::OpenOpening { host: host_tail(host, app.host_room()) }));

@@ -359,8 +359,9 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         out.push(Span::raw(" "));
         out
     };
-    // The cells the whole place leaves a notice, the workspace's name and the hints gone.
-    let beside = w.saturating_sub(spans_width(&left(&None, &place_text)) + spans_width(&right(&[])) + 3);
+    // The cells the place cut to its least leaves a notice, the workspace's name and the hints gone.
+    let least_place = place_text.as_ref().map(|p| clip_place(p, PLACE_LEAST));
+    let beside = w.saturating_sub(spans_width(&left(&None, &least_place)) + spans_width(&right(&[])) + 3);
     let msg_max = notice.map_or(NOTICE_MAX, |n| notice_max(app, &n.msg, beside));
     let need = |ws_name: &Option<String>, place_text: &Option<String>, hints: &[(String, String)]| {
         // A notice is worth more than the hints: they make room for it.
@@ -440,7 +441,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     if let Some(p) = place_text.as_mut() {
         let excess = over(&ws_name, &Some(p.clone()), &chosen);
         if excess > 0 {
-            *p = clip_place(p, width(p).saturating_sub(excess).max(4));
+            *p = clip_place(p, width(p).saturating_sub(excess).max(PLACE_LEAST));
         }
     }
     // The name is cut for more hints only where it had to be cut anyway.
@@ -496,7 +497,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     let least = ws_name.as_ref().and_then(|_| cut(usize::MAX));
     place_text = full_place.map(|p| {
         let excess = over(&least, &Some(p.clone()), &chosen);
-        clip_place(&p, width(&p).saturating_sub(excess).max(4))
+        clip_place(&p, width(&p).saturating_sub(excess).max(PLACE_LEAST))
     });
     ws_name = least.and_then(|_| cut(over(&full_name, &place_text, &chosen)));
     let hints: Vec<(String, String)> = chosen.iter().map(|&j| all_hints[j].clone()).collect();
@@ -530,6 +531,9 @@ fn draw_right(f: &mut Frame, area: Rect, spans: Spans) {
     let at = Rect { x: area.right() - w, width: w, ..area };
     f.render_widget(Paragraph::new(Line::from(spans)), at);
 }
+
+/// The least cells of the place that stay.
+const PLACE_LEAST: usize = 4;
 
 /// Place `p` in `w` cells: what is after its last ` › ` (the thread, `⤷ Thread`) stays whole
 /// with the `›` before it, and what comes before is cut by its middle, down to `…`; where that

@@ -19,7 +19,7 @@ use posting::{ch, key, posts};
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::Snapshot;
-use slakio_core::i18n::{I18n, Label, Lang};
+use slakio_core::i18n::{I18n, Label, Lang, Msg};
 use slakio_core::model::{Org, User};
 use slakio_core::sanitize::Remote;
 use slakio_tui::text::width;
@@ -275,39 +275,56 @@ fn the_list_says_that_tab_needs_no_wait_at_80_columns() {
     }
 }
 
-/// The line that says who was picked: their name and handle first, then the place whole, and how
-/// to take them out only where there is room for all of it.
+/// The line that says who was picked: their name and handle first, then how to take them out,
+/// said nowhere else, then the place, which the pane says too. What room is left is the place's.
 #[test]
-fn who_was_picked_leaves_the_place_its_room() {
-    let more = |people: &[User]| {
+fn who_was_picked_and_how_to_undo_it_go_before_the_place() {
+    let more = |s: &mut Snapshot| {
         let long = "Zq Minsu Kim of the Product Development Team and More";
-        vec![person(people, "U0MINSUX", "minsu.x", "Minsu Kim"), person(people, "U0LONG", "zq", long)]
+        let people = s.users.clone();
+        s.users.extend([person(&people, "U0MINSUX", "minsu.x", "Minsu Kim"), person(&people, "U0LONG", "zq", long)]);
+        let c = s.conversations.iter_mut().find(|c| c.name == "deploys").expect("listed");
+        c.name = Remote::new("release-planning-2026-q4");
     };
+    let picked_in = |screen: (Lang, u16, u16), name: &str, query: &str| {
+        let mut s = on_screen(with_snapshot(more, name), screen);
+        typed(&mut s, query);
+        press(&mut s, "tab");
+        s
+    };
+    let places = [
+        ("backend", "#backend"),
+        ("long-threads", "#long-threads"),
+        ("release-planning-2026-q4", "#release-planning-2026-q4"),
+        ("Minsu Kim", "@Minsu Kim"),
+    ];
     for (lang, w, h) in SCREENS.into_iter().chain([(Lang::En, 100, 30), (Lang::En, 60, 20), (Lang::Ko, 60, 20)]) {
-        for (name, place) in [("backend", "#backend"), ("long-threads", "#long-threads"), ("Minsu Kim", "@Minsu Kim")] {
+        for (name, place) in places {
             for (query, who) in [("@minsu.x", "Minsu Kim (minsu.x)"), ("@ryan", "Ryan Oh"), ("@zq", "Zq Minsu Kim of ")]
             {
-                let mut s = on_screen(with_people(more, name), (lang, w, h));
-                typed(&mut s, query);
-                press(&mut s, "tab");
+                let s = picked_in((lang, w, h), name, query);
                 let line = s.d.status_line();
                 assert!(line.contains(who), "{lang:?} {w}: {line}");
-                let whole = line.contains(&format!("{place} \u{2502}"));
-                // Only the key that sends, where it shows, may still cut the place.
-                let how = line.contains("Backspace") && !line.contains("Shift+Enter");
-                assert!(whole || !how, "how goes before the place is cut: {line}");
+                let parts: Vec<&str> = line.split(" \u{2502} ").collect();
+                let (shown, words) = (parts[0], parts[1]);
+                let whole = shown.ends_with(place);
                 // The words, up to what is on the right, fill their room when the place is cut.
-                let words = line.split(" \u{2502} ").nth(1).expect("the words");
-                let spare = words.len() - words.trim_end().len();
+                let spare = width(words) - width(words.trim_end());
                 assert!(whole || spare <= 1, "{spare} cells to spare: {line}");
+                // How is missing only where the place at its least, four cells, leaves no room for it.
+                let all = s.d.app.i18n.msg(&Msg::MentionPicked { name: "Ryan Oh".to_string() }).to_string();
+                let mode = shown.find('\u{258C}').expect("the workspace's stripe") + '\u{258C}'.len_utf8();
+                let room = width(words) + width(&shown[mode..]).saturating_sub(4);
+                if who == "Ryan Oh" && !line.contains("Backspace") {
+                    assert!(room < width(&all), "{room} cells hold {all:?}: {line}");
+                }
             }
         }
     }
-    // As it reads.
-    for (screen, name, query, line) in [
+    // As it reads: at 80 columns also beside a long name, and in a thread.
+    for (screen, name, query, reads) in [
         (SCREENS[0], "backend", "@minsu.x", "#backend \u{2502} Mentioning Minsu Kim (minsu.x) "),
         (SCREENS[0], "backend", "@ryan", "#backend \u{2502} Mentioning Ryan Oh \u{B7} Backspace twice to remove "),
-        (SCREENS[0], "long-threads", "@ryan", "#long-threads \u{2502} Mentioning Ryan Oh "),
         (SCREENS[0], "long-threads", "@minsu.x", "#long-threads \u{2502} Mentioning Minsu Kim (minsu.x) "),
         (
             SCREENS[1],
@@ -317,11 +334,24 @@ fn who_was_picked_leaves_the_place_its_room() {
         ),
         (SCREENS[2], "backend", "@minsu.x", "#backend \u{2502} Minsu Kim (minsu.x) \u{BA58}\u{C158} "),
     ] {
-        let mut s = on_screen(with_people(more, name), screen);
-        typed(&mut s, query);
-        press(&mut s, "tab");
-        assert!(s.d.status_line().contains(line), "{line:?} in {}", s.d.status_line());
+        let s = picked_in(screen, name, query);
+        assert!(s.d.status_line().contains(reads), "{reads:?} in {}", s.d.status_line());
     }
+    for name in ["long-threads", "release-planning-2026-q4"] {
+        let line = picked_in(SCREENS[0], name, "@ryan").d.status_line();
+        assert!(
+            line.contains("\u{2026}") && line.contains("Mentioning Ryan Oh \u{B7} Backspace twice to remove "),
+            "{line}"
+        );
+    }
+    let mut s = on_screen(with_snapshot(more, "long-threads"), SCREENS[0]);
+    s.keys("esc g g enter");
+    s.answer_reads();
+    s.keys("i");
+    typed(&mut s, "@ryan");
+    press(&mut s, "tab");
+    let line = s.d.status_line();
+    assert!(line.contains("\u{2937} Thread \u{2502} Mentioning Ryan Oh \u{B7} Backspace twice to remove "), "{line}");
 }
 
 /// The workspace's name is cut before the place is, at every width: with someone just picked, and
