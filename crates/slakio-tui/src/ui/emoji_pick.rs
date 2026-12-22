@@ -171,7 +171,7 @@ pub(super) fn draw_result(f: &mut Frame, app: &App, ws: &WorkspaceId, item: &Ite
         if pad > 0 {
             draw_face(f, app, ws, &face, (row.x, row.y, row.right()));
         }
-        let mut spans = vec![Span::styled(name_of(item), t.text())];
+        let mut spans = vec![Span::styled(clip(&name_of(item), room.saturating_sub(usize::from(pad))), t.text())];
         if let Some(korean) = item.korean {
             spans.push(Span::styled(format!("  {korean}"), t.muted()));
         }

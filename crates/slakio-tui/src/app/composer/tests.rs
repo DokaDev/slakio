@@ -318,3 +318,25 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn a_name_gives_way_to_its_emoji_with_a_blank_unless_one_follows() {
+    let heart = "\u{2764}\u{FE0F}";
+    for (after, blank, want) in
+        [("", true, " "), ("", false, ""), (" x", true, " x"), (", x", true, ", x"), ("x", true, " x")]
+    {
+        let mut c = typed(&format!("a :heart{after}"));
+        (0..after.chars().count()).for_each(|_| c.left());
+        assert!(c.complete(2, heart, blank));
+        assert_eq!(c.text(), format!("a {heart}{want}"), "before {after:?}");
+        assert_eq!(c.cursor(), 2 + heart.len() + usize::from(blank && !after.starts_with([' ', ','])));
+    }
+    // Not over someone picked, and not where it does not fit whole.
+    let mut c = with_mention("a ", KIM, "");
+    assert!(!c.complete(0, heart, true));
+    let mut c = typed("");
+    c.insert(&"x".repeat(BLOCK_MAX_CHARS - 2));
+    c.insert(":x");
+    let was = c.clone();
+    assert!(!c.complete(BLOCK_MAX_CHARS - 2, ":long:", false) && c == was);
+}

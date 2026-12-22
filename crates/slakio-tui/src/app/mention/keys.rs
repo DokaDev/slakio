@@ -33,6 +33,13 @@ impl App {
                 let draft = self.work.focused().map(|p| (p.target.clone(), self.work.draft(p).cursor()));
                 spaced.is_some() && spaced == draft
             }
+            KeyCode::Tab if plain && shown.is_some_and(List::is_emoji) => {
+                let typed = !self.enter_is_pasted();
+                if typed {
+                    self.emoji_tab(now);
+                }
+                typed
+            }
             KeyCode::Tab if plain && shown.is_some() => {
                 if self.mention_picks(now) {
                     return true;
@@ -68,6 +75,9 @@ impl App {
         let Some(list) = self.mention_shown() else {
             return !pasted && self.mention_stops(now);
         };
+        if list.is_emoji() {
+            return self.emoji_enter(pasted, now);
+        }
         if list.found.is_empty() {
             let word = list.word();
             if pasted {
@@ -98,7 +108,7 @@ impl App {
     /// An `Enter` at `now`, no list showing, that would send: `true` when it is stopped, the
     /// status line saying that no one is mentioned. It was meant for a list that went just
     /// before it, or the draft holds a word that an earlier one was meant to pick someone for.
-    fn mention_stops(&mut self, now: Instant) -> bool {
+    pub(super) fn mention_stops(&mut self, now: Instant) -> bool {
         let here = self.work.focused().map(|p| &p.target);
         let just = |g: &Gone| Some(&g.target) == here && now.saturating_duration_since(g.at) < HELD_KEY;
         let word = self.mentions.gone.take_if(|g| just(g)).map(|g| g.word);
@@ -162,6 +172,10 @@ impl App {
 
     /// The list goes for good, and its word is text the user means. `true`.
     fn mention_keep_text(&mut self) -> bool {
+        if self.mention_shown().is_some_and(List::is_emoji) {
+            self.mention_close();
+            return true;
+        }
         self.mention_end();
         if let Some(target) = self.work.focused().map(|p| p.target.clone()) {
             self.work.drafts.forget_missed(&target);

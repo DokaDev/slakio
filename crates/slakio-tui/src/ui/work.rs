@@ -16,7 +16,7 @@
 //! ╰────────────────────────────────╯╰────────────────────────╯
 //! ```
 
-use super::{avatar_chip, frame, list, panel, presence_mark, timeline};
+use super::{avatar_chip, frame, list, panel, presence_mark, set_line, timeline};
 use crate::action::{Action, ComposerAction, PaneAction};
 use crate::app::composer::View;
 use crate::app::drafts::AlsoTo;
@@ -302,7 +302,8 @@ fn draw_composer(
     let top = (view.cursor.0 + 1).saturating_sub(h);
     for (k, l) in view.lines.iter().skip(top).take(h).enumerate() {
         let row = Rect { y: text_area.y + k as u16, height: 1, ..text_area };
-        f.render_widget(Paragraph::new(l.as_str()).style(t.text()), row);
+        f.buffer_mut().set_style(row, t.text());
+        set_line(f.buffer_mut(), row, &Line::styled(l.as_str(), t.text()));
         // Whoever is picked as a message names them, apart from an `@name` only typed.
         for (_, from, to) in view.mentions.iter().filter(|(line, ..)| *line == top + k) {
             let cells = Rect { x: row.x + *from as u16, width: (to - from) as u16, ..row };

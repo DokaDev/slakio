@@ -215,7 +215,7 @@ impl App {
     /// The names on the rows of the list of people to mention, top down, while it shows (none:
     /// it says that no one is found).
     pub fn mention_names(&self) -> Option<Vec<String>> {
-        let v = self.mention_view()?;
+        let v = self.mention_view().filter(|_| self.emoji_offered().is_none())?;
         Some(v.shown.iter().filter_map(|i| self.mention_people().get(*i)).map(|p| p.name.clone()).collect())
     }
 
@@ -224,7 +224,15 @@ impl App {
         self.mention_people().get(self.mention_view()?.on?).map(super::mention::Person::words)
     }
 
-    /// Where that list is drawn, while it shows.
+    /// The names on the rows of the list of emoji that `:` opens in a composer, top down, while it
+    /// shows, and which of them is highlighted.
+    pub fn emoji_listed(&self) -> Option<(Vec<String>, Option<String>)> {
+        let (v, (_, items)) = (self.mention_view()?, self.emoji_offered()?);
+        let name = |i: &usize| items.get(*i).map(|item| item.name.clone());
+        Some((v.shown.iter().filter_map(name).collect(), v.on.as_ref().and_then(name)))
+    }
+
+    /// Where the list of people or of emoji is drawn, while it shows.
     pub fn mention_rect(&self) -> Option<Rect> {
         self.mention_view().map(|v| v.rect)
     }

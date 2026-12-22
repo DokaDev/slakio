@@ -1,7 +1,7 @@
 //! Picking whom to mention, with the real binary in a pseudo terminal against the tests' fake
 //! Slack: whoever is picked reaches the fake as Slack's mention of their id, once, in a
 //! conversation and in a thread, a Korean name too; a name and an id only typed reach it as text.
-//! The list has people of earlier runs too, and asks the fake only once who the people are whom a
+//! An emoji picked for a `:` does too. The list has people of earlier runs too, and asks the fake only once who the people are whom a
 //! conversation's messages name by id. Unix only.
 //!
 //! Input is written as a person types it: at most three keys a write (a longer burst reads as
@@ -393,5 +393,24 @@ fn someone_a_message_mentions_is_asked_for_once_and_listed_at_the_next_at() {
         clear(&mut run);
     }
     assert_eq!(m.calls("users/info"), before + 1, "nothing more");
+    leave(run);
+}
+
+/// An emoji picked for a `:` reaches the fake as its character, one of the workspace's own by its
+/// name; the list asks the fake once for the workspace's own, whatever is typed on.
+#[test]
+fn an_emoji_picked_reaches_the_fake_as_slack_reads_it() {
+    let (tada, m) = ("\u{1F389}", Machine::new("emoji"));
+    let Some(mut run) = m.writing_in_deploys() else { return };
+    type_after(&mut run, "", "go :tad");
+    pick(&mut run, b"\r", &format!("go {tada}"));
+    assert_eq!(m.calls("chat.postMessage"), 0, "the Enter that picks sends nothing");
+    type_after(&mut run, &format!("go {tada} "), ":ship-i");
+    pick(&mut run, b"\t", &format!("go {tada} :ship-it:"));
+    assert!(m.calls("emoji.list") <= 1, "{:?}", m.fake.methods());
+    send_first(&mut run);
+    wait_until("posted", || m.calls("chat.postMessage") == 1);
+    assert_eq!(m.texts(), [format!("go {tada} :ship-it:")]);
+    run.wait_for("in place", |t| t.contains(EMPTY) && t.contains(tada) && !t.contains("Sending\u{2026}"));
     leave(run);
 }

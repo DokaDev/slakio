@@ -21,7 +21,15 @@ pub fn terminal_differs(frames: &[ratatui::buffer::Buffer]) -> Vec<(u16, u16, St
             }
             let w = width(cell.symbol()).max(1) as u16;
             let row = &mut shown[usize::from(cursor.1)];
-            row[usize::from(cursor.0)] = cell.symbol().to_string();
+            // Half of a wide character written over leaves the other half blank.
+            let (from, past) = (usize::from(cursor.0), usize::from(cursor.0 + w));
+            if row[from].is_empty() && from > 0 {
+                row[from - 1] = " ".to_string();
+            }
+            if row[past].is_empty() {
+                row[past] = " ".to_string();
+            }
+            row[from] = cell.symbol().to_string();
             for k in 1..w {
                 row[usize::from(cursor.0 + k)] = String::new();
             }

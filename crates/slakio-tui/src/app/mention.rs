@@ -47,7 +47,10 @@
 //! one is mentioned, and sends nothing. So was none after a lone `@` and a blank, or after `Esc`.
 //! While what is typed is a word that notifies everyone (`@here`), it hides: that `Enter` sends,
 //! which asks first.
+//!
+//! A `:` opens such a list too, of emoji, with fewer rules of its own ([`emoji`]).
 
+mod emoji;
 mod keys;
 mod list;
 mod matching;
@@ -62,6 +65,7 @@ pub(crate) use view::{GAP, MentionView};
 use super::{App, Layer};
 use crate::keymap::Ctx;
 use list::{List, Offers};
+use slakio_core::images::emoji::shortcode;
 use slakio_core::model::{Target, WorkspaceId};
 use slakio_core::outgoing::{Mentionable, in_code, starts_with_broadcast, word_may_begin};
 use std::cell::RefCell;
@@ -77,6 +81,9 @@ const QUERY_MAX: usize = 40;
 #[derive(Default)]
 pub(crate) struct Mentions {
     list: Option<List>,
+    /// The list of people that one of emoji stands on: a `:` typed further on in the text its `@`
+    /// began. It is back once that one is gone.
+    under: Option<List>,
     /// The list that went last without a pick as its word was typed, until an `Enter`.
     gone: Option<Gone>,
     /// Whom the last pick put in which draft, for the words about it ([`App::mention_words`]).
@@ -137,7 +144,10 @@ impl App {
     /// it none ([`App::mention_follow`]). A key says who of them is meant, an `Enter` on its way
     /// was for no one: none is highlighted until then.
     pub(super) fn mention_fill(&mut self) {
-        let empty = self.mention_shown().is_some_and(|l| l.found.is_empty());
+        let empty = self.mention_shown().is_some_and(|l| !l.is_emoji() && l.found.is_empty());
+        if let Some(list) = self.mentions.under.as_mut() {
+            list.came = true;
+        }
         let Some(mut list) = self.mentions.list.take() else { return };
         list.came = true;
         if empty {
@@ -156,14 +166,18 @@ impl App {
         (list.came, list.drawn) = (false, RefCell::default());
     }
 
-    /// What is typed after the `@` of the list open, while the cursor is in that word of that
-    /// composer, written in.
+    /// What is typed after the `@` or `:` of the list open, while the cursor is in that word of
+    /// that composer, written in.
     fn mention_query(&self) -> Option<&str> {
         let list = self.mentions.list.as_ref().filter(|_| self.region_context() == Ctx::ComposerInsert)?;
         let pane = self.work.focused().filter(|p| p.target == list.target)?;
         let draft = self.work.draft(pane);
-        let query = draft.text().get(list.at..draft.cursor())?.strip_prefix('@')?;
-        (!query.starts_with(char::is_whitespace) && !query.contains('\n')).then_some(query)
+        let query = draft.text().get(list.at..draft.cursor())?.strip_prefix(list.mark())?;
+        let inside = match list.is_emoji() {
+            true => query.is_empty() || shortcode(query),
+            false => !query.starts_with(char::is_whitespace) && !query.contains('\n'),
+        };
+        inside.then_some(query)
     }
 
     /// The list, while it shows: it is over the composer written in now, and lists what its text
@@ -180,13 +194,19 @@ impl App {
 
     /// The list goes for good, and an `Enter` after it is the composer's.
     pub(super) fn mention_end(&mut self) {
-        (self.mentions.list, self.mentions.gone) = (None, None);
+        (self.mentions.list, self.mentions.under, self.mentions.gone) = (None, None, None);
+    }
+
+    /// The list goes, and the one under it is back.
+    fn mention_close(&mut self) {
+        self.mentions.list = self.mentions.under.take();
     }
 
     /// The list goes for good at `now`, by a key or a press that is not about it. One that showed
     /// may have been meant for the `Enter` that comes next; when one hid before is remembered.
     fn mention_leave(&mut self, now: Instant) {
-        if let Some(list) = self.mentions.list.take().filter(|l| !l.hidden && !l.query.is_empty()) {
+        self.mentions.under = None;
+        if let Some(list) = self.mentions.list.take().filter(|l| !l.is_emoji() && !l.hidden && !l.query.is_empty()) {
             self.mentions.gone = Some(list.gone(now));
         }
     }
@@ -199,11 +219,16 @@ impl App {
         }
         let on_top = self.layers(None).first().is_none_or(|l| *l == Layer::Mention);
         let Some(query) = self.mention_query().filter(|_| on_top).map(str::to_string) else {
-            return self.mentions.list = None;
+            self.mention_close();
+            return self.mention_follow(now);
         };
         let Some(mut list) = self.mentions.list.take() else { return };
         let was = list.hidden;
-        if query != list.query {
+        if query != list.query && list.is_emoji() {
+            self.emoji_search(&mut list, query);
+            list.hidden = list.hides();
+            list.wide = list.wide.max(self.mention_rows_width(&list));
+        } else if query != list.query {
             self.mentions.searches += u64::from(list.search(query));
             if list.came && !was && list.found.is_empty() {
                 self.mention_refill(&mut list);
@@ -215,6 +240,12 @@ impl App {
         self.mentions.list = Some(list);
         let drawn = hidden || self.mention_view().is_some();
         let Some(list) = self.mentions.list.as_ref() else { return };
+        if list.is_emoji() {
+            if !drawn {
+                self.mention_close();
+            }
+            return;
+        }
         let went = (hidden || !drawn) && !was && !list.query.is_empty();
         if !hidden {
             self.mentions.gone = None;

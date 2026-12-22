@@ -3,6 +3,7 @@
 
 use super::matching::Fit;
 use super::{Gone, Person, QUERY_MAX, mouse, rank, view};
+use crate::app::emoji_pick::{Hit, INSIDE, Item};
 use crate::text::folded;
 use slakio_core::model::Target;
 use slakio_core::outgoing::starts_with_broadcast;
@@ -13,13 +14,15 @@ use std::time::Instant;
 pub(super) enum Offers {
     /// Everyone it may offer, in order, as when it opened.
     People(Vec<Person>),
+    /// The emoji found last ([`super::emoji`]).
+    Emoji(Vec<Item>),
 }
 
 /// An open list.
 pub(super) struct List {
     /// The composer it is over.
     pub(super) target: Target,
-    /// The byte of its draft where the `@` is.
+    /// The byte of its draft where the `@` (or the `:`) is.
     pub(super) at: usize,
     /// What is typed after it.
     pub(super) query: String,
@@ -66,8 +69,40 @@ impl List {
 
     /// The people it may offer.
     pub(super) fn people(&self) -> &[Person] {
-        let Offers::People(people) = &self.offers;
-        people
+        if let Offers::People(people) = &self.offers { people } else { &[] }
+    }
+
+    /// The emoji it offers.
+    pub(super) fn emoji(&self) -> &[Item] {
+        if let Offers::Emoji(emoji) = &self.offers { emoji } else { &[] }
+    }
+
+    pub(super) fn is_emoji(&self) -> bool {
+        matches!(self.offers, Offers::Emoji(_))
+    }
+
+    /// The character that opened it.
+    pub(super) fn mark(&self) -> char {
+        if self.is_emoji() { ':' } else { '@' }
+    }
+
+    /// `query` found the emoji `found`: they are what it offers now. The one highlighted by hand
+    /// stays so while found; else the first one, if a name or a word of one begins so.
+    pub(super) fn offer(&mut self, query: String, found: Vec<Hit>) {
+        let chosen = self.on.filter(|_| self.by_hand).and_then(|on| self.emoji().get(on)).map(|i| i.name.clone());
+        let fits = |h: &Hit| if h.0 == INSIDE { Fit::Inside } else { Fit::Start };
+        self.found = found.iter().map(fits).enumerate().collect();
+        let on = chosen.and_then(|name| found.iter().position(|h| h.1 == name));
+        self.by_hand = on.is_some();
+        if on.is_none() {
+            self.top = 0;
+        }
+        self.on = on.or_else(|| self.found.first().filter(|(_, fit)| *fit != Fit::Inside).map(|(i, _)| *i));
+        let items =
+            found.into_iter().map(|(_, name, korean)| Item { name, count: 0, mine: false, korean, typed: false });
+        self.offers = Offers::Emoji(items.collect());
+        // Another emoji may stand on the same row now: a click waits for it to have been drawn.
+        (self.query, self.press, self.drawn) = (query, None, RefCell::default());
     }
 
     /// Where offer `i` is among those found.
@@ -115,6 +150,9 @@ impl List {
     /// It has nothing to show: with `query` as it is, no list helps.
     pub(super) fn hides(&self) -> bool {
         let none = self.found.is_empty();
+        if self.is_emoji() {
+            return none;
+        }
         none && (self.query.is_empty() || self.query.contains(char::is_whitespace))
             || self.query.chars().count() > QUERY_MAX
             || starts_with_broadcast(&self.word())

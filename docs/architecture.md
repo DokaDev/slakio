@@ -653,6 +653,22 @@ the repeat after that one comes more than 250 ms later (keys that repeat every 4
 connection), reads as pressed again: it picks, then sends. Tapping faster than every 250 ms sends
 only after a pause.
 
+**The list of emoji** (`mention/emoji.rs`) is the same list with other offers (`mention/list.rs`,
+`Offers`), drawn with the picker's result rows. A `:` typed at the start, after a blank, an opening
+bracket or an emoji, outside code and not in input that may be pasted, begins it hidden; it shows
+once what follows finds something (`emoji_pick::complete`: two characters or one Hangul syllable, a
+number only as a whole name, letters inside a word only from the third), so ordinary colons list
+nothing. One that Slack or the workspace names so comes first, then those the user reacts with most,
+then the closer fit. It is highlighted unless the letters are only inside a word; with none
+highlighted, or none found, `Enter` is the composer's. An emoji notifies no one, so none of the `@`
+list's waits, kept keys or second stops apply; only the hold of the `Enter` that picked does. A
+closing `:` after a whole name puts the emoji in. A standard emoji goes in as its character, which
+needs no name that Slack knows (gemoji and Slack spell some otherwise), one of the workspace's own
+as `:name:`. While it is up over a list of people, that one waits under it (`Mentions::under`). The
+workspace's own names are asked for once, as the picker asks (`Customs::want`); drawing asks for
+pictures only. A message on its way draws its shortcodes outside code (`outgoing::code_parts`) as
+the message in place will.
+
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it
 (`app/sending/echo.rs`, memory only, as are the drafts). The backend (`adapter/post.rs`) sends a

@@ -103,6 +103,25 @@ impl Composer {
         true
     }
 
+    /// Put `shown` in place of the text from byte `from` to the cursor, with `blank` as
+    /// [`Composer::mention`] puts one after it. Whole or not at all, as there.
+    pub fn complete(&mut self, from: usize, shown: &str, blank: bool) -> bool {
+        let Some(typed) = self.text.get(from..self.cursor).map(|t| t.chars().count()) else { return false };
+        let picked = self.mentions.iter().any(|m| m.at < self.cursor && m.range().end > from);
+        let next = self.text[self.cursor..].chars().next();
+        let blank = blank && !next.is_some_and(|c| c.is_whitespace() || c.is_ascii_punctuation());
+        if picked || shown.chars().count() + usize::from(blank) > self.room() + typed {
+            return false;
+        }
+        self.cut(from..self.cursor);
+        self.cursor = from;
+        self.insert(shown);
+        if blank {
+            self.put(" ");
+        }
+        true
+    }
+
     /// Person `who` at the cursor, which goes after them.
     fn put_mention(&mut self, who: Mentionable, shown: String) {
         let at = self.cursor;

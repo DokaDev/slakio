@@ -28,6 +28,8 @@ impl App {
                         c.insert(ch.encode_utf8(&mut [0; 4]));
                         if ch == '@' {
                             self.mention_open(at);
+                        } else if ch == ':' {
+                            self.emoji_colon(at, now);
                         }
                     }
                     (_, KeyCode::Backspace) => {

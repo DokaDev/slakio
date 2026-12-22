@@ -16,6 +16,9 @@ use std::collections::HashSet;
 /// The most results listed.
 pub const RESULTS_MAX: usize = 200;
 
+/// The most emoji [`complete`] finds.
+const COMPLETE_MAX: usize = 50;
+
 /// The most of a workspace's own emoji listed with nothing typed (typing finds every one).
 pub const CUSTOM_MAX: usize = 1_000;
 
@@ -129,6 +132,60 @@ pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>
     hits.retain(|h| seen.insert(h.1.clone()));
     hits.truncate(RESULTS_MAX);
     hits.into_iter().map(|(_, name, korean)| (name, korean)).collect()
+}
+
+/// A name fits what is typed after a `:` whole, better than any other way ([`complete`]).
+pub const WHOLE: u8 = 0;
+/// What is typed is only inside a word of the name.
+pub const INSIDE: u8 = 3;
+
+/// How `name` fits `q` (both lowercase): [`WHOLE`], 1 its start, 2 the start of a word in it, or
+/// [`INSIDE`].
+fn fit(name: &str, q: &str) -> Option<u8> {
+    let word = |(at, _): (usize, &str)| !name[..at].ends_with(char::is_alphanumeric);
+    match name.strip_prefix(q) {
+        Some("") => Some(WHOLE),
+        Some(_) => Some(1),
+        None if name.match_indices(q).any(word) => Some(2),
+        None => name.contains(q).then_some(INSIDE),
+    }
+}
+
+/// The emoji `query`, typed after a `:` in a text, stands for: the one Slack or the workspace
+/// names so, then what begins a name or a word of one, then letters inside one, in each those of
+/// `frequent` first, in its order, then the closer fit and the shorter name; at most
+/// [`COMPLETE_MAX`]. A Korean keyword whole goes with what begins a name: many emoji share one. `custom` is the
+/// workspace's own names. Text that only looks like a name finds nothing: a single letter, a
+/// number that is no whole name (`:30`), what begins with a sign (but `+1`, `-1`), and two letters
+/// that begin nothing. One Hangul syllable is enough to begin a name.
+pub fn complete(query: &str, custom: &[&str], frequent: &[String]) -> Vec<Hit> {
+    let q = nfc(&query.to_lowercase()).into_owned();
+    let (n, hangul) = (q.chars().count(), q.contains(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)));
+    let unsigned = q.strip_prefix(['+', '-']).filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let number = unsigned.unwrap_or(&q).chars().all(|c| c.is_ascii_digit());
+    if (n < 2 && !hangul) || !unsigned.unwrap_or(&q).starts_with(char::is_alphanumeric) {
+        return Vec::new();
+    }
+    let most = match (number, n > 2 || (hangul && n == 2)) {
+        (true, _) => WHOLE,
+        (false, true) => INSIDE,
+        (false, false) => INSIDE - 1,
+    };
+    let mut hits = hits(&q, custom, |name, q| fit(name, q).filter(|t| *t <= most));
+    let order = |(fit, name, korean): &Hit| {
+        let used = frequent.iter().position(|f| f == name).unwrap_or(usize::MAX);
+        let group = match *fit {
+            WHOLE if korean.is_none() => WHOLE,
+            INSIDE => INSIDE,
+            _ => 1,
+        };
+        (group, used, *fit, name.len(), name.clone())
+    };
+    hits.sort_by_cached_key(order);
+    let mut seen = HashSet::new();
+    hits.retain(|h| seen.insert(h.1.clone()));
+    hits.truncate(COMPLETE_MAX);
+    hits
 }
 
 /// What the picker's list is built from, each cheap to read: the list is built (searched and
