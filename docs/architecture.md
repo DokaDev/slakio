@@ -593,24 +593,36 @@ stand over exactly its words back into text. The composer (`app/composer.rs`, `c
 moves, deletes and wraps by units, a grapheme or a whole mention. A send compares the whole
 `Typed`: the same words with someone else picked in them are another message.
 
-**The list of people** (`app/mention.rs`, drawn by `ui/mention.rs`) opens for an `@` typed in a
-composer after nothing, a blank, a symbol or a mention, outside code, where three rows fit above
-the divider (four in a channel, for the line that says that only people slakio has seen are
-listed). It asks Slack for nothing: it lists the people of the workspace the model holds
-(`mention/rank.rs`: writers of the thread or members of the DM, then writers of the conversation,
-then people with a DM, then the others, apps after people), read once when it opens, so no row
-moves under the hand, and filtered by what is typed (`mention/matching.rs`). The key context
-stays the composer's: the list sees each key first (`App::mention_key`), then follows the text
-(`App::mention_follow`). `Enter` and `Tab` pick only whom the last frames showed highlighted for
-40 ms, a click only on rows that stood still for 400 ms with its release read apart from its
-press, and none of them in input that may be pasted (`App::maybe_pasted_key`: a pasted read, one
-soon after it, one after a key that may have moved the keyboard, or the third read in a row less
-than 40 ms after the one before). No one is highlighted while nothing is typed or when the
-letters are only inside a name, and one highlighted with an arrow stays so while they match; the
-wheel only scrolls. An `Enter` the list takes never sends, and holds the key (`App::key_wrote`):
-it picks, is swallowed, or with no one found closes the list and says so. The same `Enter` is
-taken for 700 ms after the list went by itself while a name was typed (a blank and no match, 40
-characters, no room), not after `@` and a blank. `@here`, `@channel` and `@everyone` typed whole
+**The list of people** (`app/mention.rs`, its keys in `mention/keys.rs`, drawn by `ui/mention.rs`)
+opens for an `@` typed in a composer after nothing, a blank, a symbol or a mention, outside code,
+where three rows fit above the divider (four in a channel, for the line that says that only people
+slakio has seen are listed). It asks Slack for nothing: it lists the people of the workspace the
+model holds (`mention/rank.rs`: writers of the thread or members of the DM, then writers of the
+conversation, then people with a DM, then the others, apps after people), read once when it opens,
+so no row moves under the hand, and filtered by what is typed (`mention/matching.rs`); hidden, it
+searches no more. The key context stays the composer's: the list sees each key first
+(`App::mention_key`), then follows the text (`App::mention_follow`). No one is highlighted while
+nothing is typed or when the letters are only inside a name, and one highlighted with an arrow stays
+so while they match; the wheel only scrolls.
+
+`Enter` and `Tab` pick only whom the last frames showed highlighted for 40 ms. An input method hands
+a name's last syllable over with the key that ends it, so a key that comes before that, over a list
+that had been on screen for 40 ms, is kept (`App::mention_picks`): it picks whoever is highlighted
+once they have been drawn that long (`App::mention_tick`, from the loop's deadline or before the
+next key), unless another key, a press or the wheel comes first. A click picks whom it was pressed
+on, only on rows that stood still for 400 ms with its release read apart from its press and no key
+between. None of them picks in input that may be pasted, then or later (`App::maybe_pasted_key`: a
+pasted read, one soon after it, one after a key that may have moved the keyboard, or the third read
+in a row less than 40 ms after the one before).
+
+An `Enter` the list takes never sends, and holds the key (`App::key_wrote`): it picks, is swallowed,
+or with no one found closes the list and says so. The same `Enter` is taken for 700 ms after the
+list went while a name was typed: by itself (a blank and no match, 40 characters, no room), or
+closed by an arrow, `Home`, `End` or a press; not after `@` and a blank, nor after `Esc`. The word
+an `Enter` or `Tab` was swallowed for is kept with the draft (`DraftStore::miss`): while the draft
+has it and no one was picked for it, the next `Enter` or click on Send that would send says once
+that no one is mentioned. So with no one highlighted the first `Enter` says to choose, the second
+closes the list and says so, and the third sends. `@here`, `@channel` and `@everyone` typed whole
 hide the list, so their `Enter` asks its question. Limits: text pasted without bracketed paste in
 pieces of up to three characters more than 40 ms apart reads as typed, and may pick someone; an
 `Enter` held where the first repeat comes after 700 ms picks, then sends.
