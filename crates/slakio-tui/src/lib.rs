@@ -51,3 +51,4 @@ pub mod theme;
 pub mod time;
 pub mod ui;
 pub mod when;
+pub mod wide;

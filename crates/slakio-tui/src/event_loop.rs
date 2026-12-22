@@ -2,10 +2,9 @@
 //! signal, backend event or deadline of the app.
 
 use crate::saving::Saved;
+use crate::term::Screen;
 use crate::{Wiring, effects, inapp, pictures, stats, term};
 use futures::StreamExt;
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{Event, EventStream};
 use slakio_core::backend::BackendHandle;
 use slakio_core::i18n::Label;
@@ -13,14 +12,14 @@ use slakio_tui::app::App;
 use slakio_tui::exchange;
 use slakio_tui::terminal::{Cursor, cursor_shape};
 use slakio_tui::ui;
-use std::io::{self, Stdout};
+use std::io;
 use std::task::Poll;
 use std::time::Instant;
 
 /// Draw a frame: the cursor's shape and what the terminal is sent first (pictures). `true` when
 /// it asked for pictures it would have shown.
 fn frame(
-    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    terminal: &mut Screen,
     app: &mut App,
     cursor: &mut Cursor,
     stats: &mut Option<stats::Stats>,
@@ -71,7 +70,7 @@ async fn take_burst(first: Event, events: &mut EventStream, app: &mut App) -> io
 /// The event loop: draw when something changed, then sleep until the next input event, signal,
 /// backend event or deadline of the app. With nothing to do it never wakes up.
 pub(crate) async fn run(
-    terminal: &mut Terminal<CrosstermBackend<Stdout>>,
+    terminal: &mut Screen,
     mut app: App,
     mut backend: Option<BackendHandle>,
     stats: &mut Option<stats::Stats>,
