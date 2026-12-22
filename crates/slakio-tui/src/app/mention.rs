@@ -64,6 +64,7 @@ use crate::keymap::Ctx;
 use list::{List, Offers};
 use slakio_core::model::{Target, WorkspaceId};
 use slakio_core::outgoing::{Mentionable, in_code, starts_with_broadcast, word_may_begin};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 /// How long someone must have been drawn highlighted for a key to pick them: longer than the
@@ -132,19 +133,27 @@ impl App {
     }
 
     /// People became known. The list open is as when it opened, but one that says no one is found
-    /// has no row that could move: it shows whom it finds now. A key says who of them is meant, an
-    /// `Enter` on its way was for no one: none is highlighted until then.
+    /// has no row that could move: it shows whom it finds now, or as soon as what is typed leaves
+    /// it none ([`App::mention_follow`]). A key says who of them is meant, an `Enter` on its way
+    /// was for no one: none is highlighted until then.
     pub(super) fn mention_fill(&mut self) {
-        let Some(target) = self.mention_shown().filter(|l| l.found.is_empty()).map(|l| l.target.clone()) else {
-            return;
-        };
-        let people = self.people_to_mention(&target);
+        let empty = self.mention_shown().is_some_and(|l| l.found.is_empty());
         let Some(mut list) = self.mentions.list.take() else { return };
-        list.offers = Offers::People(people);
-        self.mentions.searches += u64::from(list.search(list.query.clone()));
-        list.on = None;
-        list.wide = list.wide.max(self.mention_rows_width(&list));
+        list.came = true;
+        if empty {
+            self.mention_refill(&mut list);
+            list.on = None;
+            list.wide = list.wide.max(self.mention_rows_width(&list));
+        }
         self.mentions.list = Some(list);
+    }
+
+    /// `list`, which finds no one, offers everyone known now. It is as good as another list: a key
+    /// picks from it only once it has been on screen itself.
+    fn mention_refill(&mut self, list: &mut List) {
+        list.offers = Offers::People(self.people_to_mention(&list.target));
+        self.mentions.searches += u64::from(list.search(list.query.clone()));
+        (list.came, list.drawn) = (false, RefCell::default());
     }
 
     /// What is typed after the `@` of the list open, while the cursor is in that word of that
@@ -196,6 +205,9 @@ impl App {
         let was = list.hidden;
         if query != list.query {
             self.mentions.searches += u64::from(list.search(query));
+            if list.came && !was && list.found.is_empty() {
+                self.mention_refill(&mut list);
+            }
             list.hidden = list.hides();
             list.wide = list.wide.max(self.mention_rows_width(&list));
         }

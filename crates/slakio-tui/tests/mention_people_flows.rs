@@ -320,6 +320,68 @@ fn a_list_that_found_no_one_shows_whoever_comes() {
     }
 }
 
+/// The lookup's answer: `id` is `name`.
+fn named(s: &mut Scripted, id: &str, name: &str) {
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::Names { .. })).expect("asked");
+    let asked = s.b.held.remove(i).id;
+    let users = vec![who(s, id, name)];
+    s.b.push(Envelope { generation: asked, event: Event::Names { users } });
+    s.pump();
+    s.d.screen();
+}
+
+/// They came while the list still had rows, which stay; the letter that leaves it none finds them.
+#[test]
+fn a_letter_that_leaves_no_one_finds_whoever_came_since_the_list_opened() {
+    for by_lookup in [true, false] {
+        for apart in [true, false] {
+            let mut s = with_people(|p| vec![person(p, "U0ZRUN", "zq.run", "Zq Run")], "backend");
+            let (at, by) = (here(&s), writer(&s));
+            says(&mut s, &at, &by, "ask <@U0ZASKED>", &[]);
+            typed(&mut s, "@z");
+            let before = names(&s);
+            if by_lookup {
+                named(&mut s, "U0ZASKED", "Zz Asked");
+            } else {
+                kept(&mut s, &[("U0ZASKED", "Zz Asked")]);
+            }
+            assert_eq!(names(&s), before, "no row moves");
+            if apart {
+                typed(&mut s, "z");
+                assert_eq!((names(&s), on(&s)), (vec!["Zz Asked".to_string()], Some("@Zz Asked".to_string())));
+                s.d.now += std::time::Duration::from_secs(1);
+                enter(&mut s);
+                assert_eq!(picked(&s), ["@Zz Asked"]);
+            } else {
+                // No one has seen them yet: the `Enter` that comes with the letter picks no one.
+                read_after(&mut s, 200, vec![ch('z'), key(KeyCode::Enter)]);
+                idle(&mut s, 300);
+                assert!(picked(&s).is_empty() && s.d.app.mention_names().is_some());
+            }
+            assert!(posts(&s).is_empty());
+        }
+    }
+}
+
+/// "No one found" is up, the answer fills the list, and a letter comes with its `Enter` before the
+/// list that filled was seen: no one is picked. Once it was, they are, as from any list.
+#[test]
+fn an_enter_just_after_the_list_filled_picks_no_one() {
+    for (seen, want) in [(5, 0), (200, 1)] {
+        let mut s = writing("backend");
+        let (at, by) = (here(&s), writer(&s));
+        says(&mut s, &at, &by, "ask <@U0ZASKED>", &[]);
+        typed(&mut s, "@z");
+        typed(&mut s, "q");
+        s.d.now += std::time::Duration::from_millis(500);
+        s.d.screen();
+        named(&mut s, "U0ZASKED", "Zqa Asked");
+        read_after(&mut s, seen, vec![ch('a'), key(KeyCode::Enter)]);
+        idle(&mut s, 300);
+        assert_eq!((picked(&s).len(), posts(&s).len()), (want, 0), "{seen} ms after it filled");
+    }
+}
+
 /// Whoever comes while the list is open joins at the next `@`: not on the next letter either.
 #[test]
 fn people_who_come_while_the_list_is_open_move_no_row() {

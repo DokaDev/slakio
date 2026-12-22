@@ -37,6 +37,8 @@ pub(super) struct List {
     /// The most cells a row of those found so far takes: the box only grows.
     pub(super) wide: usize,
     pub(super) hidden: bool,
+    /// People became known since it opened whom it does not offer.
+    pub(super) came: bool,
     pub(super) press: Option<mouse::Press>,
     pub(super) drawn: RefCell<Option<view::Drawn>>,
 }
@@ -56,6 +58,7 @@ impl List {
             top: 0,
             wide: 0,
             hidden: false,
+            came: false,
             press: None,
             drawn: RefCell::default(),
         }
