@@ -95,20 +95,24 @@ fn state(n: i64) -> rusqlite::Result<SavedState> {
     })
 }
 
-/// A person, as a page or the snapshot brings them; `ord` is their place in the snapshot. A photo
-/// kept before stays when `u` has none, unless `u` says it is gone ([`User::no_photo`]), and
-/// when `u`'s is only a guess and the one kept was given ([`User::photo_over`]).
-pub(crate) fn put_user(tx: &Transaction<'_>, u: &User, ord: Option<usize>) -> rusqlite::Result<()> {
+/// A person, as a page, the snapshot or a lookup brings them, named by Slack at `seen` (seconds
+/// since the Unix epoch); `ord` is their place in the snapshot. A photo kept before stays when `u`
+/// has none, unless `u` says it is gone ([`User::no_photo`]), and when `u`'s is only a guess and
+/// the one kept was given ([`User::photo_over`]). So does what `u` does not say of their real name
+/// and of a deactivated account ([`User::keep_unsaid`]).
+pub(crate) fn put_user(tx: &Transaction<'_>, u: &User, ord: Option<usize>, seen: u64) -> rusqlite::Result<()> {
     let org = match &u.org {
         Org::Own => None,
         Org::External(name) => Some(name.unsanitized()),
     };
     let ord = ord.map(|o| int(o as u64)).transpose()?;
     tx.execute(
-        "INSERT INTO users (workspace, id, ord, name, display_name, org, bot, presence, avatar, avatar_guessed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11)
+        "INSERT INTO users (workspace, id, ord, name, display_name, org, bot, presence, avatar, avatar_guessed,
+             real_name, deactivated, seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11, ?12, ?13, ?14)
          ON CONFLICT (workspace, id) DO UPDATE SET ord = COALESCE(?3, ord), name = ?4, display_name = ?5,
-             org = ?6, bot = ?7, presence = ?8,
+             org = ?6, bot = ?7, presence = ?8, real_name = COALESCE(?12, real_name),
+             deactivated = COALESCE(?13, deactivated), seen_at = MAX(seen_at, ?14),
              avatar = CASE WHEN (?9 = '' OR (?11 AND NOT avatar_guessed AND avatar <> '')) AND NOT ?10
                  THEN avatar ELSE ?9 END,
              avatar_guessed = CASE WHEN (?9 = '' OR (?11 AND NOT avatar_guessed AND avatar <> '')) AND NOT ?10
@@ -124,7 +128,10 @@ pub(crate) fn put_user(tx: &Transaction<'_>, u: &User, ord: Option<usize>) -> ru
             presence_code(u.presence),
             u.avatar.as_deref().unwrap_or_default(),
             u.no_photo,
-            u.avatar_guessed
+            u.avatar_guessed,
+            u.real_name.as_ref().map(Remote::unsanitized),
+            u.deactivated,
+            int(seen)?
         ],
     )?;
     Ok(())
@@ -149,8 +156,8 @@ pub(crate) fn user(r: &Row<'_>) -> rusqlite::Result<User> {
         // A status is kept for the session only: none is stored, so none is known here.
         status: None,
         no_status: false,
-        real_name: None,
-        deactivated: None,
+        real_name: r.get::<_, Option<String>>("real_name")?.map(Remote::new),
+        deactivated: r.get("deactivated")?,
     })
 }
 
@@ -274,7 +281,7 @@ fn write(tx: &Transaction<'_>, ord: usize, ws: &WorkspaceId, s: &Snapshot) -> ru
         )?;
     }
     for (i, u) in s.users.iter().enumerate() {
-        put_user(tx, u, Some(i))?;
+        put_user(tx, u, Some(i), s.taken.secs())?;
     }
     for (i, sec) in s.sections.iter().enumerate() {
         tx.execute(
@@ -373,10 +380,12 @@ impl Store {
     }
 
     /// Keep `users` as a live profile change says they are now, each one kept already: their
-    /// names, and the photo each gives in place of the one kept, given or guessed (the one kept
-    /// stays when the change has none and does not say it is gone). A change does not tell the
-    /// presence, whether one is a bot or of another organization, nor their place in the
-    /// snapshot: those stay as kept, and a person not kept is not added (the writer only).
+    /// names, the photo each gives in place of the one kept, given or guessed (the one kept stays
+    /// when the change has none and does not say it is gone), and whether their account is
+    /// deactivated. A change does not tell the presence, whether one is a bot or of another
+    /// organization, nor their place in the snapshot: those stay as kept, and a person not kept is
+    /// not added. Nor is it a sign of them in a conversation: a workspace's every change comes this
+    /// way, and would keep them for ever (the writer only).
     pub fn put_people(&mut self, users: &[User]) -> rusqlite::Result<()> {
         if self.read_only() {
             return Ok(());
@@ -386,7 +395,8 @@ impl Store {
             tx.execute(
                 "UPDATE users SET name = ?3, display_name = ?4,
                      avatar = CASE WHEN ?5 = '' AND NOT ?6 THEN avatar ELSE ?5 END,
-                     avatar_guessed = CASE WHEN ?5 = '' AND NOT ?6 THEN avatar_guessed ELSE ?7 END
+                     avatar_guessed = CASE WHEN ?5 = '' AND NOT ?6 THEN avatar_guessed ELSE ?7 END,
+                     real_name = COALESCE(?8, real_name), deactivated = COALESCE(?9, deactivated)
                  WHERE workspace = ?1 AND id = ?2",
                 params![
                     u.workspace.as_str(),
@@ -395,7 +405,9 @@ impl Store {
                     u.display_name.unsanitized(),
                     u.avatar.as_deref().unwrap_or_default(),
                     u.no_photo,
-                    u.avatar_guessed
+                    u.avatar_guessed,
+                    u.real_name.as_ref().map(Remote::unsanitized),
+                    u.deactivated
                 ],
             )?;
         }

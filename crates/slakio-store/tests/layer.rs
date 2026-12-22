@@ -5,9 +5,10 @@
 //! a scratch directory.
 
 use slakio_core::backend::{
-    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Page, Request,
+    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Live, Page, Request,
 };
 use slakio_core::model::{Target, Ts, WorkspaceId};
+use slakio_core::sanitize::Remote;
 use slakio_store::cache::{Cache, system_clock};
 use slakio_store::{Caps, OpenError, Store, layer};
 use slakio_world::World;
@@ -572,13 +573,18 @@ async fn a_sign_in_replaced_by_another_user_writes_nothing_into_that_users_part(
         Event::History(_)
     ));
     r.cache.writing_as(ws.as_str(), "UA").put_snapshot(snapshot(&w));
+    r.cache.writing_as(ws.as_str(), "UA").put_named(vec![someone(&ws, "U0ONE", "One")]);
     r.settled().await;
     assert!(r.cache.newest(t.clone(), 28).await.is_none(), "nothing of UA's in UB's part");
+    assert!(r.cache.people(ws.clone()).await.is_empty(), "nor whom UA met");
     assert_eq!(r.cache.snapshot(vec![ws.clone()]).await, None);
     // UB's own writes are kept.
     r.cache.writing_as(ws.as_str(), "UB").put_page(page(&w, &t, None), None);
+    r.cache.writing_as(ws.as_str(), "UB").put_named(vec![someone(&ws, "U0TWO", "Two")]);
     r.settled().await;
     assert!(r.cache.newest(t, 28).await.is_some(), "UB's page is kept");
+    assert_eq!(r.cache.people(ws.clone()).await.len(), 1);
+    assert!(r.cache.writing_as(ws.as_str(), "UA").people(ws.clone()).await.is_empty(), "nor are UB's told to UA");
     r.no_faults();
 }
 
@@ -610,7 +616,6 @@ async fn a_page_read_around_a_message_is_never_given_first_nor_kept_as_the_newes
 
 #[tokio::test]
 async fn sections_a_boot_does_not_know_stay_and_slack_s_that_follow_are_kept() {
-    use slakio_core::backend::Live;
     use slakio_core::model::{SectionId, SectionKind};
     let (dir, w) = (scratch("sections"), world());
     first_run(&dir, &w).await;
@@ -660,7 +665,6 @@ async fn sections_a_boot_does_not_know_stay_and_slack_s_that_follow_are_kept() {
 /// boot's answer meanwhile carries it too).
 #[tokio::test]
 async fn a_live_photo_change_outlasts_a_restart_over_an_older_given_photo() {
-    use slakio_core::backend::Live;
     use slakio_core::model::User;
     let (dir, w) = (scratch("live-photo"), world());
     let mut s = snapshot(&w);
@@ -702,7 +706,6 @@ async fn a_live_photo_change_outlasts_a_restart_over_an_older_given_photo() {
 /// is not added.
 #[tokio::test]
 async fn a_live_profile_change_keeps_what_it_does_not_tell_and_adds_no_one() {
-    use slakio_core::backend::Live;
     use slakio_core::model::{Org, Presence, User, UserId};
     use slakio_core::sanitize::Remote;
     let (dir, w) = (scratch("live-keeps"), world());
@@ -753,7 +756,6 @@ async fn a_live_profile_change_keeps_what_it_does_not_tell_and_adds_no_one() {
 /// A live rename outlasts a sections update that keeps the boot's answer again, and a restart.
 #[tokio::test]
 async fn a_live_rename_outlasts_a_sections_update_and_a_restart() {
-    use slakio_core::backend::Live;
     use slakio_core::model::User;
     use slakio_core::sanitize::Remote;
     let (dir, w) = (scratch("live-rename"), world());
@@ -791,7 +793,6 @@ async fn a_live_rename_outlasts_a_sections_update_and_a_restart() {
 /// one of another workspace, or on a message not kept, changes nothing.
 #[tokio::test]
 async fn a_live_reaction_is_kept_in_the_cached_row() {
-    use slakio_core::backend::Live;
     use slakio_core::emoji_name::EmojiName;
     use slakio_core::model::UserId;
     let (dir, w) = (scratch("reaction"), world());
@@ -874,7 +875,6 @@ async fn a_live_reaction_is_kept_in_the_cached_row() {
 /// own counts once though the page has it already; a page asked after the reaction is the truth.
 #[tokio::test]
 async fn a_live_reaction_survives_a_page_issued_before_it() {
-    use slakio_core::backend::Live;
     use slakio_core::emoji_name::EmojiName;
     use slakio_core::model::UserId;
     let (dir, w) = (scratch("reaction-race"), world());
@@ -942,7 +942,6 @@ async fn a_live_reaction_survives_a_page_issued_before_it() {
 /// page asked after it lands first and is the truth, though the reaction came before it landed.
 #[tokio::test]
 async fn a_live_reaction_is_applied_again_only_to_the_page_asked_before_it() {
-    use slakio_core::backend::Live;
     use slakio_core::emoji_name::EmojiName;
     use slakio_core::model::UserId;
     let (dir, w) = (scratch("reaction-two-pages"), world());
@@ -1028,4 +1027,179 @@ async fn a_newest_page_read_is_not_held_behind_the_first_prune() {
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
     let _ = release.send(());
     drop(release);
+}
+
+/// A person of `ws` whom a page or a lookup names, not the boot.
+fn someone(ws: &WorkspaceId, id: &str, name: &str) -> slakio_core::model::User {
+    let mut u = world().snapshot().users[0].clone();
+    (u.id, u.workspace) = (slakio_core::model::UserId::new(id), ws.clone());
+    (u.name, u.display_name) = (Remote::new(name.to_lowercase()), Remote::new(name));
+    (u.avatar, u.status) = (None, None);
+    u
+}
+
+/// Boot `r` as request `id`, up to the backend's own answer.
+async fn booted(r: &mut Run, id: u64, w: &World) {
+    r.ask(id, Command::Boot);
+    r.backend_next().await;
+    r.answer(Generation(id), Event::Booted(Box::new(snapshot(w)))).await;
+    while !matches!(r.ui_next().await.event, Event::Booted(_)) {}
+}
+
+/// The backend answers `r`'s request `id` for the newest messages of #backend, with `users`.
+async fn read(r: &mut Run, id: u64, w: &World, users: Vec<slakio_core::model::User>) {
+    let t = target(w, "backend");
+    r.ask(id, history(&t, None));
+    r.backend_next().await;
+    r.answer(Generation(id), Event::History(Box::new(Page { users, ..page(w, &t, None) }))).await;
+    while !matches!(r.ui_next().await.event, Event::History(_)) {}
+}
+
+/// The names the cache hands on next, as pushed for `ws`.
+async fn handed_on(r: &mut Run, ws: &WorkspaceId) -> Vec<String> {
+    let e = r.ui_next().await;
+    assert_eq!(e.generation, Generation::PUSHED);
+    let Event::Live(live) = e.event else { panic!("the people kept") };
+    let Live::Kept { workspace, users } = *live else { panic!("the people kept") };
+    assert_eq!(workspace, *ws);
+    users.iter().map(|u| u.display_name.unsanitized().to_string()).collect()
+}
+
+/// Whom Slack named in one run, by a page, for a reaction, as a live message's author or asked by
+/// id, are handed on after the first messages of the next one, and only then: nothing of the
+/// cache's waits behind them.
+#[tokio::test]
+async fn people_named_in_one_run_follow_the_first_messages_of_the_next() {
+    let (dir, w) = (scratch("kept-people"), world());
+    let ws = w.snapshot().workspaces[0].id.clone();
+    let other = WorkspaceId::new("T0OTHER");
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    booted(&mut r, 1, &w).await;
+    read(&mut r, 2, &w, vec![someone(&ws, "U0PAGE", "Page")]).await;
+    assert_eq!(handed_on(&mut r, &ws).await, ["Page"], "of the messages just answered");
+    let t = target(&w, "backend");
+    let named = Live::Named { workspace: ws.clone(), users: vec![someone(&ws, "U0REACT", "React")] };
+    let message = Live::Message {
+        workspace: ws.clone(),
+        conversation: t.conversation().clone(),
+        thread: None,
+        broadcast: false,
+        changed: false,
+        mention: false,
+        message: page(&w, &t, None).messages[0].clone(),
+        users: vec![someone(&ws, "U0LIVE", "Live")],
+    };
+    for live in [named, message] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(live))).await;
+        r.ui_next().await;
+    }
+    let users = vec![someone(&ws, "U0ASKED", "Asked"), someone(&other, "U0ELSE", "Else")];
+    r.answer(Generation(3), Event::Names { users }).await;
+    r.ui_next().await;
+    r.settled().await;
+    assert!(r.cache.people(other).await.is_empty(), "a backend names its own workspace's people only");
+    r.no_faults();
+    drop(r);
+
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    booted(&mut r, 1, &w).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "not before the first messages: {nothing:?}");
+    read(&mut r, 2, &w, Vec::new()).await;
+    let mut names = handed_on(&mut r, &ws).await;
+    names.sort();
+    assert_eq!(names, ["Asked", "Live", "Page", "React"], "none of another workspace's");
+    // Neither another boot answer nor more messages bring them again.
+    booted(&mut r, 3, &w).await;
+    read(&mut r, 4, &w, Vec::new()).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "once a run: {nothing:?}");
+    r.no_faults();
+}
+
+/// The tab the last run left open is often answered before the boot: the people follow then, once,
+/// told by whom that boot lists, not the one before it.
+#[tokio::test]
+async fn people_kept_follow_a_boot_that_comes_after_the_first_messages() {
+    let (dir, w) = (scratch("kept-people-late-boot"), world());
+    let ws = w.snapshot().workspaces[0].id.clone();
+    // The first run's boot lists someone the next one does not (a DM gone), and names another.
+    let mut s = snapshot(&w);
+    s.users.push(someone(&ws, "U0LISTED", "Listed"));
+    s.taken = Ts(system_clock()() * 1_000_000);
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    r.backend_next().await;
+    r.answer(Generation(1), Event::Booted(Box::new(s))).await;
+    r.ui_next().await;
+    r.answer(Generation(2), Event::Names { users: vec![someone(&ws, "U0ASKED", "Asked")] }).await;
+    r.ui_next().await;
+    r.settled().await;
+    drop(r);
+
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    r.backend_next().await;
+    assert!(matches!(r.ui_next().await.event, Event::CachedBoot(_)));
+    read(&mut r, 2, &w, Vec::new()).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "not before the boot: {nothing:?}");
+    r.answer(Generation(1), Event::Booted(Box::new(snapshot(&w)))).await;
+    assert!(matches!(r.ui_next().await.event, Event::Booted(_)));
+    let mut names = handed_on(&mut r, &ws).await;
+    names.sort();
+    assert_eq!(names, ["Asked", "Listed"]);
+    read(&mut r, 3, &w, Vec::new()).await;
+    let nothing = tokio::time::timeout(Duration::from_millis(200), r.ui.rx.recv()).await;
+    assert!(nothing.is_err(), "once a run: {nothing:?}");
+    r.no_faults();
+}
+
+/// The sections that follow a boot answer are kept with its people as they are by then: an account
+/// deactivated since stays so.
+#[tokio::test]
+async fn a_change_told_after_the_boot_outlives_the_sections_that_follow() {
+    let (dir, w) = (scratch("changed-then-sections"), world());
+    let mut s = snapshot(&w);
+    let ws = s.workspaces[0].id.clone();
+    let real = |name: &str| Some(Remote::new(name));
+    let u = s.users.iter_mut().find(|u| u.workspace == ws).unwrap();
+    (u.real_name, u.deactivated) = (real("Before"), Some(false));
+    let who = u.clone();
+    let mut r = run(&dir, &ws, Caps::default(), false).await;
+    r.ask(1, Command::Boot);
+    r.backend_next().await;
+    r.answer(Generation(1), Event::Booted(Box::new(s.clone()))).await;
+    let changed = slakio_core::model::User { real_name: real("After"), deactivated: Some(true), ..who.clone() };
+    let people = Live::People { workspace: ws.clone(), users: vec![changed] };
+    let sections = Live::Sections { workspace: ws.clone(), sections: s.only(&ws).sections, places: Vec::new() };
+    for live in [people, sections] {
+        r.answer(Generation::PUSHED, Event::Live(Box::new(live))).await;
+    }
+    for _ in 0..3 {
+        r.ui_next().await;
+    }
+    r.settled().await;
+    let kept = r.cache.snapshot(vec![ws.clone()]).await.unwrap();
+    let kept = kept.users.iter().find(|u| u.id == who.id).unwrap();
+    assert_eq!((kept.real_name.clone(), kept.deactivated), (real("After"), Some(true)));
+    r.no_faults();
+}
+
+#[tokio::test]
+async fn a_second_slakio_is_handed_the_people_and_keeps_none() {
+    let (dir, w) = (scratch("kept-people-reader"), world());
+    let ws = w.snapshot().workspaces[0].id.clone();
+    let mut first = run(&dir, &ws, Caps::default(), false).await;
+    booted(&mut first, 1, &w).await;
+    first.answer(Generation(3), Event::Names { users: vec![someone(&ws, "U0ONE", "One")] }).await;
+    first.ui_next().await;
+    first.settled().await;
+    let mut second = run(&dir, &ws, Caps::default(), true).await;
+    booted(&mut second, 1, &w).await;
+    read(&mut second, 2, &w, vec![someone(&ws, "U0TWO", "Two")]).await;
+    assert_eq!(handed_on(&mut second, &ws).await, ["One"]);
+    second.settled().await;
+    assert_eq!(second.cache.people(ws.clone()).await.len(), 1, "it wrote nothing");
+    second.no_faults();
 }

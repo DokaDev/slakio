@@ -462,6 +462,12 @@ impl App {
         held
     }
 
+    /// The press [`App::key_held`] just dropped may be a hand's tap: the next one, more than
+    /// [`TAP_GAP`] after it, counts. So may the first repeat of a key held down.
+    pub(super) fn next_tap_counts(&self) -> bool {
+        self.burst.wrote.is_some_and(|w| w.taps > 0)
+    }
+
     /// `key` was let go ([`App::key_released`]): its next press is a new one.
     pub(super) fn forget_held(&mut self, key: KeyChord) {
         self.burst.wrote = self.burst.wrote.filter(|w| w.key != key);

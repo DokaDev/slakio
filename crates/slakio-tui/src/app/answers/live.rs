@@ -82,8 +82,9 @@ impl App {
             // Only people shown already: a workspace's every profile change comes this way. It
             // tells their names, photo, status and whether they are deactivated; whether they are
             // around, a bot or of another organization stays as known (a change does not say it).
-            // A DM, a group DM, is renamed with them.
+            // A DM, a group DM, is renamed with them. One kept from an earlier run is known by it too.
             Live::People { workspace, users } => {
+                let kept = self.model.change_kept(&workspace, &users);
                 let known: Vec<_> = (users.into_iter())
                     .filter_map(|u| {
                         let old = self.model.user(&workspace, &u.id)?;
@@ -92,7 +93,7 @@ impl App {
                     .collect();
                 self.model.rename_dms(&workspace, &known);
                 self.model.change_users(&workspace, &known);
-                !known.is_empty()
+                kept || !known.is_empty()
             }
             Live::Connection { workspace, state } => self.on_connection(workspace, state, now),
             Live::Sections { workspace, sections, places } => self.model.resection(&workspace, sections, &places),
@@ -101,6 +102,13 @@ impl App {
             Live::Named { workspace, users } => {
                 self.model.add_users(&workspace, &users);
                 !users.is_empty()
+            }
+            // Whom a message mentions may be named by them; an open list of people stays as it is,
+            // unless it found no one.
+            Live::Kept { workspace, users } => {
+                self.model.keep_people(&workspace, users);
+                self.mention_fill();
+                true
             }
             Live::Emoji { workspace, change } => self.images.customs.changed(&workspace, &change),
         }

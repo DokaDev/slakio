@@ -15,6 +15,11 @@
 //!   snapshot; a boot answer that does not know them keeps the sections kept before.
 //! - A reaction added or removed live (`Live::Reaction`) is kept in its message's rows, and
 //!   applied again to a page of its conversation that was asked before it came ([`kept`]).
+//! - The people kept from earlier runs whom the boot answer does not list are handed on once a run
+//!   (`Live::Kept`), when the backend has both booted and answered some messages, whichever came
+//!   first (the tab the last run left open is often answered before the boot): they are for writing
+//!   in a conversation, and reading them holds back no page of the cache's. Whom Slack names apart
+//!   from a page (`Live::Named`, a live message's author, `Event::Names`) is kept with them.
 //! - Everything else goes through untouched, both ways: the UI's request still gets exactly one
 //!   answer of the backend's (a cached one is extra and ends nothing).
 //!
@@ -27,9 +32,11 @@
 mod kept;
 
 use crate::cache::Cache;
-use slakio_core::backend::{BackendEnd, BackendHandle, Command, Envelope, Event, Generation, Page, Request};
+use slakio_core::backend::{
+    BackendEnd, BackendHandle, Command, Envelope, Event, Generation, Live, Page, Request, Snapshot,
+};
 use slakio_core::fault::Fault;
-use slakio_core::model::{Target, Ts, WorkspaceId};
+use slakio_core::model::{Target, Ts, User, WorkspaceId};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -99,10 +106,12 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
     let mut asked: HashMap<Generation, Asked> = HashMap::new();
     // The first prune is due once the backend booted; it runs after the next page kept.
     let (mut pages, mut booted, mut due) = (0u32, false, false);
+    // Some messages were answered; the people kept were handed on.
+    let (mut read, mut handed) = (false, false);
     // The newest request handed on, and the live reactions a page on its way may be missing.
     let (mut latest, mut reactions) = (Generation::default(), kept::Kept::default());
     // The workspace's last boot answer as kept: Slack's sections that follow it are kept in it.
-    let mut last: Option<slakio_core::backend::Snapshot> = None;
+    let mut last: Option<Snapshot> = None;
     loop {
         tokio::select! {
             request = end.rx.recv() => {
@@ -124,6 +133,7 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
             envelope = inner.rx.recv() => {
                 let Some(envelope) = envelope else { return };
                 let answered = asked.remove(&envelope.generation);
+                let mut prune = false;
                 match (answered, &envelope.event) {
                     (Some(Asked::Boot), Event::Booted(s)) => {
                         // Of this workspace only: an answer never writes another's part.
@@ -139,56 +149,94 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                         reactions.apply(envelope.generation, &mut page);
                         cache.put_page(page, before);
                         pages += 1;
-                        if std::mem::take(&mut due) || pages % PRUNE_EVERY == 0 {
-                            cache.prune();
+                        prune = std::mem::take(&mut due) || pages % PRUNE_EVERY == 0;
+                    }
+                    (_, Event::Names { users }) => keep_named(&front, users),
+                    (_, Event::Live(live)) => {
+                        if let Some(r) = keep_live(&front, &mut last, live) {
+                            reactions.keep(latest, r, &asked);
                         }
                     }
-                    (_, Event::Live(live)) => match &**live {
-                        slakio_core::backend::Live::Sections { workspace, sections, places }
-                            if *workspace == front.workspace =>
-                        {
-                            if let Some(s) = last.as_mut() {
-                                s.resection(workspace, sections.clone(), places);
-                                s.sections_unknown = false;
-                                cache.put_snapshot(s.clone());
-                            }
-                        }
-                        slakio_core::backend::Live::People { workspace, users } if *workspace == front.workspace => {
-                            keep_people(cache, last.as_mut(), &front.workspace, users);
-                        }
-                        r @ slakio_core::backend::Live::Reaction { workspace, .. } if *workspace == front.workspace => {
-                            if let Some(r) = reacted(last.as_ref(), r) {
-                                cache.put_reaction(r.clone());
-                                reactions.keep(latest, r, &asked);
-                            }
-                        }
-                        _ => {}
-                    },
                     _ => {}
                 }
                 reactions.forget(&asked);
+                read |= matches!(envelope.event, Event::History(_));
+                // Read once this boot is kept (it says whom it lists), and before the prune.
+                let people = (booted && read && !handed).then(|| cache.people(front.workspace.clone()));
+                handed |= people.is_some();
+                if prune {
+                    cache.prune();
+                }
                 if end.tx.send(envelope).await.is_err() {
                     return;
+                }
+                if let Some(people) = people {
+                    tokio::spawn(hand_on(people, front.workspace.clone(), end.tx.clone()));
                 }
             }
         }
     }
 }
 
-/// Keep a profile change of `users` as it says the people of `workspace` are now; the boot
-/// answer `last` kept for the sections carries it too (their names and photo).
-fn keep_people(
-    cache: &Cache,
-    last: Option<&mut slakio_core::backend::Snapshot>,
-    workspace: &WorkspaceId,
-    users: &[slakio_core::model::User],
+/// Keep what live update `live` tells of `front`'s workspace, in the boot answer `last` kept too: its
+/// sections, its people, a reaction, which is given back for the pages on their way.
+fn keep_live(front: &Front, last: &mut Option<Snapshot>, live: &Live) -> Option<crate::cache::Reacted> {
+    let cache = &front.cache;
+    match live {
+        Live::Sections { workspace, sections, places } if *workspace == front.workspace => {
+            let s = last.as_mut()?;
+            s.resection(workspace, sections.clone(), places);
+            s.sections_unknown = false;
+            cache.put_snapshot(s.clone());
+        }
+        Live::People { workspace, users } if *workspace == front.workspace => {
+            keep_people(cache, last.as_mut(), &front.workspace, users);
+        }
+        Live::Named { users, .. } | Live::Message { users, .. } => keep_named(front, users),
+        r @ Live::Reaction { workspace, .. } if *workspace == front.workspace => {
+            let r = reacted(last.as_ref(), r)?;
+            cache.put_reaction(r.clone());
+            return Some(r);
+        }
+        _ => {}
+    }
+    None
+}
+
+/// The people kept of `workspace`, once read, handed on to the UI when there are any.
+async fn hand_on(
+    people: impl Future<Output = Vec<User>>,
+    workspace: WorkspaceId,
+    tx: tokio::sync::mpsc::Sender<Envelope>,
 ) {
+    let users = people.await;
+    if !users.is_empty() {
+        let event = Event::Live(Box::new(Live::Kept { workspace, users }));
+        let _ = tx.send(Envelope { generation: Generation::PUSHED, event }).await;
+    }
+}
+
+/// Keep those of `users`, whom Slack named apart from a page, who are of `front`'s workspace.
+fn keep_named(front: &Front, users: &[User]) {
+    let users: Vec<_> = users.iter().filter(|u| u.workspace == front.workspace).cloned().collect();
+    if !users.is_empty() {
+        front.cache.put_named(users);
+    }
+}
+
+/// Keep a profile change of `users` as it says the people of `workspace` are now; the boot
+/// answer `last` kept for the sections carries it too (their names and photo, and whether their
+/// account is deactivated).
+fn keep_people(cache: &Cache, last: Option<&mut Snapshot>, workspace: &WorkspaceId, users: &[User]) {
     let users: Vec<_> = users.iter().filter(|u| u.workspace == *workspace).cloned().collect();
     for u in last.into_iter().flat_map(|s| s.users.iter_mut()) {
         if let Some(new) = users.iter().find(|n| n.id == u.id) {
             (u.avatar, u.avatar_guessed) = new.changed_over(u.avatar.as_ref().map(|a| (a, u.avatar_guessed)));
             (u.name, u.display_name) = (new.name.clone(), new.display_name.clone());
             u.no_photo = new.no_photo;
+            let mut said = new.clone();
+            said.keep_unsaid(u);
+            (u.real_name, u.deactivated) = (said.real_name, said.deactivated);
         }
     }
     cache.put_people(users);
@@ -196,11 +244,8 @@ fn keep_people(
 
 /// Reaction update `live`, to keep in its message's rows; the user's own told by the boot answer
 /// `last`'s account (none before one: left to the next read).
-fn reacted(
-    last: Option<&slakio_core::backend::Snapshot>,
-    live: &slakio_core::backend::Live,
-) -> Option<crate::cache::Reacted> {
-    let slakio_core::backend::Live::Reaction { workspace, conversation, ts, name, user, added } = live else {
+fn reacted(last: Option<&Snapshot>, live: &Live) -> Option<crate::cache::Reacted> {
+    let Live::Reaction { workspace, conversation, ts, name, user, added } = live else {
         return None;
     };
     let me = last.iter().flat_map(|s| &s.workspaces).find(|w| w.id == *workspace).map(|w| &w.me)?;

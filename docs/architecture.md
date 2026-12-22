@@ -477,7 +477,8 @@ authors along, the rest (and the DMs' people at the start) are asked of the edge
 The first three people of each reaction (the most a tip names) are asked the same way, but in
 the background share and only after their page or live message was handed to the UI (which
 never waits for them), and pushed as `Live::Named`; an id such a lookup gets no name for is not
-asked again this session. Until they come, the tip counts them.
+asked again this session. Until they come, the tip counts them. `Command::Names` asks for people by
+id the same way, at most 80 and one request, and is answered with those known by then.
 A start reads, besides `client.userBoot`, the unread counts (`client.counts`; when they
 fail the snapshot says so, `Snapshot::counts_failed`, and the UI and the cache keep the counts
 they had instead of zeros), the DMs' people by name and whether they are in do not disturb
@@ -596,12 +597,23 @@ moves, deletes and wraps by units, a grapheme or a whole mention. A send compare
 **The list of people** (`app/mention.rs`, its keys in `mention/keys.rs`, drawn by `ui/mention.rs`)
 opens for an `@` typed in a composer after nothing, a blank, a symbol or a mention, outside code,
 where three rows fit above the divider (four in a channel, for the line that says that only people
-slakio has seen are listed). It asks Slack for nothing: it lists the people of the workspace the
-model holds (`mention/rank.rs`: writers of the thread or members of the DM, then writers of the
-conversation, then people with a DM, then the others, apps after people), read once when it opens,
-so no row moves under the hand, and filtered by what is typed (`mention/matching.rs`); hidden, it
-searches no more. The key context stays the composer's: the list sees each key first
-(`App::mention_key`), then follows the text (`App::mention_follow`). No one is highlighted while
+slakio has seen are listed). It lists the people of the workspace the model holds
+(`mention/rank.rs`: writers of the thread or members of the DM, then writers of the conversation,
+then who reacted there or is mentioned, then people with a DM, then the others of this run, apps
+after people; those the cache kept from earlier runs follow them all, the last named first, however
+well they match, so the list starts as it would without them), read once when it opens, so no row
+moves under the hand, and filtered by what is typed (`mention/matching.rs`); hidden, it searches no
+more. The people kept (`app/model/kept.rs`) are a list of their own beside
+the people of this run, which every frame looks through; what this run says of someone goes before
+what was kept, and an account last known to be deactivated is not offered unless this run says it is
+not. The first `@` that may open the list where loaded messages name people by id only makes
+`mention/names.rs` ask who they are (`Command::Names`, the newest 80, those no name is known of
+first), also when there is nobody to list yet: once per conversation and run, its threads counted
+with it and marked when asked, whatever comes of it. Who comes while a list is open joins at the
+next `@`; a list that found no one has no row that could move, so it shows them at once, no one
+highlighted (`App::mention_fill`). The key context stays the composer's: the list sees each key
+first (`App::mention_key`), then follows the text (`App::mention_follow`). No one is highlighted
+while
 nothing is typed or when the letters are only inside a name, and one highlighted with an arrow stays
 so while they match; the wheel only scrolls.
 
@@ -609,7 +621,9 @@ so while they match; the wheel only scrolls.
 a name's last syllable over with the key that ends it, so a key that comes before that, over a list
 that had been on screen for 40 ms, is kept (`App::mention_picks`): it picks whoever is highlighted
 once they have been drawn that long (`App::mention_tick`, from the loop's deadline or before the
-next key), unless another key, a press or the wheel comes first. A click picks whom it was pressed
+next key), unless another key, any mouse event but a move, a new size or the terminal losing the
+focus comes first. Whom only an earlier run met, and nothing in the conversation names, is not
+picked so: the key is taken, they stay highlighted, and the next one picks. A click picks whom it was pressed
 on, only on rows that stood still for 400 ms with its release read apart from its press and no key
 between. None of them picks in input that may be pasted, then or later (`App::maybe_pasted_key`: a
 pasted read, one soon after it, one after a key that may have moved the keyboard, or the third read
@@ -626,7 +640,10 @@ kept too, with the draft as it was then (`DraftStore::miss_said`): it stops a se
 when the draft was written on since. So with no one highlighted the first `Enter` says to choose,
 the second closes the list and says so, and the third sends. In a composer the hold also ends at the
 second press in a row that came more than 250 ms after the one before (`App::key_held`): a held key
-has one long gap, before its first repeat, then short ones, so that is a hand tapping. The questions
+has one long gap, before its first repeat, then short ones, so that is a hand tapping. What the
+status line says of a press dropped follows the same rule (`App::mention_held`): when the next tap
+counts it says to let go and press again, else to wait a second; that no one is mentioned, or
+chosen, stays said. All of it goes when a message goes out. The questions
 before a send keep their own hold and never see it. A pick says in the status line whom it mentions
 and what takes them out, worked out from the draft at each frame (`App::mention_words`). `@here`,
 `@channel` and `@everyone` typed whole hide the list, so their `Enter` asks its question. Limits:
@@ -709,7 +726,10 @@ kept.
   untouched), and a second process of another sign-in does not use it.
 - **Caps.** At most 200 messages a conversation, 500 MB, 30 days since a conversation was last
   opened (config keys `cache_messages`, `cache_max_mb`, `cache_days`); every conversation asked
-  for during the run, by any workspace, is exempt, so nothing shown in a pane is pruned. Pruned after the first boot
+  for during the run, by any workspace, is exempt, so nothing shown in a pane is pruned. A person goes
+  once Slack has not named them for `cache_days` (`users.seen_at`: by a boot, a page, a live message
+  or a lookup; a profile change does not count), unless the last boot lists them or a message kept is
+  theirs. Pruned after the first boot
   and every 32 pages, in one transaction; the freed pages go back to the file system 256 at a
   time, the jobs asked for meanwhile first.
 - **In front of a backend** (`layer.rs`): a task between the UI's handle and one workspace's
@@ -724,6 +744,11 @@ kept.
   the backend's. The UI marks what came from the cache (`cached` in the status line) until then,
   keeps it when the refresh fails (the status line says why), and asks for the newest page again
   on `r`.
+- **People from earlier runs** (`people.rs`). Whoever is kept and not in the boot is handed on once a
+  run, when the backend has booted and answered some messages, in either order (`Live::Kept`, at
+  most 5,000, none past `cache_days` even before a prune), read before a prune that page brings;
+  nothing waits for them. People named apart from a
+  page (`Live::Named`, a live message's author, `Event::Names`) are kept as a page's are.
 - **Its own thread.** The store runs on a thread of its own (`cache.rs`); jobs run in order,
   writes are not waited for, a failed job goes to the error log and a database found damaged is
   set up again.

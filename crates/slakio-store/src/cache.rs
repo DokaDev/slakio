@@ -42,6 +42,11 @@ enum Job {
         limit: u32,
         reply: oneshot::Sender<Option<Page>>,
     },
+    People {
+        workspace: WorkspaceId,
+        writer: Writer,
+        reply: oneshot::Sender<Vec<User>>,
+    },
     PutSnapshot(Box<Snapshot>, Writer),
     PutPage {
         page: Box<Page>,
@@ -49,6 +54,7 @@ enum Job {
         writer: Writer,
     },
     PutPeople(Vec<User>, Writer),
+    PutNamed(Vec<User>, Writer),
     PutReaction(Box<Reacted>, Writer),
     Prune {
         protect: HashSet<Target>,
@@ -123,6 +129,14 @@ impl Cache {
         answer.await.ok().flatten()
     }
 
+    /// The people kept of `workspace` whom its last boot does not list ([`Store::people`]), asked
+    /// for at once; none once that part is another sign-in's.
+    pub fn people(&self, workspace: WorkspaceId) -> impl Future<Output = Vec<User>> + Send + 'static {
+        let (reply, answer) = oneshot::channel();
+        let _ = self.tx.send(Job::People { workspace, writer: self.writer.clone(), reply });
+        async { answer.await.unwrap_or_default() }
+    }
+
     /// This cache, its writes made for the sign-in of `user` to workspace `team` (claimed for it
     /// first): once another sign-in claims that part, or it is forgotten, they are dropped, so a
     /// sign-in replaced never writes into the part of the one after it.
@@ -144,6 +158,11 @@ impl Cache {
     /// Keep `users` as a live profile change says they are now ([`Store::put_people`]).
     pub fn put_people(&self, users: Vec<User>) {
         let _ = self.tx.send(Job::PutPeople(users, self.writer.clone()));
+    }
+
+    /// Keep `users`, whom Slack named apart from a page ([`Store::put_named`]).
+    pub fn put_named(&self, users: Vec<User>) {
+        let _ = self.tx.send(Job::PutNamed(users, self.writer.clone()));
     }
 
     /// Keep a reaction added or removed live in the rows of its message.
@@ -190,6 +209,22 @@ impl Cache {
     }
 }
 
+/// What a job of `store` gave; a failure is logged, and a damaged database set up again (what it
+/// held is lost, and fetched again).
+fn told<T>(store: &mut Store, on_fault: &dyn Fn(&Fault), got: rusqlite::Result<T>) -> Option<T> {
+    let e = match got {
+        Ok(got) => return Some(got),
+        Err(e) => e,
+    };
+    on_fault(&fault(&e));
+    if is_corrupt(&e)
+        && let Err(f) = store.rebuild()
+    {
+        on_fault(&f);
+    }
+    None
+}
+
 fn run(
     mut store: Store,
     caps: Caps,
@@ -197,89 +232,73 @@ fn run(
     on_fault: &dyn Fn(&Fault),
     mut rx: mpsc::UnboundedReceiver<Job>,
 ) {
-    // A failure: logged; a damaged database is set up again (what it held is lost, and fetched
-    // again).
-    let failed = |store: &mut Store, e: &rusqlite::Error| {
-        on_fault(&fault(e));
-        if is_corrupt(e)
-            && let Err(f) = store.rebuild()
-        {
-            on_fault(&f);
-        }
-    };
     // Jobs taken from the channel ahead of a vacuum step, in the order asked.
     let mut later: VecDeque<Job> = VecDeque::new();
     loop {
         let Some(job) = later.pop_front().or_else(|| rx.blocking_recv()) else { return };
-        match job {
+        // What a write failed of is told below.
+        let written = match job {
             Job::Snapshot { expected, reply } => {
-                let got = store.snapshot(&expected).unwrap_or_else(|e| {
-                    failed(&mut store, &e);
-                    None
-                });
-                let _ = reply.send(got);
+                let got = store.snapshot(&expected);
+                let _ = reply.send(told(&mut store, on_fault, got).flatten());
+                Ok(())
             }
             Job::Newest { target, limit, reply } => {
-                let got = store.newest_page(&target, limit).unwrap_or_else(|e| {
-                    failed(&mut store, &e);
-                    None
-                });
-                let _ = reply.send(got);
+                let got = store.newest_page(&target, limit);
+                let _ = reply.send(told(&mut store, on_fault, got).flatten());
+                Ok(())
             }
             // A replaced sign-in's late answer: its part is another's now.
             Job::PutSnapshot(_, Some(w))
             | Job::PutPage { writer: Some(w), .. }
             | Job::PutPeople(_, Some(w))
+            | Job::PutNamed(_, Some(w))
             | Job::PutReaction(_, Some(w))
-                if !store.owned_by(&w.0, &w.1) => {}
-            Job::PutSnapshot(s, _) => {
-                if let Err(e) = store.put_snapshot(&s) {
-                    failed(&mut store, &e);
-                }
+            | Job::People { writer: Some(w), .. }
+                if !store.owned_by(&w.0, &w.1) =>
+            {
+                Ok(())
             }
-            Job::PutPage { page, before, .. } => {
-                if let Err(e) = store.put_page(&page, before, clock()) {
-                    failed(&mut store, &e);
-                }
+            Job::People { workspace, reply, .. } => {
+                let got = store.people(&workspace, caps, clock());
+                let _ = reply.send(told(&mut store, on_fault, got).unwrap_or_default());
+                Ok(())
             }
-            Job::PutPeople(users, _) => {
-                if let Err(e) = store.put_people(&users) {
-                    failed(&mut store, &e);
-                }
-            }
+            Job::PutSnapshot(s, _) => store.put_snapshot(&s),
+            Job::PutPage { page, before, .. } => store.put_page(&page, before, clock()),
+            Job::PutPeople(users, _) => store.put_people(&users),
+            Job::PutNamed(users, _) => store.put_named(&users, clock()),
             Job::PutReaction(r, _) => {
                 let at = (r.workspace.as_str(), r.conversation.as_str());
-                if let Err(e) = store.put_reaction(at, r.ts, &r.name, (&r.user, r.me), r.added) {
-                    failed(&mut store, &e);
-                }
+                store.put_reaction(at, r.ts, &r.name, (&r.user, r.me), r.added)
             }
             Job::Prune { protect, reply } => {
-                let pruned = store.prune(caps, &protect, clock()).unwrap_or_else(|e| {
-                    failed(&mut store, &e);
-                    Pruned::default()
-                });
+                let pruned = store.prune(caps, &protect, clock());
+                let pruned = told(&mut store, on_fault, pruned).unwrap_or_default();
                 if let Some(r) = reply {
                     let _ = r.send(pruned);
                 }
                 later.push_back(Job::Vacuum);
+                Ok(())
             }
-            Job::Vacuum => match store.vacuum(VACUUM_PAGES) {
-                Ok(true) => {
+            Job::Vacuum => store.vacuum(VACUUM_PAGES).map(|more| {
+                if more {
                     // More to give back: what was asked for meanwhile goes first.
                     while let Ok(job) = rx.try_recv() {
                         later.push_back(job);
                     }
                     later.push_back(Job::Vacuum);
                 }
-                Ok(false) => {}
-                Err(e) => failed(&mut store, &e),
-            },
+            }),
             Job::Claim { team, user, reply } => {
                 let _ = reply.send(store.claim(&team, &user));
+                Ok(())
             }
             Job::Flush(done) => {
                 let _ = done.send(());
+                Ok(())
             }
-        }
+        };
+        told(&mut store, on_fault, written);
     }
 }

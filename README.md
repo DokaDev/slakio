@@ -266,12 +266,18 @@ images, and settings. This README only lists what works; it will grow with each 
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
     a link. To mention someone, type `@`: a list opens over the composer with the people
-    slakio has seen in this run (those you have a DM with, those in your open group DMs, and
-    whoever wrote in what was loaded), whoever wrote here last first. What is typed after it
-    searches their name, real name and handle: a first or last name, a Korean given name
-    alone, or its initial consonants. `Enter` or `Tab` picks who is highlighted, also when
-    the name's last Korean syllable comes with it (`↑` and `↓` choose; nobody is highlighted
-    until you type or choose), a click whoever is under it, and `Esc` closes the list and
+    slakio has seen: whoever wrote here last first, then who reacted or is mentioned here, then
+    those you have a DM with, those in your open group DMs and whoever wrote elsewhere, and last
+    those only an earlier run met (kept in the [Local cache](#local-cache); none with it off).
+    An account Slack says is deactivated is not listed. Slack is asked for no list of members:
+    the first time you type `@` in a conversation, slakio asks once who the people are whom its
+    messages name by id only, and they are listed from the next `@` on (at once in a list
+    that found no one). What is typed after it searches their name, real name and handle: a
+    first or last name, a Korean given name alone, or its initial consonants. `Enter` or
+    `Tab` picks who is highlighted, also when the name's last Korean syllable comes with it
+    (someone only an earlier run met is then shown first, and the next press picks them; `↑`
+    and `↓` choose; nobody is highlighted until you type or choose), a click whoever is
+    under it, and `Esc` closes the list and
     keeps the text. The person picked shows as one piece (`@Minsu Kim`, with the handle
     where someone else goes by that name too): `Backspace` removes it whole, and `m i` and
     `m s` keep it. The status line says for a moment whom you picked: after one Korean
@@ -589,7 +595,10 @@ signing in to a workspace as someone else starts that workspace's part again fro
 the other workspaces' parts are left as they are.
 
 - It keeps at most 200 messages a conversation, 500 MB in all, and drops a conversation not
-  opened for 30 days (a conversation open on screen is never dropped); `cache_messages`,
+  opened for 30 days (a conversation open on screen is never dropped). The names of people
+  slakio met (who wrote, reacted or was mentioned in what you read) are kept too, to mention
+  them after the next start, and go once Slack has not named them for 30 days (so a name can be as
+  old as that, or of someone who has left since); `cache_messages`,
   `cache_max_mb` and `cache_days` change the limits, and `cache = "off"` keeps nothing between
   runs ([Configuration](#configuration)). The threads you opened are kept the same way, each
   with the same limits.
@@ -674,7 +683,7 @@ messages = "on"          # "off": no message or reply is sent (also SLAKIO_WRITE
 cache = "on"             # "off": nothing is kept on disk between runs (every start fetches)
 cache_messages = 200     # the most messages kept a conversation (10 to 10000)
 cache_max_mb = 500       # the most megabytes the cache may use (10 to 100000)
-cache_days = 30          # a conversation not opened for this many days is dropped (1 to 3650)
+cache_days = 30          # a conversation not opened, or a person not named, for this many days is dropped (1 to 3650)
 restore = "on"           # "off": the tabs and panes of the last run are not opened again
 downloads = ""           # the folder files are saved in ("": Downloads/slakio in your home)
 download_max_mb = 1024   # the largest file downloaded, in megabytes (1 to 100000)

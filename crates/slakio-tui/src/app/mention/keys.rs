@@ -8,6 +8,12 @@ use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
+/// Notice `msg` says that an `@` mentions no one, after an `Enter`.
+fn says_no_one(msg: &Msg) -> bool {
+    use Label::{MentionNoOne, MentionNoOneHeld, MentionNoOneOff, MentionNoOneTap};
+    matches!(msg, Msg::Label(MentionNoOne | MentionNoOneHeld | MentionNoOneOff | MentionNoOneTap))
+}
+
 impl App {
     /// `key` at `now`, for the composer written in, before it has it: `true` when the list took
     /// it. Only a list that is as it was drawn over this composer takes one: a pane an answer
@@ -126,6 +132,34 @@ impl App {
         self.info(Msg::Label(if sends { Label::MentionNoOne } else { Label::MentionNoOneOff }), now);
     }
 
+    /// An `Enter` at `now`, held on after one the list took, was dropped ([`App::key_held`]): the
+    /// status line says what the next one needs and does, and still that no one is mentioned, or
+    /// to choose someone. A key held down may read as tapped once: it is always told to let go.
+    pub(in crate::app) fn mention_held(&mut self, now: Instant) {
+        let (tap, sends) = (self.next_tap_counts(), self.messages_allowed());
+        let no_one = self.status.notice(now).is_some_and(|n| says_no_one(&n.msg));
+        let label = match self.mention_shown().map(|l| l.on.is_some()) {
+            Some(false) => Label::MentionChoose,
+            Some(true) if tap => Label::MentionTapPick,
+            None if no_one && !sends => Label::MentionNoOneOff,
+            None if no_one && tap => Label::MentionNoOneTap,
+            None if no_one => Label::MentionNoOneHeld,
+            None if tap && sends => Label::MentionTapSend,
+            _ => Label::MentionHeld,
+        };
+        self.info(Msg::Label(label), now);
+    }
+
+    /// A message went at `now`: what was said of the `Enter` or the click before it is over.
+    pub(in crate::app) fn mention_words_over(&mut self, now: Instant) {
+        use Label::{MentionChoose, MentionHeld, MentionNoOneClick, MentionTapPick, MentionTapSend};
+        let asks = |m: &Msg| {
+            use Msg::Label as Said;
+            matches!(m, Said(MentionChoose | MentionHeld | MentionNoOneClick | MentionTapPick | MentionTapSend))
+        };
+        self.status.forget(now, |m| says_no_one(m) || asks(m));
+    }
+
     /// The list goes for good, and its word is text the user means. `true`.
     fn mention_keep_text(&mut self) -> bool {
         self.mention_end();
@@ -179,12 +213,14 @@ impl App {
 
     /// An `Enter` or `Tab` at `now` came too early for the one highlighted, but not for the list:
     /// it had been on screen for [`SHOWN_FOR`] before it, as when a hand types the `@`, then a
-    /// syllable that comes with the key. Someone highlighted that no row shows is not kept for.
+    /// syllable that comes with the key. Someone highlighted that no row shows is not kept for,
+    /// nor is whom only an earlier run met: the hand has not seen them, and may mean someone
+    /// slakio does not know. The key is taken, they stay highlighted, and the next one picks.
     fn mention_keeps(&self, now: Instant) -> bool {
         let (Some(list), Some(view)) = (self.mention_shown(), self.mention_view()) else { return false };
         let drawn = list.drawn.borrow();
         let up = drawn.as_ref().is_some_and(|d| now.saturating_duration_since(d.since) >= SHOWN_FOR);
-        up && view.on.is_some()
+        up && view.on.is_some_and(|on| !list.people[on].later)
     }
 
     /// When whoever a kept key asked for has been drawn long enough; `None` while no key is kept,

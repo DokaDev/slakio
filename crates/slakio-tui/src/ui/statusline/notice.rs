@@ -37,15 +37,21 @@ fn renamed(msg: &Msg, name: String) -> Msg {
 }
 
 /// The room the hints make for notice `msg`: [`NOTICE_MAX`], or more for one about a workspace,
-/// so its whole reason fits beside its name cut to [`NOTICE_NAME`] cells.
-pub(super) fn notice_max(app: &App, msg: &Msg) -> usize {
+/// so its whole reason fits beside its name cut to [`NOTICE_NAME`] cells. One about someone
+/// picked says how to take them out, which nothing else does, before the place is whole (the pane
+/// says it too): wherever it fits in `beside`, the cells the place cut to its least leaves.
+pub(super) fn notice_max(app: &App, msg: &Msg, beside: usize) -> usize {
     if let Msg::OpenOpening { host } = msg {
         return width(&app.i18n.msg(&Msg::OpenOpening { host: host_tail(host, app.host_room()) }));
     }
+    if let Msg::MentionPicked { name } | Msg::MentionPickedOnce { name } = msg {
+        let whole = width(&app.i18n.msg(msg));
+        let only = || width(&app.i18n.msg(&Msg::MentionPickedOnly { name: name.clone() }));
+        return if whole <= beside { whole } else { only() }.min(NOTICE_MAX + NOTICE_NAME);
+    }
     // A file saved: its name and its folder, as far as a workspace's notice goes; so is a
-    // theme file that is not used, with why, and someone picked, with their handle.
-    let mentions = matches!(msg, Msg::MentionPicked { .. } | Msg::MentionPickedOnce { .. });
-    if matches!(filed(msg), Some((_, Some(_)))) || matches!(msg, Msg::ThemeNotUsed { .. }) || mentions {
+    // theme file that is not used, with why.
+    if matches!(filed(msg), Some((_, Some(_)))) || matches!(msg, Msg::ThemeNotUsed { .. }) {
         return NOTICE_MAX.max(width(&app.i18n.msg(msg)).min(NOTICE_MAX + NOTICE_NAME));
     }
     let Some(name) = named(msg) else { return NOTICE_MAX };
@@ -95,7 +101,8 @@ pub(super) fn fit_notice(app: &App, msg: &Msg, room: usize) -> String {
 /// What is left of notice `label` where it does not fit whole: what to do now.
 fn shorter(label: Label) -> Option<Label> {
     Some(match label {
-        Label::MentionNoOne | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOne | Label::MentionNoOneHeld | Label::MentionHeld => Label::MentionWaitShort,
+        Label::MentionNoOneTap | Label::MentionTapSend | Label::MentionTapPick => Label::MentionTapShort,
         Label::MentionNoOneClick => Label::MentionClickShort,
         Label::MentionChoose => Label::MentionChooseShort,
         _ => return None,

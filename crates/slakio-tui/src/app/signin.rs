@@ -297,6 +297,7 @@ impl App {
                 // other user's yes is not theirs.
                 self.first_send.want(&s.id, &UserId::new(s.user.as_str()));
                 self.model.forget_workspace(&s.id);
+                self.mentions.forget_workspace(&s.id);
                 self.images.forget_customs(&s.id);
                 self.images.forget_kept();
                 self.shell.clamp(&self.model, self.list_height());
