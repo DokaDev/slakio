@@ -272,6 +272,7 @@ fn a_system_message_round_trips_and_an_old_row_has_none() {
         System::AppRemoved,
         System::MadePrivate,
         System::MadePublic,
+        System::Deleted,
     ];
     for (m, s) in p.messages.iter_mut().zip(kinds) {
         m.system = Some(Box::new(s));

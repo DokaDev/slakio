@@ -216,6 +216,7 @@
 "system.app_removed_dm" = "{name} removed an app from this conversation."
 "system.private" = "{name} made {channel} private."
 "system.public" = "{name} made {channel} public."
+"system.deleted" = "This message was deleted."
 
 # A pane's composer.
 "composer.message" = "Message {name}"

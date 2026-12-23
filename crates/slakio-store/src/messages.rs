@@ -142,6 +142,7 @@ fn system(s: Option<&System>) -> String {
         Some(System::AppRemoved) => vec!["app_remove"],
         Some(System::MadePrivate) => vec!["private"],
         Some(System::MadePublic) => vec!["public"],
+        Some(System::Deleted) => vec!["deleted"],
     };
     pack(&parts)
 }
@@ -165,6 +166,7 @@ fn unsystem(text: &str) -> Option<System> {
         ("app_remove", 1) => System::AppRemoved,
         ("private", 1) => System::MadePrivate,
         ("public", 1) => System::MadePublic,
+        ("deleted", 1) => System::Deleted,
         _ => return None,
     })
 }
