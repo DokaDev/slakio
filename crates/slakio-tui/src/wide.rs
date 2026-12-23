@@ -1,6 +1,7 @@
-//! The terminal as frames are written to it, for emoji with a variation selector (U+2764 U+FE0F).
+//! The terminal as frames are written to it, for emoji with a variation selector (U+2764 U+FE0F)
+//! and flags (two regional indicators, U+1F1F0 U+1F1F7).
 //!
-//! A terminal multiplexer takes such an emoji for one cell, then widens it by the selector, and does
+//! A terminal multiplexer takes such an emoji for one cell, then widens it by what follows, and does
 //! not see that it covers half of a wide letter that stood there. The blank written next, on the
 //! letter's other half, clears the whole letter as the multiplexer has it: the emoji with it, until
 //! the row is drawn anew. So the cells of such an emoji are written blank first, which clears the
@@ -18,7 +19,13 @@ use ratatui::backend::{Backend, ClearType, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 
-/// Backend `B`, room made for each emoji with a variation selector before it is written, and
+/// A terminal takes the first character of `symbol` for one cell and widens it by the next: an emoji
+/// with a variation selector, or a flag.
+fn widened(symbol: &str) -> bool {
+    symbol.contains(|c| matches!(c, '\u{FE0F}' | '\u{1F1E6}'..='\u{1F1FF}'))
+}
+
+/// Backend `B`, room made for each such emoji before it is written, and
 /// nothing written on the cells it covers after it.
 #[derive(Debug)]
 pub struct Roomy<B>(pub B);
@@ -29,7 +36,7 @@ impl<B: Backend> Backend for Roomy<B> {
     fn draw<'a, I: Iterator<Item = (u16, u16, &'a Cell)>>(&mut self, content: I) -> Result<(), B::Error> {
         let cells: Vec<(u16, u16, &Cell)> = content.collect();
         let mut room: Vec<(u16, u16, Cell)> = Vec::new();
-        for (x, y, cell) in cells.iter().filter(|(.., c)| c.symbol().contains('\u{FE0F}')) {
+        for (x, y, cell) in cells.iter().filter(|(.., c)| widened(c.symbol())) {
             let mut blank = (*cell).clone();
             blank.set_symbol(" ");
             room.extend((0..width(cell.symbol()) as u16).map(|k| (x + k, *y, blank.clone())));
@@ -42,7 +49,7 @@ impl<B: Backend> Backend for Roomy<B> {
             if covered.is_some_and(|(row, past)| *y == row && *x < past) && cell.symbol() == " " {
                 return false;
             }
-            covered = cell.symbol().contains('\u{FE0F}').then(|| (*y, x + width(cell.symbol()) as u16));
+            covered = widened(cell.symbol()).then(|| (*y, x + width(cell.symbol()) as u16));
             true
         }))
     }
@@ -113,7 +120,9 @@ mod tests {
                     }
                     rest = &rest[end + 1..];
                 }
-                '\u{FE0F}' => {
+                '\u{FE0F}' | '\u{1F1E6}'..='\u{1F1FF}'
+                    if c == '\u{FE0F}' || half_flag(at.checked_sub(1).and_then(|i| row[i].as_deref())) =>
+                {
                     row[at - 1].as_mut().unwrap().push(c);
                     row[at] = None;
                     at += 1;
@@ -132,6 +141,11 @@ mod tests {
             }
         }
         row.into_iter().flatten().collect()
+    }
+
+    /// `cell` holds one regional indicator, which the next one makes a flag.
+    fn half_flag(cell: Option<&str>) -> bool {
+        cell.is_some_and(|s| s.chars().count() == 1 && widened(s))
     }
 
     /// `frames` written in turn, by a backend as it is (`roomy` off) or through [`Roomy`].
@@ -160,6 +174,13 @@ mod tests {
         assert_eq!(shown(&frames, false), "a", "what it does without the room");
         let frames = ["\u{D558}\u{D2B8}\u{D558}", "x\u{2764}\u{FE0F}y"];
         assert_eq!(shown(&frames, true), "x\u{2764}\u{FE0F}y");
+    }
+
+    #[test]
+    fn a_flag_over_half_of_a_wide_letter_stays_on_a_multiplexer_s_screen() {
+        let frames = ["x\u{D558}\u{D2B8}\u{D558}", "\u{1F1F0}\u{1F1F7}\u{D558}y"];
+        assert_eq!(shown(&frames, true), "\u{1F1F0}\u{1F1F7}\u{D558}y");
+        assert_ne!(shown(&frames, false), "\u{1F1F0}\u{1F1F7}\u{D558}y", "what it does without the room");
     }
 
     /// The heart's second cell held a letter in the frame before, as after a popup or a scroll.

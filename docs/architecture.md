@@ -679,7 +679,7 @@ among them when they come (`App::emoji_came`), one with rows at the next letter;
 pictures only. A message on its way draws its shortcodes outside code (`outgoing::code_parts`) as
 the message in place will.
 
-**Wide emoji on the terminal** (`wide.rs`, `Roomy`): the cells of an emoji with a variation selector
+**Wide emoji on the terminal** (`wide.rs`, `Roomy`): the cells of an emoji with a variation selector or a flag
 are written blank before the frame that holds it. A terminal multiplexer widens such an emoji without
 clearing the wide letter it covers half of, and the blank written next on the other half would clear
 the emoji too. The blank Ratatui writes on such an emoji's second cell is left out: the terminal's
