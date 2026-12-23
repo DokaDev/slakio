@@ -811,7 +811,8 @@ before it is on its way, told by request ids and never by the clock, and applied
 answer; what a page serves from an older copy (`Page::cached_before`) counts as asked before. The
 places are the timelines (`app/timelines/changed.rs`), the threads the backend keeps (`threads.rs`,
 where the change is also made in place, in every kept thread of the conversation, since a deletion
-does not always name its thread) and the cache (`layer/kept.rs`). Activity, a search's results and the
+does not always name its thread; what was missed while live updates were lost is not known, so the
+kept threads are forgotten when they come back, and read again when next asked for) and the cache (`layer/kept.rs`). Activity, a search's results and the
 saved items follow through `App::relist`. A thread's own message deleted with replies under it leaves
 Slack's placeholder (`tombstone`, `hidden` or not), read as the notice `System::Deleted`: neither the
 deletion's own frame nor a late copy takes it away, whichever came first.
