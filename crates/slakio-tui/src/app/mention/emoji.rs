@@ -103,10 +103,6 @@ impl App {
             let last = before.graphemes(true).next_back().unwrap_or_default();
             let Some(toned) = emoji::toned(last, tone) else { return false };
             let from = from - last.len();
-            // The end of a person's name takes none, as an emoji without tones: the text stays.
-            if here.is_some_and(|p| self.work.draft(p).holds_person(from)) {
-                return false;
-            }
             return self.emoji_put(from, toned, now);
         }
         // The one Slack knows by that name; else the one another name or a keyword whole is for: the

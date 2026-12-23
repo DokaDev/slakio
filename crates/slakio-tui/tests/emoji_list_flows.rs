@@ -14,7 +14,7 @@ mod scripted;
 #[path = "support/terminal.rs"]
 mod terminal;
 
-use mentions::{composer, enter, idle, person, picked, press, read_after, said, typed, with_people, writing};
+use mentions::{composer, enter, idle, picked, press, read_after, said, typed, writing};
 use posting::{answer_post, ch, key, posts, sent_texts};
 use ratatui::crossterm::event::{Event as Term, KeyCode, MouseButton, MouseEventKind};
 use scripted::Scripted;
@@ -279,24 +279,6 @@ fn a_closing_colon_completes_a_whole_name() {
     let chosen = on(&s).and_then(|n| slakio_tui::emoji::get(&n)).expect("a standard one");
     typed(&mut s, ":");
     assert!(chosen != HEART && composer(&s) == chosen, "{chosen}: {}", composer(&s));
-}
-
-/// A tone goes over the emoji before it, but not over the end of a person's name: it stays text,
-/// and nothing is said of a lack of room.
-#[test]
-fn a_tone_after_a_name_that_ends_in_an_emoji_stays_text() {
-    let mut s = with_people(|all| vec![person(all, "U9TONE", "tone", "Tone\u{1F44D}")], "backend");
-    typed(&mut s, "@Tone");
-    s.d.now += LATER;
-    enter(&mut s);
-    assert_eq!(composer(&s), "@Tone\u{1F44D} ");
-    press(&mut s, "backspace");
-    typed(&mut s, ":skin-tone-3:");
-    assert_eq!(composer(&s), "@Tone\u{1F44D}:skin-tone-3:");
-    assert!(!said(&s, Label::SendNoRoom), "{}", s.d.status_line());
-    s.d.now += LATER;
-    enter(&mut s);
-    assert_eq!(sent_texts(&s), ["<@U9TONE>:skin-tone-3:"]);
 }
 
 #[test]
