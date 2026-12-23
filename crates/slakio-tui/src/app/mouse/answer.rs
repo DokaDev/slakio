@@ -8,7 +8,7 @@
 //! while it is away, of the first press after a long idle where the terminal says nothing of the
 //! focus, nor within [`LINK_SETTLE`] of the answers coming or moving. And the hold that keeps a
 //! held `Enter` from answering keeps a click from it too: the press and the release both come after
-//! it ended. A click never shortens that hold nor starts it again. A key, a paste, the focus going
+//! it ended, and one pressed sooner is told so in the status line. A click never shortens that hold nor starts it again. A key, a paste, the focus going
 //! or coming, or the next question ends the press.
 
 use super::LINK_SETTLE;
@@ -16,6 +16,7 @@ use crate::action::DialogAction;
 use crate::app::App;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
+use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
 /// Where the answers of a send question were drawn last, since when, and the input that opened the
@@ -76,6 +77,9 @@ impl App {
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let armed = on.is_some_and(|(yes, _)| self.may_answer(yes, now)) && self.pointer.clicks.fresh(now);
+                if on.is_some_and(|(yes, _)| yes) && self.question_held(now) {
+                    self.info(Msg::Label(Label::SendTooSoon), now);
+                }
                 let burst = self.burst.id;
                 self.pointer.answer =
                     on.filter(|_| m.modifiers.is_empty()).map(|(yes, spot)| Press { yes, spot, armed, burst });

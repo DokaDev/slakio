@@ -162,6 +162,7 @@ fn a_click_on_yes_waits_for_the_hold_and_does_not_make_it_longer() {
             s.d.now += ms(held);
             up(&mut s, at);
             untouched(&s, &format!("pressed after {pressed} ms for {held} ms"));
+            assert!(s.d.screen().contains("Too soon: click again in a moment"), "{}", s.d.screen());
             // Once the 700 ms are over the next click counts.
             s.d.now += ms(701_u64.saturating_sub(pressed + held));
             click(&mut s, at);
@@ -308,6 +309,7 @@ fn an_answer_under_the_pointer_looks_as_other_buttons_there_do() {
         read(&mut s, vec![event(MouseEventKind::Moved, no)]);
         let on = s.d.app.theme.send_button(true);
         assert_ne!(style(&s, no), no_away);
+        assert!(!style(&s, no).add_modifier.contains(Modifier::REVERSED), "without colours only the other is filled");
         assert_eq!(style(&s, no).fg, no_away.patch(on).fg);
         assert_eq!(style(&s, yes), yes_away, "the other one stays");
         read(&mut s, vec![event(MouseEventKind::Moved, yes)]);
