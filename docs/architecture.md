@@ -529,8 +529,8 @@ focus changing or a question ends a press, and the mouse is ignored while a dial
 answers of a question whose yes sends (`app/mouse/answer.rs`): a press and a release on the same one,
 under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below). A
 click that closes what it was on (an answer, a row of the `:` or `@` list, of a message's menu or of the
-reaction picker) is followed by 500 ms in which no press does anything, and later presses on the same
-place wait until the pointer was off it (`app/mouse/spent.rs`), so a double click never reaches what was
+reaction picker) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off
+it), counted anew from each press swallowed there (`app/mouse/spent.rs`), so a double click never reaches what was
 behind. A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a

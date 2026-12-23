@@ -431,3 +431,39 @@ fn the_first_click_after_a_long_idle_or_as_the_focus_comes_back_sends_nothing() 
     click(&mut s, at);
     assert_eq!(posts(&s).len(), 1, "back for a while");
 }
+
+/// The second question's yes is where the first one's was: clicks that follow each other quickly are
+/// one gesture and answer the first alone, and a single one after the hold, the pointer still, is meant.
+#[test]
+fn quick_clicks_on_the_first_question_never_answer_the_second() {
+    for (clicks, gap) in [(2, 90), (2, 450), (3, 340), (3, 450), (4, 250), (4, 340), (6, 250), (8, 150)] {
+        for beside in [0, 6] {
+            let mut s = asked_by(Scripted::asking(), TEXT);
+            s.d.now += LATER;
+            let (_, x1, y) = button(&s, "Send");
+            let at = (x1 - 1, y);
+            click(&mut s, at);
+            // On the first button's place, or beside it, where only the second question's yes is.
+            for _ in 1..clicks {
+                s.d.now += ms(gap);
+                click(&mut s, (at.0 + beside, y));
+            }
+            let what = format!("{clicks} clicks, {gap} ms apart, {beside} beside");
+            untouched(&s, &what);
+            assert!(s.d.screen().contains("Too soon"), "{what}");
+            let (x0, x1, _) = button(&s, "Send and notify");
+            assert!((x0..x1).contains(&(at.0 + beside)), "{what}: on its yes");
+            s.d.now += ms(710);
+            click(&mut s, (at.0 + beside, y));
+            assert_eq!(posts(&s).len(), 1, "{what}, then one that is meant");
+        }
+    }
+    // One click on each, the second right after its hold.
+    let mut s = asked_by(Scripted::asking(), TEXT);
+    s.d.now += LATER;
+    let (x, _, y) = button(&s, "Send");
+    click(&mut s, (x + 2, y));
+    s.d.now += ms(710);
+    click(&mut s, (x + 2, y));
+    assert_eq!(posts(&s).len(), 1);
+}

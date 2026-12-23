@@ -44,6 +44,9 @@ impl App {
         if matches!(m.kind, MouseEventKind::Down(_)) && self.press_spent(at, now) {
             return false;
         }
+        if matches!(m.kind, MouseEventKind::Up(_)) {
+            self.spent_let_go(now);
+        }
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         if motion {
             self.spent_left(at);

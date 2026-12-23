@@ -177,3 +177,25 @@ fn a_click_meant_for_something_else_works_after_half_a_second() {
         assert!(!s.d.app.typing_text(), "{}: back on it", case.words);
     }
 }
+
+/// The place of a row clicked counts for a moment only: a menu opens there again, the pointer still.
+#[test]
+fn a_menu_opens_again_on_the_place_of_the_row_clicked_last() {
+    let mut s = writing(120, 40);
+    s.keys("esc");
+    let menu = |s: &mut Scripted, at| {
+        mouse(s, MouseEventKind::Down(MouseButton::Right), at);
+        mouse(s, MouseEventKind::Up(MouseButton::Right), at);
+        s.d.app.message_menu().is_some()
+    };
+    let from = place(&s, "message 14");
+    assert!(menu(&mut s, from));
+    let row = place(&s, "Copy the selected");
+    s.d.now += LATER;
+    click(&mut s, row);
+    assert!(s.d.app.message_menu().is_none(), "copied");
+    s.d.now += ms(600);
+    mouse(&mut s, MouseEventKind::ScrollUp, row);
+    s.d.now += ms(600);
+    assert!(menu(&mut s, row), "{}", s.d.screen());
+}
