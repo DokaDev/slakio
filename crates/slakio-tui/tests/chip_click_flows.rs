@@ -227,6 +227,8 @@ fn drag_wheel_right_button_and_modifier_presses_never_write() {
     s.pump();
     assert_eq!(writes(&s), [], "nothing sent");
     wait(&mut s, LATER);
+    // One of them closed the right-click's menu there: the pointer leaves the place first.
+    mouse(&mut s, MouseEventKind::Moved, (on.0, on.1 - 2), none);
     click(&mut s, &tada);
     assert_eq!(writes(&s).len(), 1, "a plain click does");
 }

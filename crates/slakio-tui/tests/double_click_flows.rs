@@ -91,11 +91,13 @@ fn double_clicks(open: impl Fn(&mut Scripted) -> Option<Rect>, own: usize, all: 
                 mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at);
                 s.d.now += Duration::from_millis(40);
                 mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at);
-                sent(&s)
+                // What it sent, and what is selected and written in.
+                let selected = s.d.pane(PaneKind::Conversation).expect("a pane").selected();
+                (sent(&s), selected, s.d.app.typing_text())
             });
             let place = format!("at {at:?} in {rect:?}, {h} high");
-            assert!(first <= own, "{first} sent by the first click {place}\n{}", s.d.screen());
-            assert_eq!(both, first, "the second click sent one {place}\n{}", s.d.screen());
+            assert!(first.0 <= own, "{} sent by the first click {place}\n{}", first.0, s.d.screen());
+            assert_eq!(both, first, "the second click did something {place}\n{}", s.d.screen());
             tried += 1;
         }
     }
@@ -131,7 +133,7 @@ fn a_double_click_on_the_reaction_picker_reaches_nothing_behind_it() {
             popup(s, "\u{256D} React ")
         },
         1,
-        false,
+        true,
     );
     assert!(tried > 3, "{tried}");
 }

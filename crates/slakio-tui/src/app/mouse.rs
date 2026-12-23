@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 pub(super) mod answer;
 pub(super) mod chips;
 pub(super) mod send;
+pub(super) mod spent;
 pub(super) mod strip;
 
 /// How long after a pane's links moved a click on one only selects its message.
@@ -40,7 +41,13 @@ impl App {
         {
             return true;
         }
+        if matches!(m.kind, MouseEventKind::Down(_)) && self.press_spent(at, now) {
+            return false;
+        }
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
+        if motion {
+            self.spent_left(at);
+        }
         // A terminal reports many motions within one cell: nothing new is under the pointer, so
         // what is under it is not worked out again.
         if motion && self.pointer.at == Some(at) {

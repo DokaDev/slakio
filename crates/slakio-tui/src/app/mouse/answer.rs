@@ -86,6 +86,7 @@ impl App {
                 if !same || !press.armed || !self.released_apart(press.burst) || !self.may_answer(press.yes, now) {
                     return false;
                 }
+                self.click_spent(press.spot, now);
                 self.answer(if press.yes { DialogAction::Choose } else { DialogAction::No }, now);
                 return true;
             }
@@ -101,7 +102,11 @@ impl App {
     /// here ([`App::drops_button`]).
     fn may_answer(&self, yes: bool, now: Instant) -> bool {
         let settled = self.answers().is_some_and(|s| now.duration_since(s.since) >= LINK_SETTLE);
-        let held = self.dialog.and_then(|d| d.guard).is_none_or(|g| now < g.until);
-        settled && self.pointer.clicks.focused(now) && !(yes && held)
+        settled && self.pointer.clicks.focused(now) && !(yes && self.question_held(now))
+    }
+
+    /// The question is held at `now`: nothing answers it with yes yet.
+    fn question_held(&self, now: Instant) -> bool {
+        self.dialog.and_then(|d| d.guard).is_none_or(|g| now < g.until)
     }
 }

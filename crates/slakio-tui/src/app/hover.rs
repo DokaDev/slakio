@@ -37,6 +37,8 @@ pub(super) struct Pointer {
     /// ([`super::mouse::answer`]).
     pub answers: Cell<Option<super::mouse::answer::Spots>>,
     pub answer: Option<super::mouse::answer::Press>,
+    /// The last click that closed what it was on ([`super::mouse::spent`]).
+    pub spent: Option<super::mouse::spent::Spent>,
 }
 
 /// What is under the pointer: an answer of a question that sends (whether the one that does), a row
