@@ -250,6 +250,11 @@ fn a_copy_a_page_left_behind_is_found_and_goes() {
     let (c, i) = found.expect("a row with a copy left behind");
     let needle = format!("needle-{c:02}-{i:05}");
     assert!(store.put_change(("T1", &format!("C{c:02}")), &Change::Gone(Ts(i))).unwrap());
+    // It cannot be written anew just then: the next time it is.
+    store.conn.pragma_update(None, "query_only", "ON").unwrap();
+    assert!(store.settle().is_err());
+    assert!(on_disk(&own, &needle) > 0);
+    store.conn.pragma_update(None, "query_only", "OFF").unwrap();
     assert!(store.settle().unwrap());
     assert_eq!(on_disk(&own, &needle), 0);
 }

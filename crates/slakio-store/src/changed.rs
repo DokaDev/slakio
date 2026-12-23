@@ -104,7 +104,11 @@ impl Store {
         if went.is_empty() || !self.file.as_ref().is_some_and(left) {
             return Ok(true);
         }
-        self.conn.execute_batch("VACUUM")?;
+        if let Err(e) = self.conn.execute_batch("VACUUM") {
+            // Looked for again the next time.
+            self.went = went;
+            return Err(e);
+        }
         self.empty_log()
     }
 
