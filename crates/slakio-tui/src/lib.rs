@@ -52,3 +52,7 @@ pub mod time;
 pub mod ui;
 pub mod when;
 pub mod wide;
+
+#[cfg(test)]
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;

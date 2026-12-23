@@ -5,6 +5,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 
 use demo::Demo;
 use ratatui::buffer::{Buffer, Cell};
@@ -19,12 +21,11 @@ const SIZES: [(u16, u16); 2] = [(80, 24), (120, 40)];
 
 /// Dark, light, and a theme file whose body text is near dark's muted colour.
 fn themes() -> Vec<Theme> {
-    let dir = std::env::temp_dir().join(format!("slakio-list-read-{}", std::process::id()));
+    let dir = scratch::folder("list-read");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("dimtext.toml"), "extends = \"dark\"\n[colors]\nfg = \"#9aa3b5\"\n").unwrap();
     let look = Look { truecolor: true, background: Background::Dark, no_color: false };
     let custom = slakio_tui::theme::load("dimtext", look, Some(&dir));
-    let _ = std::fs::remove_dir_all(&dir);
     vec![
         resolve("dark", true, Background::Dark),
         resolve("light", true, Background::Light),

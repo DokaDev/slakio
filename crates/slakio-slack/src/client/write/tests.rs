@@ -388,8 +388,7 @@ fn a_write_waiting_when_another_is_rate_limited_sends_nothing() {
 #[test]
 fn a_write_never_logs_the_token_or_cookie() {
     rt().block_on(async {
-        let dir = std::env::temp_dir().join(format!("slakio-write-log-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::folder("write-log");
         std::fs::create_dir_all(&dir).unwrap();
         let mut r = Run::new().await;
         let diag = slakio_core::diag::Diag::to(dir.join("pictures.log"));
@@ -430,6 +429,5 @@ fn a_write_never_logs_the_token_or_cookie() {
                 assert!(!text.contains(secret), "{what} holds {secret}: {text}");
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }

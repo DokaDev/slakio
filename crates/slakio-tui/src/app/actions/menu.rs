@@ -322,6 +322,7 @@ impl App {
                 match row.filter(|&i| pressed.is_some_and(|(p, armed, _)| p == i && runs(i, armed))) {
                     Some(i) => {
                         let m = self.menu.take()?;
+                        self.click_spent(Rect { y: at.y, height: 1, ..rect }, now);
                         self.run_menu(&m, i, now);
                     }
                     None => return Some(false),

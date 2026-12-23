@@ -2,8 +2,7 @@ use super::*;
 use proptest::prelude::*;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-dl-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("dl-{tag}"));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -81,7 +80,6 @@ fn a_saved_file_never_replaces_one_there() {
     s.write(b"third").unwrap();
     assert_eq!(s.finish().unwrap().path, dir.join("a (3).txt"));
     assert_eq!(names(&dir), ["a (2).txt", "a (3).txt", "a.txt"], "no part file is left");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -93,7 +91,6 @@ fn past_the_cap_nothing_more_is_written_and_nothing_is_left() {
     assert_eq!(s.written(), 5);
     drop(s);
     assert!(names(&dir.join("new")).is_empty(), "the part file is removed");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -107,8 +104,6 @@ fn a_link_in_the_way_is_never_followed() {
     s.write(b"new").unwrap();
     assert_eq!(s.finish().unwrap().path, dir.join("a (2).txt"));
     assert_eq!(fs::read(&outside).unwrap(), b"keep");
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_dir_all(outside.parent().unwrap());
 }
 
 #[test]
@@ -146,7 +141,6 @@ fn a_folder_made_for_downloads_and_the_part_file_are_the_users_alone() {
     assert_eq!(mode(&dir), 0o755);
     let saved = s.finish().unwrap().path;
     assert_eq!(mode(&saved), 0o600, "the file saved");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -169,7 +163,6 @@ fn a_saved_file_is_marked_as_from_the_internet_before_it_has_its_name() {
         stream.push(":Zone.Identifier");
         assert_eq!(fs::read_to_string(stream).unwrap(), ZONE_IDENTIFIER);
     }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -203,7 +196,6 @@ fn part_files_of_runs_that_are_gone_are_swept_and_nothing_else() {
     sweep(Path::new("/nonexistent/slakio-sweep"));
     assert_eq!(part_pid(".x.y.12-3.part"), Some(12));
     assert_eq!(part_pid(".x.12-3.part.txt"), None);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 proptest! {

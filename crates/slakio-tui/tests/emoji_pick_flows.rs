@@ -319,6 +319,7 @@ fn a_click_on_a_cell_picks_it() {
     assert_eq!(sent(&s), [("tada".to_string(), true)]);
     assert!(!picker_open(&s));
     // A press outside closes it, sending nothing.
+    settled(&mut s);
     s.keys("e");
     s.d.mouse(MouseEventKind::Down(MouseButton::Left), 0, 0);
     assert!(!picker_open(&s));

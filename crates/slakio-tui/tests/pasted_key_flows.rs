@@ -9,6 +9,8 @@ mod demo;
 mod pictures;
 #[path = "support/posting.rs"]
 mod posting;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 

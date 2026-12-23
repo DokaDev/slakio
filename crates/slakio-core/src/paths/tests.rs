@@ -64,20 +64,17 @@ fn overrides_and_xdg_win_on_every_os() {
 
 #[test]
 fn one_time_notices_are_recorded_in_the_state_directory() {
-    let dir = std::env::temp_dir().join(format!("slakio-notices-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("notices");
     let p = Paths { state: Some(dir.join("state")), ..Paths::default() };
     assert!(p.first_time("keychain_unavailable"));
     assert!(!p.first_time("keychain_unavailable"), "shown once");
     assert!(p.first_time("other"));
     assert!(Paths::default().first_time("x") && Paths::default().first_time("x"), "no state dir: always");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_notices_file_that_cannot_be_read_is_never_written_over() {
-    let dir = std::env::temp_dir().join(format!("slakio-notices-damaged-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("notices-damaged");
     std::fs::create_dir_all(&dir).unwrap();
     let p = Paths { state: Some(dir.clone()), ..Paths::default() };
     assert!(p.first_time("a"));
@@ -86,7 +83,6 @@ fn a_notices_file_that_cannot_be_read_is_never_written_over() {
     std::fs::write(dir.join("notices.toml"), "a = true\nb = [\n").unwrap();
     assert!(p.first_time("c"));
     assert_eq!(std::fs::read_to_string(dir.join("notices.toml")).unwrap(), "a = true\nb = [\n");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

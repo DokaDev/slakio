@@ -519,13 +519,19 @@ read that is pasted, holds a bracketed paste or more than 16 events of any kind,
 200 ms of the end of such a one, for as long after that as reads keep coming faster than a hand's
 (10 ms an event), and, while reads come within 200 ms of each other, one that holds a button among
 other events; so a pointer moving on keeps no button pressed alone, except on what can post a message (a Send
-button, the "Also send to" row and its `Ctrl+T`, "Send again" in the menu or the palette), where every read within 200 ms of the one
+button, the yes of a question that sends, the "Also send to" row and its `Ctrl+T`, "Send again" in the menu or the palette), where every read within 200 ms of the one
 before counts; the status line says to click again (an ignored `Ctrl+T` says nothing); apart from the `Enter`'s rule; `App::released_apart`: typed or
 pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
-focus changing or a question ends a press, and the mouse is ignored while a dialog is up. A
+focus changing or a question ends a press, and the mouse is ignored while a dialog is up, but on the
+answers of a question whose yes sends (`app/mouse/answer.rs`): a press and a release on the same one,
+under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below). A
+click that closes what it was on (an answer, a row of the `:` or `@` list, of a message's menu or of the
+reaction picker) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off
+it), counted anew from each press swallowed there (`app/mouse/spent.rs`), so a double click never reaches what was
+behind. A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
 release read apart from its press. A key that writes besides the composer's `Enter` (a quick
@@ -571,8 +577,9 @@ does. The first send's dialog then says the reply goes to the conversation too. 
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 700 ms after it opened or after the last key it did not take, longer than a held key takes to
-repeat, whatever opened it and whatever the mouse does (300 ms where the terminal says the `Enter`
-was let go, as Windows does); an `Enter` dropped so is said in the question. A key that types a character or a paste
+repeat, whatever opened it and whatever the mouse does (a click on yes waits for it too; 300 ms where the terminal says the `Enter`
+was let go, as Windows does); on a screen too small to draw it nothing answers yes, and the 700 ms start
+again once it is drawn; an `Enter` dropped so is said in the question. A key that types a character or a paste
 (`y`, a Hangul syllable or jamo, the next line typed on; in the input that opened it too) never
 answers it: the dialog goes, nothing is sent, and the keyboard goes back to the composer, where
 the text goes as typed (`App::typed_on`; an `Enter` later in that input is a new line). What a yes
@@ -676,10 +683,12 @@ among them when they come (`App::emoji_came`), one with rows at the next letter;
 pictures only. A message on its way draws its shortcodes outside code (`outgoing::code_parts`) as
 the message in place will.
 
-**Wide emoji on the terminal** (`wide.rs`, `Roomy`): the cells of an emoji with a variation selector
+**Wide emoji on the terminal** (`wide.rs`, `Roomy`): the cells of an emoji with a variation selector or a flag
 are written blank before the frame that holds it. A terminal multiplexer widens such an emoji without
 clearing the wide letter it covers half of, and the blank written next on the other half would clear
-the emoji too.
+the emoji too. The blank Ratatui writes on such an emoji's second cell is left out: the terminal's
+cursor is past it by then, so it would land on the next letter and push the rest of the row along.
+Every frame goes through it, so no view needs a rule of its own.
 
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it

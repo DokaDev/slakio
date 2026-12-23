@@ -124,7 +124,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             }
             Layer::Dialog => {
                 app.theme.dim_area(f.buffer_mut(), area);
-                dialog::draw(f, app, body);
+                dialog::draw(f, app, body, now);
             }
             Layer::EmojiPick if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);
@@ -284,40 +284,10 @@ fn avatar_chip(app: &App, ws: &WorkspaceId, id: &UserId, name: &str) -> Option<S
     Some(Span::styled(avatar::initials(name, handle), app.theme.avatar(avatar::slot(id))))
 }
 
-/// The cells after the wide character drawn at `(x, y)`, `w` cells wide, left to the terminal:
-/// never written on their own. Ratatui writes the second cell of an emoji with a variation
-/// selector (U+2764 U+FE0F, a keycap) right after it, for terminals that draw it one cell
-/// wide; every terminal tried draws it two (as [`crate::text::width`] counts it), so that write lands a cell
-/// too far right and shifts the rest of the row. The cursor moves past the skipped cells instead.
-pub(crate) fn wide_tail(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, w: u16) {
-    for k in 1..w {
-        if let Some(cell) = buf.cell_mut((x + k, y)) {
-            cell.diff_option = ratatui::buffer::CellDiffOption::Skip;
-        }
-    }
-}
-
-/// `line` on the first row of `area`, cut at its right edge: each grapheme at the cells
-/// [`crate::text::width`] counts, a wide one's cells after its first left to the terminal
-/// ([`wide_tail`]), so an emoji with a variation selector (a heart, a keycap) moves nothing after
-/// it. For a row that may hold such an emoji, where a [`Paragraph`] would place it one cell.
+/// `line` on the first row of `area`, cut at its right edge; nothing where `area` has no row.
 pub(crate) fn set_line(buf: &mut ratatui::buffer::Buffer, area: Rect, line: &Line) {
-    use unicode_segmentation::UnicodeSegmentation;
-    if area.height == 0 {
-        return;
-    }
-    let mut x = area.x;
-    for span in &line.spans {
-        let style = line.style.patch(span.style);
-        for g in span.content.graphemes(true) {
-            let w = crate::text::width(g) as u16;
-            if x + w > area.right() {
-                return;
-            }
-            buf.set_stringn(x, area.y, g, usize::from(w), style);
-            wide_tail(buf, x, area.y, w);
-            x += w;
-        }
+    if area.height > 0 {
+        buf.set_line(area.x, area.y, line, area.width);
     }
 }
 

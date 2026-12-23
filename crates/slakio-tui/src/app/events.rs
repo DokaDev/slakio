@@ -29,6 +29,7 @@ impl App {
         if matches!(ev, Event::Paste(_)) {
             self.mention_end();
         }
+        let notices = self.status.changes();
         let changed = self.handle(ev, now);
         self.mention_follow(now);
         if input {
@@ -39,7 +40,8 @@ impl App {
         self.forget_zoomed(now);
         self.landed(now);
         self.forget_asked(false);
-        changed
+        // What an event that did nothing says is drawn too (a click refused, a key dropped).
+        changed || self.status.changes() != notices
     }
 
     /// Whatever showed every pane again (or another tab), "Zoomed" is no longer true.
@@ -125,7 +127,7 @@ impl App {
                 true
             }
             Event::Resize(w, h) => {
-                self.resize(w, h);
+                self.resized(w, h, now);
                 true
             }
             Event::Mouse(m) => self.mouse(m, now),

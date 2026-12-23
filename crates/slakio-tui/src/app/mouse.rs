@@ -13,8 +13,10 @@ use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEven
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 
+pub(super) mod answer;
 pub(super) mod chips;
 pub(super) mod send;
+pub(super) mod spent;
 pub(super) mod strip;
 
 /// How long after a pane's links moved a click on one only selects its message.
@@ -26,11 +28,12 @@ impl App {
     /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
     /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
     /// composer (a plain click by hand, let go there) sends the reply to the conversation too, or
-    /// no longer; the wheel scrolls what is under it. A move or a drag moves the pointer, and what
-    /// is under it is drawn apart ([`super::hover`]). A button pressed or let go in pasted input
-    /// does nothing: no menu opens, nothing is pressed or selected, the composer keeps the keys
-    /// (the bytes after it stay text); on what can post a message, nor does one that only may be
-    /// pasted ([`App::drops_button`]). `true` when the screen changed.
+    /// no longer, on an answer of a question that sends gives it ([`answer`]); the wheel scrolls
+    /// what is under it. A move or a drag moves the pointer, and what is under it is drawn apart
+    /// ([`super::hover`]). A button pressed or let go in pasted input does nothing: no menu opens,
+    /// nothing is pressed or selected, the composer keeps the keys (the bytes after it stay text);
+    /// on what can post a message, nor does one that only may be pasted ([`App::drops_button`]).
+    /// `true` when the screen changed.
     pub(super) fn mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
         let at = Position { x: m.column, y: m.row };
         if let MouseEventKind::Down(b) | MouseEventKind::Up(b) = m.kind
@@ -38,7 +41,16 @@ impl App {
         {
             return true;
         }
+        if matches!(m.kind, MouseEventKind::Down(_)) && self.press_spent(at, now) {
+            return false;
+        }
+        if matches!(m.kind, MouseEventKind::Up(_)) {
+            self.spent_let_go(now);
+        }
         let motion = matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
+        if motion {
+            self.spent_left(at);
+        }
         // A terminal reports many motions within one cell: nothing new is under the pointer, so
         // what is under it is not worked out again.
         if motion && self.pointer.at == Some(at) {
@@ -56,8 +68,12 @@ impl App {
     }
 
     /// A left click at `at` can post a message, or changes where one goes: a Send button, the row
-    /// under a thread's composer, or the menu's row that sends a message again.
+    /// under a thread's composer, the menu's row that sends a message again, or the yes of a
+    /// question that sends.
     pub(super) fn posts_at(&self, at: Position) -> bool {
+        if self.asks_to_send() {
+            return self.answer_posts_at(at);
+        }
         if self.message_menu().is_some() {
             return self.menu_posts_at(at);
         }
@@ -73,11 +89,11 @@ impl App {
             self.pointer.also = None;
         }
         match self.overlay() {
-            // The settings screen takes keys only. A press on a Send button made before a question
-            // came up never sends after it.
+            // The settings screen takes keys only, and so do questions but those whose yes sends. A
+            // press on a Send button made before a question came up never sends after it.
             Some(Overlay::Dialog(_) | Overlay::Settings) => {
                 self.pointer.send.end();
-                return false;
+                return self.answer_mouse(m, now);
             }
             Some(Overlay::Palette) => return self.palette_mouse(m, now),
             Some(Overlay::EmojiPick) => return self.emoji_pick_mouse(m, now),

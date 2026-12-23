@@ -284,12 +284,11 @@ mod tests {
     #[test]
     fn every_key_is_a_config_key() {
         let file = SETTINGS.iter().map(|s| format!("{} = {}\n", s.key, sample(s))).collect::<String>();
-        let dir = std::env::temp_dir().join(format!("slakio-settings-keys-{}", std::process::id()));
+        let dir = crate::scratch::folder("settings-keys");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         std::fs::write(&path, file).unwrap();
         let (_, err) = config::load(Some(&path));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(err, None, "every row is a key the config file takes");
     }
 

@@ -72,7 +72,8 @@ pub const WORDS: &str = "emoji_word.";
 
 /// Take the everyday words out of `loc`: word -> the name of its emoji, and a problem for each
 /// entry in another locale than [`LOCALE`], that is a plural table, whose key ends in no name, or
-/// that has an empty word or one another entry has.
+/// that has an empty word, one with a blank or a `|` in it (what is typed after a `:` holds none, so
+/// it would never be found) or one another entry has.
 pub fn take_words(loc: &mut Locale) -> (BTreeMap<String, String>, Vec<Problem>) {
     let mut words = BTreeMap::new();
     let mut problems = Vec::new();
@@ -83,7 +84,8 @@ pub fn take_words(loc: &mut Locale) -> (BTreeMap<String, String>, Vec<Problem>) 
         let name = &key[WORDS.len()..];
         let mut good = loc.code == LOCALE && !plural && !name.is_empty();
         for word in text.split(" | ") {
-            good &= !word.trim().is_empty() && words.insert(word.to_string(), name.to_string()).is_none();
+            let whole = !word.is_empty() && !word.contains(|c: char| c.is_whitespace() || c == '|');
+            good &= whole && words.insert(word.to_string(), name.to_string()).is_none();
         }
         if !good {
             problems.push(Problem { file: loc.file.clone(), key, kind: ProblemKind::BadEmojiWord });

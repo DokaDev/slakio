@@ -4,6 +4,9 @@
 //! addresses, paths, names, ids or text in the file. The sidebar's sections are read at each
 //! boot, read-only, counted by the governor, and stop after their page cap.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use serde_json::json;
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, Generation, Request};
 use slakio_core::diag::Diag;
@@ -29,8 +32,7 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-diag-it-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder(&format!("diag-it-{name}"));
     dir.join("state").join("pictures.log")
 }
 
@@ -343,7 +345,6 @@ fn the_sidebar_probes_log_flags_and_counts_never_names_or_ids() {
         assert!(matches!(r.ask(Command::Boot).await, Event::Booted(_)));
         diag.flush();
         let text = std::fs::read_to_string(&path).unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
         let labels = ["starred", "starred-total", "channel-share", "mpim-name"];
         let probes: Vec<&str> =
             text.lines().filter(|l| labels.iter().any(|x| l.contains(&format!(" boot-shape field {x} ")))).collect();
@@ -417,7 +418,6 @@ fn the_status_probes_log_flags_and_counts_never_an_emoji_or_a_text() {
         assert_eq!(shown.iter().filter(|s| s.is_some()).count(), 2, "{shown:?}");
         diag.flush();
         let text = std::fs::read_to_string(&path).unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
         for want in [
             " boot-shape field self-status present=y set=y expires=y",
             // The two peers, and the user (looked up for a photo the bundle lacks); one says none.

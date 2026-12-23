@@ -20,3 +20,7 @@ pub mod keychain;
 pub use account::Account;
 pub use curl::{PasteError, Pasted, parse};
 pub use desktop::{DesktopError, DesktopWorkspace, Found, SafeStorage};
+
+#[cfg(test)]
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;

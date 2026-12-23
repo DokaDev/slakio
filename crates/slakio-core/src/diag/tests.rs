@@ -2,9 +2,7 @@ use super::*;
 use crate::images::{AVATAR_HOSTS, EMOJI_HOSTS, Source};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-diag-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    crate::scratch::folder(&format!("diag-{name}"))
 }
 
 #[test]
@@ -42,7 +40,6 @@ fn a_line_is_time_kind_stage_result_then_plain_pairs() {
     assert_eq!(rest, "avatar redirected refused host=i0.wp.com hop=1 odd=a?b?c?");
     assert!(lines[1].ends_with("emoji-list api ok [secret]"), "{}", lines[1]);
     assert!(!text.contains("xoxc"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -91,7 +88,6 @@ fn the_file_is_private_and_rotated_once_at_the_cap() {
         assert_eq!(mode(&old), 0o600);
         assert_eq!(mode(&dir.join("state")), 0o700);
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -107,7 +103,6 @@ fn a_link_is_not_written_through() {
     d.line(Kind::Avatar, Stage::Asked, "ok", &[]);
     d.flush();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -182,8 +177,7 @@ const REASONS: [(&str, &str); 10] = [
 
 #[test]
 fn every_governor_reason_is_a_short_word_the_log_keeps() {
-    let dir = std::env::temp_dir().join(format!("slakio-diag-slug-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("diag-slug");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     for (why, word) in REASONS {
@@ -196,7 +190,6 @@ fn every_governor_reason_is_a_short_word_the_log_keeps() {
     for (_, word) in REASONS {
         assert!(text.contains(&format!("avatar cap-reached {word} lane=workspace")), "{word}: {text}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -223,22 +216,19 @@ fn the_end_of_a_run_waits_for_a_hung_writer_only_a_little() {
 
 #[test]
 fn the_end_of_a_run_writes_what_was_handed_over() {
-    let dir = std::env::temp_dir().join(format!("slakio-diag-exit-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("diag-exit");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     diag.line(Kind::Avatar, Stage::Asked, "ok", &[]);
     drop(diag);
     assert!(std::fs::read_to_string(&path).unwrap().contains("avatar asked ok"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn only_a_content_type_holds_a_slash_and_nothing_a_colon() {
     assert_eq!(value("a/b:c"), "a?b?c");
     assert_eq!(value("https://x.y/p"), "https???x.y?p");
-    let dir = std::env::temp_dir().join(format!("slakio-diag-slash-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("diag-slash");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     diag.line(Kind::Avatar, Stage::ContentType, "image/png", &[("id", "a/b")]);
@@ -247,5 +237,4 @@ fn only_a_content_type_holds_a_slash_and_nothing_a_colon() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("avatar content-type image/png id=a?b"), "{text}");
     assert!(text.contains("avatar refused x?y?z"), "{text}");
-    let _ = std::fs::remove_dir_all(&dir);
 }

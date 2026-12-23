@@ -111,6 +111,10 @@ impl App {
                 let item = hit.and_then(|i| v.built.items.get(i)).filter(|item| same && item.name == press.name);
                 if let Some(item) = item {
                     self.pick_item(item.clone(), now);
+                    // It stays open where what was picked may not go out.
+                    if self.reacting.pick.is_none() {
+                        self.click_spent(Rect { y: at.y, height: 1, ..v.rect }, now);
+                    }
                 }
             }
             _ => return false,

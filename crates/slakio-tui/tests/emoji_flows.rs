@@ -8,6 +8,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
@@ -727,8 +729,7 @@ fn signed_in_again_as_someone_else_the_pictures_kept_on_disk_go() {
     use slakio_core::picture_cache::PictureCache;
     let text: &[(&str, &[&str])] = &[("ship :party-blob:", &[])];
     let (mut s, ws) = shown_signed_in(text);
-    let dir = std::env::temp_dir().join(format!("slakio-emoji-flows-kept-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder("emoji-flows-kept");
     let cache = PictureCache::new(dir.clone());
     cache.open().unwrap();
     let png = slakio_world::pictures::png("e", 64, 64);
@@ -755,7 +756,6 @@ fn signed_in_again_as_someone_else_the_pictures_kept_on_disk_go() {
     s.d.app.images.decoded((empty[0].source.clone(), empty[0].request), result);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "the user before's pictures left the disk");
     assert!(dir.is_dir(), "the folder stays for the new user's");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A guard of the loop past the room (160 pictures, a frame's share of emoji): 200 distinct emoji

@@ -10,7 +10,7 @@ use super::view::MentionView;
 use crate::app::App;
 use crate::app::mouse::LINK_SETTLE;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
@@ -69,6 +69,7 @@ impl App {
                     && v.person_at(at) == Some(press.person)
                     && self.mention_settled(&v, now)
                 {
+                    self.click_spent(Rect { y: at.y, height: 1, ..v.rect }, now);
                     match self.emoji_offered() {
                         Some(_) => self.emoji_pick_offered(press.person, now),
                         None => self.mention_pick(press.person, now),

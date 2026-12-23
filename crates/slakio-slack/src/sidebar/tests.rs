@@ -104,8 +104,7 @@ fn no_list_or_one_without_channels_keeps_the_default_sections() {
 
 #[test]
 fn a_section_of_the_user_s_own_lists_its_first_page_and_the_gap_is_told() {
-    let dir = std::env::temp_dir().join(format!("slakio-sidebar-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("sidebar");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     let list = listed(json!([

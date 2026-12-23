@@ -8,6 +8,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
@@ -748,8 +750,7 @@ fn a_signed_out_workspace_s_dm_rows_get_no_photo_ahead() {
     let mut s = Scripted::booted(true, None);
     s.d.app.resize(120, 16);
     photos_on(&mut s);
-    let dir = std::env::temp_dir().join(format!("slakio-dm-ahead-signed-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder("dm-ahead-signed-out");
     s.d.app.images.cache = Some(slakio_core::picture_cache::PictureCache::new(dir.clone()));
     assert!(expected(&s).is_empty(), "no DM row on screen");
     frame(&mut s);
@@ -766,7 +767,6 @@ fn a_signed_out_workspace_s_dm_rows_get_no_photo_ahead() {
         frame(&mut s);
         assert_eq!(s.d.app.images.ahead_waiting(), 0, "signed out: none waits");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Person `user`'s profile changed, as the live updates push it.

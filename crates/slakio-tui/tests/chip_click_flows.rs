@@ -10,6 +10,8 @@
 mod demo;
 #[path = "support/pictures.rs"]
 mod pictures;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
@@ -224,7 +226,8 @@ fn drag_wheel_right_button_and_modifier_presses_never_write() {
     }
     s.pump();
     assert_eq!(writes(&s), [], "nothing sent");
-    wait(&mut s, LATER);
+    // One of them ran a row of the right-click's menu there: its place counts for a second.
+    wait(&mut s, Duration::from_secs(1));
     click(&mut s, &tada);
     assert_eq!(writes(&s).len(), 1, "a plain click does");
 }

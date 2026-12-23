@@ -132,9 +132,6 @@ fn draw_face(f: &mut Frame, app: &App, ws: &WorkspaceId, face: &Face, (x, y, rig
     };
     let room = right.saturating_sub(x);
     f.buffer_mut().set_stringn(x, y, &text, usize::from(room), style);
-    if let Face::Glyph(g) = face {
-        super::wide_tail(f.buffer_mut(), x, y, (width(g) as u16).min(room));
-    }
 }
 
 /// An emoji of a row: its face, then (on the message) how many reacted, the user's own count in

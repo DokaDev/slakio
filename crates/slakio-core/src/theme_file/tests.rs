@@ -2,8 +2,7 @@ use super::*;
 use crate::i18n::{I18n, Lang};
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-theme-file-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("theme-file-{tag}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -19,7 +18,6 @@ fn words(text: &str) -> (PathBuf, String) {
     std::fs::write(&path, text).unwrap();
     let e = read(&dir, "mine").expect_err("an error");
     let out = e.message(&I18n::new(Lang::En)).to_string();
-    let _ = std::fs::remove_dir_all(&dir);
     (path, out)
 }
 
@@ -184,7 +182,6 @@ fn a_problem_is_worded_with_its_path_and_line() {
     std::fs::write(dir.join("mine.toml"), b"[colors]\nfg = \"\xff\"\n").unwrap();
     let got = read(&dir, "mine").unwrap_err().message(&I18n::new(Lang::En)).to_string();
     assert_eq!(got, format!("{}: not UTF-8 text", dir.join("mine.toml").display()));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -221,7 +218,6 @@ fn a_brief_problem_names_the_file_without_its_folder() {
     }
     let gone = read(&dir, "gone").unwrap_err();
     assert_eq!(gone.brief(&en), "Unknown theme gone: there is no gone.toml");
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
 #[test]
@@ -279,7 +275,6 @@ fn a_bad_name_never_reaches_the_file_system() {
     );
     assert_eq!(read(&dir, "x"), Ok(ThemeSpec::default()));
     assert!(!dir.join("sub").exists(), "reading creates nothing");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -296,7 +291,6 @@ fn a_file_over_64_kib_is_refused() {
         e.message(&I18n::new(Lang::En)),
         format!("{} is larger than 64 KiB", dir.join("big.toml").display()).as_str()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -322,8 +316,6 @@ fn a_symbolic_link_or_a_pipe_is_refused() {
     std::os::unix::fs::symlink(&dir, &themes).unwrap();
     assert!(read(&themes, "real").is_ok());
     assert_eq!(names(&themes).names, ["real"]);
-    let _ = std::fs::remove_dir_all(&linked);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -339,7 +331,6 @@ fn the_listing_is_sorted_plain_files_with_valid_names() {
     assert_eq!(listing.names, ["Alpha", "mid_1", "zeta"]);
     assert_eq!(listing.shadows, [dir.join("dark.toml")]);
     assert_eq!(names(&dir.join("missing")), Listing::default());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -352,7 +343,6 @@ fn the_listing_stops_at_256() {
     assert_eq!(listing.names.len(), MAX_FILES);
     assert_eq!(listing.names.first().map(String::as_str), Some("t0000"));
     assert_eq!(listing.names.last().map(String::as_str), Some("t0255"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -379,7 +369,6 @@ fn the_listing_looks_at_a_bounded_number_of_entries() {
     let started = std::time::Instant::now();
     assert_eq!(names(&dir), Listing::default());
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

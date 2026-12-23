@@ -4,6 +4,9 @@
 //! is paused alone; the file previews keep to the pictures' share; nothing of the session ever
 //! reaches a picture host; the picture hosts' run alarm is told once.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, FailKind, Generation, Request};
 use slakio_core::diag::Diag;
 use slakio_core::images::{BYTES_MAX, Source};
@@ -226,8 +229,7 @@ fn no_cookie_or_token_ever_reaches_the_picture_hosts_at_speed() {
 #[test]
 fn the_cdn_run_alarm_logs_once() {
     rt().block_on(async {
-        let dir = std::env::temp_dir().join(format!("slakio-pace-it-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch::folder("pace-it");
         let path = dir.join("state").join("pictures.log");
         let diag = Diag::to(path.clone());
         let cdn = CdnLimits { per_run: 3, ..CdnLimits::default() };
@@ -246,7 +248,6 @@ fn the_cdn_run_alarm_logs_once() {
         assert_eq!(alarms.len(), 1, "{text}");
         assert!(alarms[0].contains("cap-reached"), "{}", alarms[0]);
         assert_eq!(text.lines().filter(|l| l.contains("cap-reached")).count(), 1, "nothing more of it: {text}");
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 

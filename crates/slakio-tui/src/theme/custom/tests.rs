@@ -145,7 +145,7 @@ fn a_custom_selection_and_dim_leave_every_picture_cell_as_it_is() {
 
 #[test]
 fn no_color_wins_over_a_theme_file() {
-    let dir = std::env::temp_dir().join(format!("slakio-custom-theme-{}", std::process::id()));
+    let dir = crate::scratch::folder("custom-theme");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("mine.toml"), every_token()).unwrap();
     let no_color = Look { no_color: true, ..DARK_TRUECOLOR };
@@ -156,7 +156,6 @@ fn no_color_wins_over_a_theme_file() {
     // A file that cannot be used is still said under NO_COLOR.
     std::fs::write(dir.join("bad.toml"), "[colors]\naccent = \"nope\"\n").unwrap();
     assert!(matches!(load("bad", no_color, Some(&dir)), Err(ThemeError::File { line: Some(2), .. })));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -7,6 +7,8 @@
 mod demo;
 #[path = "support/pictures.rs"]
 mod pictures;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 #[expect(dead_code, reason = "the shared harness has more than these tests use")]
 mod scripted;
@@ -296,6 +298,7 @@ fn the_menu_runs_the_row_under_its_cursor_an_actions_key_or_a_click() {
     assert_eq!(copied(&mut s), ["hello"]);
     assert!(s.d.app.message_menu().is_none());
     // A press outside closes it, nothing run.
+    s.d.now += std::time::Duration::from_millis(500);
     s.keys("m m");
     mouse(&mut s, MouseEventKind::Down(MouseButton::Left), (0, 0));
     assert!(s.d.app.message_menu().is_none());

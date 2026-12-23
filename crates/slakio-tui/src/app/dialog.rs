@@ -14,7 +14,9 @@
 //! closes it and sends nothing: the keyboard goes back to the composer, and the text goes there
 //! as typed ([`App::typed_on`]). Any other key (one that moves the focus, a held `Enter`) answers
 //! nothing and starts the hold again. So typing on, pasting or a held `Enter` never sends, and
-//! no key typed is lost.
+//! no key typed is lost. A click on one of its answers gives it, a yes only once the hold ended
+//! ([`super::mouse::answer`]); a click anywhere else does nothing. On a screen
+//! too small to draw it nothing answers it with yes, and it is held anew once it is drawn again.
 
 use super::burst::HELD_KEY;
 use super::query::Focus;
@@ -211,9 +213,29 @@ impl App {
         Some(target)
     }
 
+    /// The screen is too small to draw the question asked, which nothing answers with yes then.
+    pub(super) fn question_unseen(&self) -> bool {
+        crate::screen::too_small(self.size)
+    }
+
+    /// The terminal has a new size, `w`×`h`, at `now`. A question before a send that was not drawn
+    /// (the screen was too small) and is again is held as if it had just appeared, and a press from
+    /// before that is over.
+    pub(super) fn resized(&mut self, w: u16, h: u16, now: Instant) {
+        let unseen = self.question_unseen();
+        self.resize(w, h);
+        if unseen && !self.question_unseen() {
+            self.hold_send_question(false, now);
+            self.pointer.answer = None;
+        }
+    }
+
     /// An answer to the question asked (`Tab` moves the focus between the answers).
     pub(super) fn answer(&mut self, a: DialogAction, now: Instant) {
         let Some(mut d) = self.dialog else { return };
+        if d.question.sends() && a != DialogAction::No && self.question_unseen() {
+            return self.hold_send_question(false, now);
+        }
         if !d.takes(a, self.burst.id, self.burst.paste, now) {
             self.dialog = Some(d);
             return;

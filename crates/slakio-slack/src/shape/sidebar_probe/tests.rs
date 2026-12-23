@@ -4,8 +4,7 @@ use slakio_core::model::{Org, Presence, UserId, WorkspaceId};
 use slakio_core::sanitize::Remote;
 
 fn log(tag: &str) -> (Diag, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("slakio-sidebar-probe-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("sidebar-probe-{tag}"));
     let path = dir.join("pictures.log");
     (Diag::to(path.clone()), path)
 }
@@ -14,7 +13,6 @@ fn log(tag: &str) -> (Diag, std::path::PathBuf) {
 fn lines(d: &Diag, path: &std::path::Path) -> Vec<String> {
     d.flush();
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
     text.lines().map(|l| l.split_once(' ').map_or(l, |(_, rest)| rest).to_string()).collect()
 }
 

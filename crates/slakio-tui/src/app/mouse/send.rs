@@ -11,8 +11,8 @@
 //! nothing of the focus; and a second release within a double click's time. Nor does what a hand
 //! never does: a press in pasted input, or a release read in pasted input or together with its
 //! press ([`App::released_apart`]). A key, a paste, the focus going or coming, or a question
-//! coming up ends the press: a click while a question is up answers nothing, and a press made
-//! before one never sends after it.
+//! coming up ends the press: one made before a question never sends after it (a click on an answer
+//! of the question is [`super::answer`]'s).
 
 use super::LINK_SETTLE;
 use super::strip::STRIP_SETTLE;

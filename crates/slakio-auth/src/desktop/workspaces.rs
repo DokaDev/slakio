@@ -86,13 +86,12 @@ mod tests {
 
     #[test]
     fn an_oversized_root_state_is_refused() {
-        let dir = std::env::temp_dir().join(format!("slakio-ws-test-big-{}", std::process::id()));
+        let dir = crate::scratch::folder("ws-test-big");
         std::fs::create_dir_all(dir.join("storage")).unwrap();
         let mut json = br#"{"workspaces":{"a":{"name":"A","domain":"a","id":"T1"}}}"#.to_vec();
         json.resize(json.len() + usize::try_from(ROOT_STATE_MAX).unwrap(), b' ');
         std::fs::write(dir.join("storage/root-state.json"), &json).unwrap();
         assert_eq!(workspaces(&dir).unwrap_err(), DesktopError::Io);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

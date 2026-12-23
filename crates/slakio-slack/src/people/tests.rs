@@ -479,8 +479,7 @@ fn a_real_name_and_a_deactivated_account_are_read_and_stay_until_slack_says_othe
 fn the_lookup_status_line_stops_at_its_session_cap() {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        let dir = std::env::temp_dir().join(format!("slakio-people-status-cap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::folder("people-status-cap");
         let path = dir.join("pictures.log");
         let diag = slakio_core::diag::Diag::to(path.clone());
         let fake = FakeSlack::start(World::new(7)).await.unwrap();
@@ -498,7 +497,6 @@ fn the_lookup_status_line_stops_at_its_session_cap() {
         assert_eq!(fake.log().len(), lookups, "one lookup batch each");
         diag.flush();
         let text = std::fs::read_to_string(&path).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         let told = text.lines().filter(|l| l.contains(" people field status ")).count();
         assert_eq!(told, crate::shape::STATUS_LINES_MAX, "{lookups} lookups, capped lines");
     });

@@ -25,12 +25,11 @@ pub fn contrast(a: ratatui::style::Color, b: ratatui::style::Color) -> f64 {
 pub fn truecolor_themes() -> Vec<slakio_tui::theme::Theme> {
     use slakio_tui::theme::{BUILTINS, Background, Kind, Look};
     let mut themes: Vec<_> = BUILTINS.iter().filter(|t| t.kind == Kind::Truecolor).map(|t| (*t).clone()).collect();
-    let dir = std::env::temp_dir().join(format!("slakio-look-{}", std::process::id()));
+    let dir = crate::scratch::folder("look");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("own.toml"), "extends = \"dark\"\n\n[colors]\nbg = \"#3A3F4B\"\n").unwrap();
     let look = Look { truecolor: true, background: Background::Dark, no_color: false };
     let own = slakio_tui::theme::load("own", look, Some(&dir));
-    std::fs::remove_dir_all(&dir).unwrap();
     themes.push(own.expect("the theme file"));
     themes
 }

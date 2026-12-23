@@ -10,6 +10,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
@@ -27,9 +29,7 @@ use std::path::PathBuf;
 const SIZES: [(Lang, u16, u16); 3] = [(Lang::En, 120, 40), (Lang::En, 80, 24), (Lang::Ko, 80, 24)];
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-file-flows-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    scratch::folder(&format!("file-flows-{tag}"))
 }
 
 fn file(id: &str, name: &str, kind: &str, size: Option<u64>, download: bool) -> File {
@@ -303,7 +303,6 @@ fn the_demo_saves_a_file_in_the_folder() {
         // Invented bytes: never offered to open, whatever their kind.
         assert_eq!(d.app.question(), None, "{lang:?} {w}x{h}");
         assert!(d.status_line().contains(&saved[0]), "{}", d.status_line());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

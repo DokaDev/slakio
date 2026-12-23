@@ -16,15 +16,18 @@ use crate::app::dialog::Question;
 use crate::text::{clip_name, wrap};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
-use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
+use std::time::Instant;
 
 /// The glyphs the icons question shows (the view switcher's and the list's).
 const PREVIEW: &str = "\u{F02DC}  \u{F0361}  \u{F009A}  \u{F0219}  \u{F05E1}  \u{F033E}  \u{F0339}";
 
-pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
+/// Between the two answers.
+const GAP: &str = "   ";
+
+pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     let t = &app.theme;
     let Some(d) = app.dialog else { return };
     let (title, text, no, yes) = match d.question {
@@ -77,13 +80,15 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
         }
         false => Line::default(),
     });
-    let button = |label: &str, focused: bool| {
-        let style = if focused { t.mode(t.accent).add_modifier(Modifier::BOLD) } else { t.muted() };
+    let hovered = app.hovered_answer();
+    let button = |label: &str, answer: bool| {
+        let style = t.answer(d.yes == answer, hovered == Some(answer));
         Span::styled(format!("[ {label} ]"), style)
     };
-    lines.push(
-        Line::from(vec![button(&no, !d.yes), Span::raw("   "), button(&yes, d.yes)]).alignment(Alignment::Center),
-    );
+    let (no_button, yes_button) = (button(&no, false), button(&yes, true));
+    let widths = [no_button.width() as u16, yes_button.width() as u16];
+    let buttons_at = lines.len() as u16;
+    lines.push(Line::from(vec![no_button, Span::raw(GAP), yes_button]).alignment(Alignment::Center));
     let h = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect::new(area.x + (area.width - w) / 2, area.y + area.height.saturating_sub(h) / 2, w, h);
     let footer = match d.question.sends() {
@@ -96,6 +101,16 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
     let inner = modal(f, app, rect, &app.i18n.label(title), &footer);
     let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
     f.render_widget(Paragraph::new(lines), inner);
+    let (no, yes) = spots(inner, buttons_at, widths);
+    app.note_answers(no, yes, now);
+}
+
+/// Where the two answers, `widths` cells wide, are drawn on row `y` of `inner`: centred as
+/// [`Paragraph`] centres them, and cut where it cuts them.
+fn spots(inner: Rect, y: u16, [no, yes]: [u16; 2]) -> (Rect, Rect) {
+    let x = inner.x + (inner.width / 2).saturating_sub((no + GAP.len() as u16 + yes) / 2);
+    let at = |x, w| Rect::new(x, inner.y + y, w, 1).intersection(inner);
+    (at(x, no), at(x + no + GAP.len() as u16, yes))
 }
 
 /// What question `q` says (`text` when it says nothing more of its own): a link asked about, what

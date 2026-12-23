@@ -125,8 +125,7 @@ pub fn text_at(buf: &Buffer, y: u16, x0: u16, x1: u16) -> String {
 /// `ws` as fetched, as the binary keeps them once fetched; the app's from now on. Its folder.
 pub fn kept(s: &mut Scripted, ws: &WorkspaceId, names: &[&str], tag: &str) -> std::path::PathBuf {
     use slakio_core::picture_cache::PictureCache;
-    let dir = std::env::temp_dir().join(format!("slakio-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(tag);
     let cache = PictureCache::new(dir.clone());
     cache.open().expect("a folder");
     for name in names {
