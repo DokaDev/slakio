@@ -16,7 +16,8 @@
 //! that fails is dropped too. Nothing here changes what slakio does.
 //!
 //! Unknown names in the user's own messages ([`Kind::Blocks`]) are written the same way, for a
-//! switch ([`BLOCKS_ENV`]) and in a file (`<state>/blocks.log`) of their own.
+//! switch ([`BLOCKS_ENV`]) and in a file (`<state>/blocks.log`) of their own, each line with the
+//! day only.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -334,7 +335,12 @@ impl Diag {
         // A content type is `type/subtype`; no other value holds a `/` (nor a `:`), so no path
         // or address can ever be put together from the line.
         let result = if stage == Stage::ContentType { content_type(result) } else { value(result) };
-        let mut line = format!("{} {} {} {}", rfc3339(SystemTime::now()), kind.as_str(), stage.as_str(), result);
+        let mut at = rfc3339(SystemTime::now());
+        if kind == Kind::Blocks {
+            // The day only: a live message is told as it comes, so the time would be its own.
+            at.truncate("2026-01-05".len());
+        }
+        let mut line = format!("{at} {} {} {result}", kind.as_str(), stage.as_str());
         for (k, v) in pairs {
             line.push(' ');
             line.push_str(&value(k));

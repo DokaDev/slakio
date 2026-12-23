@@ -522,11 +522,13 @@ background and decoded off the screen's thread.
   and nothing else changes.
   Have a look at the file before you share it, and delete it when you are done.
 - `SLAKIO_DEBUG_BLOCKS=1` (off by default) does the same for the formatting of your own
-  messages. For the messages you wrote that slakio reads anyway, it writes to `blocks.log`, in
-  the same folder and with the same limits, which types and keys of rich text slakio does not
-  know, where they were, and in how many messages. It holds names and counts only: no message
-  text, name, id, address or time of a message, and a name that is not a plain key is `other`.
-  Nothing more is asked of Slack for it.
+  messages. For the messages you wrote in the conversations and threads slakio reads anyway, it
+  writes to `blocks.log`, in the same folder and with the same limits, which types and keys of
+  rich text slakio does not know, where they were, and in how many messages. A line holds the
+  day it was written, names and counts only: no message text, no id, address or time of a
+  message, and nobody's name; a name that is not a plain key is `other`. Nothing more is asked
+  of Slack for it. Read the names through before you share the file: a plain word that Slack
+  used as a key would be among them.
 
 ## Keys
 

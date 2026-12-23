@@ -4,7 +4,7 @@
 //! looked at, and `<state>/blocks.log` says where each unknown name was found and in how many
 //! messages, and how many messages were looked at. Nothing is asked of Slack for it.
 //!
-//! A line holds names and counts only: never a text, an id, someone's name, an address, a time
+//! A line holds the day, names and counts only: never a text, an id, someone's name, an address, a time
 //! or any other value of a message. A name that is not a plain key ([`plain`]) is `other`, and
 //! what is inside an unknown element is not looked at. Every line says the totals of the run so
 //! far, each message counted once, so the last line of each name is the one to read.
@@ -84,24 +84,23 @@ impl BlockNames {
             Method::ConversationsView => "/history/messages",
             _ => return,
         };
-        if !self.diag.on() {
-            return;
-        }
-        let v: Value = serde_json::from_slice(body).unwrap_or_default();
+        let Some(v) = self.parsed(body) else { return };
         self.look(v.pointer(list).and_then(Value::as_array).into_iter().flatten());
     }
 
     /// Look at the message the socket's frame `text` carries, if it does.
     pub(crate) fn live(&self, text: &str) {
-        if !self.diag.on() {
-            return;
-        }
-        let v: Value = serde_json::from_str(text).unwrap_or_default();
+        let Some(v) = self.parsed(text.as_bytes()) else { return };
         if str_of(&v, "type") != Some("message") {
             return;
         }
         let changed = matches!(str_of(&v, "subtype"), Some("message_changed" | "message_replied"));
         self.look(if changed { v.get("message") } else { Some(&v) }.into_iter());
+    }
+
+    /// `json` read; nothing is, when off.
+    fn parsed(&self, json: &[u8]) -> Option<Value> {
+        self.diag.on().then(|| serde_json::from_slice(json).ok()).flatten()
     }
 
     /// Count the user's own of `messages`, each once a run, and tell the totals that changed.
@@ -111,7 +110,8 @@ impl BlockNames {
         let mut changed = BTreeSet::new();
         for m in messages.filter(|m| self.own(m)) {
             tally.looked += 1;
-            let Some(blocks) = m.get("blocks").filter(|b| !b.is_null()) else { continue };
+            let none = |b: &Value| b.is_null() || b.as_array().is_some_and(Vec::is_empty);
+            let Some(blocks) = m.get("blocks").filter(|b| !none(b)) else { continue };
             tally.with_blocks += 1;
             let mut found = BTreeSet::new();
             elements(blocks, BLOCKS, MESSAGE, "blocks", &mut found);
@@ -138,10 +138,11 @@ impl BlockNames {
         self.diag.line(Kind::Blocks, Stage::Counted, "messages", &pairs);
     }
 
-    /// Whether `m` is a message the user wrote (no notice of what they did, such as joining)
-    /// that was not looked at yet in this run.
+    /// Whether `m` is a message the user wrote (no notice of what they did, such as joining, and
+    /// nothing an app posted in their name) that was not looked at yet in this run.
     fn own(&self, m: &Value) -> bool {
-        let written = matches!(str_of(m, "subtype"), None | Some("me_message" | "thread_broadcast"));
+        let written = matches!(str_of(m, "subtype"), None | Some("me_message" | "thread_broadcast"))
+            && m.get("bot_id").is_none_or(Value::is_null);
         let mine = !self.me.is_empty() && str_of(m, "user") == Some(self.me.as_str());
         let Some(ts) = str_of(m, "ts").filter(|_| written && mine) else { return false };
         self.diag.first(Kind::Blocks, Stage::Seen, &format!("{} {ts}", self.me))

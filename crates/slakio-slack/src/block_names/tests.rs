@@ -84,6 +84,7 @@ fn each_unknown_name_is_told_with_its_place_and_how_many_messages_have_it() {
         mine(4, &json!([{"type": "section", "text": {}}])),
         mine(5, &json!("not a list")),
         json!({"user": ME, "ts": "1700000006.000100", "text": "no blocks"}),
+        mine(7, &json!([])),
     ]);
     names.answered(Method::ConversationsReplies, &page(&messages));
     let got = lines(&diag, &path);
@@ -98,7 +99,7 @@ fn each_unknown_name_is_told_with_its_place_and_how_many_messages_have_it() {
         "blocks field unknown_value in=list name=style messages=1",
         "blocks field unknown_value in=list.section.text.style name=code messages=1",
         "blocks field unknown_value in=message name=blocks messages=1",
-        "blocks counted messages looked=6 with_blocks=5 all_known=1 unknown=4",
+        "blocks counted messages looked=7 with_blocks=5 all_known=1 unknown=4",
     ];
     assert_eq!(got, want, "{got:#?}");
 }
@@ -135,7 +136,9 @@ fn others_messages_and_notices_are_not_looked_at() {
     joined["subtype"] = json!("channel_join");
     let mut nobody = section(3, &odd);
     nobody.as_object_mut().unwrap().remove("user");
-    names.answered(Method::ConversationsHistory, &page(&json!([theirs, joined, nobody])));
+    let mut app = section(6, &odd);
+    app["bot_id"] = json!("B0SECRET");
+    names.answered(Method::ConversationsHistory, &page(&json!([theirs, joined, nobody, app])));
     names.live(&theirs.to_string());
     names.live(&json!({"type": "message", "subtype": "message_changed", "message": theirs}).to_string());
     // Before anyone is signed in no message is the user's, not even one that names nobody.
@@ -148,6 +151,38 @@ fn others_messages_and_notices_are_not_looked_at() {
     names.live("{");
     diag.flush();
     assert!(!path.exists(), "{:?}", lines(&diag, &path));
+}
+
+/// A live message is told the moment it comes, so a line's time would be the message's.
+#[test]
+fn live_messages_posted_or_changed_are_told_with_the_day_only() {
+    let (names, diag, path) = log("live");
+    names.live(&section(1, &json!({"type": "text", "text": "b", "new_key": 1})).to_string());
+    let edited = section(2, &json!({"type": "text", "text": "b", "newer_key": 1}));
+    let changed = json!({"type": "message", "subtype": "message_changed", "channel": "C1", "message": edited});
+    names.live(&changed.to_string());
+    let got = lines(&diag, &path);
+    let want = [
+        "blocks field unknown_key in=section.text name=new_key messages=1",
+        "blocks counted messages looked=1 with_blocks=1 all_known=0 unknown=1",
+        "blocks field unknown_key in=section.text name=newer_key messages=1",
+        "blocks counted messages looked=2 with_blocks=2 all_known=0 unknown=2",
+    ];
+    assert_eq!(got, want, "{got:#?}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    for line in text.lines() {
+        let day = line.split(' ').next().unwrap();
+        let form: String = day.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        assert_eq!(form, "0000-00-00", "{line}");
+        assert!(!line.contains(':'), "{line}");
+    }
+}
+
+#[test]
+fn off_nothing_is_even_parsed() {
+    let (names, ..) = log("parsed");
+    assert!(names.parsed(b"{}").is_some());
+    assert!(BlockNames::default().of(ME).parsed(b"{}").is_none());
 }
 
 #[test]
