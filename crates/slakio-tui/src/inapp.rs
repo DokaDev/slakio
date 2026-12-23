@@ -127,7 +127,8 @@ impl Wiring {
             for k in kept {
                 let id = WorkspaceId::new(&k.account.team);
                 let (team, user) = (k.account.team.clone(), k.account.user.clone());
-                let handle = w.local.front(w.serve(k.credentials, k.endpoints, &team), &team, &user, &mut notices);
+                let handle =
+                    w.local.front(w.serve(k.credentials, k.endpoints, &team, &user), &team, &user, &mut notices);
                 let read_only = handle.capabilities.read_only;
                 if replace.put(&id, handle) {
                     signed.push(SignedInTo { id, name: k.account.name, read_only, host: k.account.host, user });

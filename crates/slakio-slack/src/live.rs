@@ -434,6 +434,7 @@ async fn connection(
         };
         let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut who = Vec::new();
+        client.block_names().live(&text);
         let live = match events::frame(&text, me.as_ref()) {
             Frame::Hello if hello.is_none() => {
                 hello = Some(Instant::now());

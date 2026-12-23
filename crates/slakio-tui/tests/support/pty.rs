@@ -48,6 +48,7 @@ pub fn dirs(cmd: &mut Command, dir: &Path) {
         .env_remove("HERDR_ENV")
         .env_remove("TMUX")
         .env_remove("SLAKIO_NETWORK")
+        .env_remove("SLAKIO_DEBUG_BLOCKS")
         // Writes stay on unless a test switches them off: a shell with it set changes no run.
         .env_remove("SLAKIO_WRITES");
 }
