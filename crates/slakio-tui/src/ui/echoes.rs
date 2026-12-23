@@ -36,12 +36,14 @@
 //! than a few rows is cut (editing it brings it back whole). The selected row is painted as a
 //! selected message is.
 
-use super::{avatar_chip, highlight, timeline::message};
+use super::{avatar_chip, highlight, set_line, timeline};
 use crate::app::App;
 use crate::app::drafts::AlsoTo;
 use crate::app::pane::Pane;
 use crate::app::sending::echo::{Check, Echo, EchoState};
 use crate::avatar::{self, Art, Slot};
+use crate::emoji;
+use crate::images::graphics;
 use crate::text::{clip, width, wrap_styled};
 use crate::theme::Selection;
 use crate::time;
@@ -49,10 +51,10 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::{ClientMsgId, Ts, UserId, WorkspaceId};
-use slakio_core::outgoing::Piece;
+use slakio_core::outgoing::{Piece, code_parts};
+use timeline::{custom, message};
 
 /// Rows of text a message sent from here shows at most.
 const TEXT_ROWS: usize = 5;
@@ -87,7 +89,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, pane: &Pane, area: Rect, focused: b
     for (k, (on, line)) in rows.iter().enumerate() {
         let row = Rect { y: top + k as u16, height: 1, ..area };
         let text = Rect { x: row.x + 1, width: row.width.saturating_sub(2), ..row };
-        f.render_widget(Paragraph::new(line.clone()), text);
+        set_line(f.buffer_mut(), text, line);
         if let Some(client) = *on {
             hits.push((row.y, client));
             if selected == Some(client) {
@@ -311,17 +313,22 @@ fn block(app: &App, pane: &Pane, (e, place): (&Echo, Place), (me, w): (&Me, usiz
     let time_column = app.settings.compact && w >= message::STACKED_BELOW;
     let text_w = w.saturating_sub(indent + if time_column { TIME_WIDTH } else { 0 }).max(4);
     let (style, under) = look(app, e);
-    // Whoever is picked is drawn as the message in place will name them.
+    // Whoever is picked is drawn as the message in place will name them, and an emoji as there.
     let runs: Vec<(String, Style)> = (e.typed.pieces().into_iter())
-        .map(|p| match p {
-            Piece::Text(s) => (s.to_string(), style),
-            Piece::Mention { shown, .. } => (shown.to_string(), app.theme.mention(false)),
+        .flat_map(|p| match p {
+            Piece::Text(s) => code_parts(s)
+                .into_iter()
+                .flat_map(|(code, s)| match code {
+                    true => vec![(s.to_string(), style)],
+                    false => custom::runs(app, ws, &emoji::replace(s), style, &[]),
+                })
+                .collect(),
+            Piece::Mention { shown, .. } => vec![(shown.to_string(), app.theme.mention(false))],
         })
         .collect();
     let (mut text, cut) = wrap_styled(&runs, text_w, TEXT_ROWS, style);
     if cut && let Some(last) = text.last_mut() {
-        let shown = last.iter().map(|s| s.content.to_string()).collect::<String>();
-        *last = vec![Span::styled(clip(&format!("{shown}\u{2026}"), text_w), style)];
+        more_after(last, text_w, style);
     }
     // What may yet turn into a message in place goes beside its last row, where it fits.
     let mut under = under;
@@ -350,6 +357,23 @@ fn block(app: &App, pane: &Pane, (e, place): (&Echo, Place), (me, w): (&Me, usiz
         lines.push(Line::from(vec![Span::raw(" ".repeat(indent)), Span::styled(clip(&words, text_w), mark.style)]));
     }
     Block { client: e.client, lead, lines }
+}
+
+/// `\u{2026}` (in `style`) at the end of `row`, `w` cells wide at most: text gives way to it, a
+/// picture whole, whose cells mean nothing apart.
+fn more_after(row: &mut Vec<Span<'static>>, w: usize, style: Style) {
+    while let Some(last) = row.pop() {
+        let used: usize = row.iter().map(Span::width).sum();
+        if !graphics::is_placeholder(&last.content) {
+            row.push(Span::styled(clip(&format!("{}\u{2026}", last.content), w.saturating_sub(used)), last.style));
+            return;
+        }
+        if used + last.width() < w {
+            row.push(last);
+            break;
+        }
+    }
+    row.push(Span::styled("\u{2026}", style));
 }
 
 /// The comfortable rows: the picture slot, the name (and `time`) on the first row, the text under

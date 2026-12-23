@@ -54,3 +54,59 @@ fn emoji_go_side_by_side_and_wrap_at_the_room() {
         ]
     );
 }
+/// The names [`complete`] finds, with those used often first.
+fn completed(query: &str, custom: &[&str], frequent: &[&str]) -> Vec<String> {
+    let frequent: Vec<String> = frequent.iter().map(|n| n.to_string()).collect();
+    super::complete(query, custom, &frequent).into_iter().map(|h| h.1).collect()
+}
+
+#[test]
+fn a_whole_name_comes_first_then_those_used_often_then_the_closer_fit() {
+    let often = ["heart_eyes", "white_check_mark", "+1"];
+    let first = |q: &str| completed(q, &[], &often).into_iter().take(2).collect::<Vec<_>>();
+    assert_eq!(first("heart"), ["heart", "heart_eyes"], "whole");
+    assert_eq!(first("hear"), ["heart_eyes", "heart"], "used often");
+    assert_eq!(first("check")[0], "white_check_mark", "by a word of it");
+    assert_eq!(completed("hear", &[], &[])[0], "heart", "the shorter");
+    // Letters only inside a word come last, however often they are used.
+    let found = completed("eart", &[], &often);
+    let at = |name: &str| found.iter().position(|n| n == name);
+    assert!(at("earth_asia") < at("heart_eyes") && at("heart_eyes") < at("heart"), "{found:?}");
+}
+
+/// The everyday words come first, then the emoji whose own name it is, then its keywords: both here
+/// and in the reaction picker.
+#[test]
+fn a_korean_word_finds_the_emoji_a_person_expects() {
+    // EOM JI, HWAG IN, CHUG HA, HA TEU, POG JUG (words); BYEOL, LO KES (own names, whichever was used often).
+    let cases = [
+        ("\u{C5C4}\u{C9C0}", "+1"),
+        ("\u{D655}\u{C778}", "white_check_mark"),
+        ("\u{CD95}\u{D558}", "tada"),
+        ("\u{D558}\u{D2B8}", "heart"),
+        ("\u{D3ED}\u{C8FD}", "tada"),
+        ("\u{BCC4}", "star"),
+        ("\u{B85C}\u{CF13}", "rocket"),
+    ];
+    for (word, name) in cases {
+        assert_eq!(completed(word, &[], &["dizzy", "gift", "man_astronaut"])[0], name, "{word}");
+        assert_eq!(search(word, &[])[0].0, name, "{word} in the picker");
+    }
+    assert_eq!(
+        completed("\u{C5C4}\u{C9C0}", &["\u{C5C4}\u{C9C0}"], &["+1"])[0],
+        "\u{C5C4}\u{C9C0}",
+        "a name of its own"
+    );
+    // What an everyday word begins with finds it too: HWA I of HWA I TING.
+    assert_eq!(completed("\u{D654}\u{C774}", &[], &["muscle"])[0], "muscle");
+}
+
+#[test]
+fn text_that_only_looks_like_a_name_completes_to_nothing() {
+    for q in ["", "a", "30", "00", "-D", "-", "+", "_a", "\u{314B}", "\u{B098}", "\u{D558}"] {
+        assert_eq!(completed(q, &[], &[]), [""; 0], "{q}");
+    }
+    assert!(!completed("da", &[], &[]).contains(&"tada".to_string()), "two letters inside a word");
+    assert_eq!(completed("+1", &[], &[]), ["+1"]);
+    assert_eq!(completed("100", &[], &[]), ["100"]);
+}

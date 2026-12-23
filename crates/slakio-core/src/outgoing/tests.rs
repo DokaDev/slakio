@@ -408,3 +408,19 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn text_is_parted_into_code_and_the_rest() {
+    let cases: &[(&str, &[(bool, &str)])] = &[
+        ("", &[]),
+        ("a :b: c", &[(false, "a :b: c")]),
+        ("a `b` c", &[(false, "a "), (true, "`b`"), (false, " c")]),
+        ("`a``b`", &[(true, "`a`"), (true, "`b`")]),
+        ("```a\n`b```c", &[(true, "```a\n`b```"), (false, "c")]),
+        ("open `a\nb` c", &[(false, "open `a\nb` c")]),
+        ("open ```a `b`", &[(false, "open ```a "), (true, "`b`")]),
+    ];
+    for (text, parts) in cases {
+        assert_eq!(code_parts(text), *parts, "{text}");
+    }
+}

@@ -305,6 +305,8 @@ fn shipped_catalogs_pass() {
     let mut ko = locale("ko", Policy::Required, include_str!("../../../locales/ko.toml"));
     // As build.rs does: the emoji search names are taken out first.
     assert!(emoji_names::take(&mut en).0.is_empty());
+    let (words, bad) = emoji_names::take_words(&mut ko);
+    assert!(!words.is_empty() && bad.is_empty(), "{bad:?}");
     let (names, problems) = emoji_names::take(&mut ko);
     assert!(problems.is_empty() && names.len() > 1000, "{problems:?}");
     assert_eq!(catalog::check(&[en, ko]), (vec![], vec![]));
@@ -478,4 +480,24 @@ fn an_emoji_name_key_with_a_leading_zero_fails() {
     let bad: Vec<&str> = problems.iter().map(|p| p.key.as_str()).collect();
     assert_eq!(bad, ["emoji_name.01f44d", "emoji_name.23_020e3"]);
     assert!(problems.iter().all(|p| p.kind == ProblemKind::BadEmojiName));
+}
+
+#[test]
+fn everyday_words_of_an_emoji_are_taken_out_each_once_and_from_the_korean_catalog_only() {
+    let mut ko = locale("ko", Policy::Required, "\"emoji_word.tada\" = \"b | a\"\n\"pane.title\" = \"t\"\n");
+    let (words, problems) = emoji_names::take_words(&mut ko);
+    assert!(problems.is_empty() && ko.entries.len() == 1);
+    let table = emoji_names::generate_words(&words);
+    assert!(table.contains("    (\"a\", \"tada\"),\n    (\"b\", \"tada\"),\n"), "{table}");
+    let twice = "\"emoji_word.eyes\" = \"a\"\n\"emoji_word.tada\" = \"a\"\n";
+    for (code, src) in [
+        ("ko", twice),
+        ("ko", "\"emoji_word.\" = \"a\"\n"),
+        ("ko", "\"emoji_word.x\" = \"a | \"\n"),
+        ("en", "\"emoji_word.x\" = \"a\"\n"),
+    ] {
+        let (_, problems) = emoji_names::take_words(&mut locale(code, Policy::Required, src));
+        assert_eq!(problems.len(), 1, "{code}: {src}");
+        assert_eq!(problems[0].kind, ProblemKind::BadEmojiWord);
+    }
 }

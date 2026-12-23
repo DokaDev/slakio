@@ -27,6 +27,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line as Text, Span};
 use ratatui::widgets::Paragraph;
 use slakio_core::i18n::{Label, Msg};
+use slakio_core::model::WorkspaceId;
 use slakio_core::sanitize::Remote;
 
 pub(super) fn draw(f: &mut Frame, app: &App, now: std::time::Instant) {
@@ -60,7 +61,14 @@ pub(super) fn draw(f: &mut Frame, app: &App, now: std::time::Instant) {
                 f.render_widget(Paragraph::new(said).style(t.faint()), Rect { x: row.x + 2, ..row });
             }
             Line::Cells(cells) => cells.iter().for_each(|c| draw_cell(f, app, &v, *c, row.y)),
-            Line::Item(i) => draw_result(f, app, &v, *i, row),
+            Line::Item(i) => {
+                if let Some(item) = v.built.items.get(*i) {
+                    draw_result(f, app, &v.ws, item, row);
+                }
+                if v.highlighted() == Some(*i) {
+                    t.paint_selection(f.buffer_mut(), row, Selection::Focused);
+                }
+            }
         }
     }
 }
@@ -102,12 +110,13 @@ fn draw_input(f: &mut Frame, app: &App, v: &PickView) {
     f.render_widget(Paragraph::new(rule).style(t.border(true)), at);
 }
 
-/// Draw `face` at `x`, `y` (in workspace `ws`'s pictures), on the popup's surface.
-fn draw_face(f: &mut Frame, app: &App, v: &PickView, face: &Face, x: u16, y: u16) {
+/// Draw `face` at `x`, `y`, short of column `right` (in workspace `ws`'s pictures), on the
+/// popup's surface.
+fn draw_face(f: &mut Frame, app: &App, ws: &WorkspaceId, face: &Face, (x, y, right): (u16, u16, u16)) {
     let t = &app.theme;
     let (text, style) = match face {
         Face::Glyph(g) => ((*g).to_string(), t.text()),
-        Face::Picture(address) => match app.images.look_emoji_in_share(&v.ws, address) {
+        Face::Picture(address) => match app.images.look_emoji_in_share(ws, address) {
             Some(Look::Ready { id, cols: 2, rows: 1 }) => {
                 let mut cells = Style::default().fg(graphics::color(id));
                 cells.bg = t.surface().bg;
@@ -121,7 +130,7 @@ fn draw_face(f: &mut Frame, app: &App, v: &PickView, face: &Face, x: u16, y: u16
         },
         Face::Text(text) => (text.clone(), t.text()),
     };
-    let room = v.list.right().saturating_sub(x);
+    let room = right.saturating_sub(x);
     f.buffer_mut().set_stringn(x, y, &text, usize::from(room), style);
     if let Face::Glyph(g) = face {
         super::wide_tail(f.buffer_mut(), x, y, (width(g) as u16).min(room));
@@ -135,7 +144,7 @@ fn draw_cell(f: &mut Frame, app: &App, v: &PickView, c: Cell, y: u16) {
     let Some(item) = v.built.items.get(c.item) else { return };
     let x = v.list.x + c.x;
     let face = app.emoji_face(&v.ws, &item.name);
-    draw_face(f, app, v, &face, x, y);
+    draw_face(f, app, &v.ws, &face, (x, y, v.list.right()));
     if item.count > 0 {
         let style = if item.mine { t.accent().add_modifier(Modifier::BOLD) } else { t.muted() };
         let room = usize::from(v.list.right().saturating_sub(x + face.width()));
@@ -148,29 +157,25 @@ fn draw_cell(f: &mut Frame, app: &App, v: &PickView, c: Cell, y: u16) {
 
 /// A result on its line: the emoji, `:name:`, and the Korean name it was found by (muted); a
 /// name typed that no list has, as "Use :name:".
-fn draw_result(f: &mut Frame, app: &App, v: &PickView, i: usize, row: Rect) {
+pub(super) fn draw_result(f: &mut Frame, app: &App, ws: &WorkspaceId, item: &Item, row: Rect) {
     let t = &app.theme;
-    let Some(item) = v.built.items.get(i) else { return };
     let room = usize::from(row.width);
     if item.typed {
         let name = Remote::new(&item.name).line().as_str().to_string();
         let said = clip(&app.i18n.msg(&Msg::EmojiPickUse { name }), room);
         f.render_widget(Paragraph::new(said).style(t.text()), row);
     } else {
-        // A name drawn as text is the name itself.
-        let face = app.emoji_face(&v.ws, &item.name);
-        let pad = if matches!(face, Face::Text(_)) { 0 } else { 4 };
-        if pad > 0 {
-            draw_face(f, app, v, &face, row.x, row.y);
+        // A name drawn as text is the name itself, in the column of the names.
+        let face = app.emoji_face(ws, &item.name);
+        let pad = 4;
+        if !matches!(face, Face::Text(_)) {
+            draw_face(f, app, ws, &face, (row.x, row.y, row.right()));
         }
-        let mut spans = vec![Span::styled(name_of(item), t.text())];
+        let mut spans = vec![Span::styled(clip(&name_of(item), room.saturating_sub(usize::from(pad))), t.text())];
         if let Some(korean) = item.korean {
             spans.push(Span::styled(format!("  {korean}"), t.muted()));
         }
         let at = Rect { x: row.x + pad, width: row.width.saturating_sub(pad), ..row };
         f.render_widget(Paragraph::new(Text::from(spans)), at);
-    }
-    if v.highlighted() == Some(i) {
-        t.paint_selection(f.buffer_mut(), row, Selection::Focused);
     }
 }

@@ -158,7 +158,7 @@ fn a_click_on_send_asks_the_first_send_question_and_a_click_while_it_is_up_sends
     holds_for_a_while("nothing sent while it is asked", || m.posts() == 0 && run.output().contains(FIRST_SEND));
     // Its yes sends the text, once.
     run.type_bytes(b"\r");
-    wait_until("posted", || m.posts() == 1);
+    wait_until("posted", || m.fake.posts().len() == 1);
     let kept = m.fake.posts();
     assert_eq!(kept[0].1["text"].as_str(), Some("zq clicked"), "{}", kept[0].1);
     run.wait_for("sent, the composer empty", |t| {
@@ -187,7 +187,7 @@ fn text_and_a_click_on_send_written_together_send_nothing_and_ask_nothing() {
     run.wait_for("the first send's question", |t| t.contains(FIRST_SEND));
     std::thread::sleep(Duration::from_millis(800));
     run.type_bytes(b"\r");
-    wait_until("posted", || m.posts() == 1);
+    wait_until("posted", || m.fake.posts().len() == 1);
     assert_eq!(m.fake.posts()[0].1["text"].as_str(), Some("zq typed evil"));
     holds_for_a_while("sent once", || m.posts() == 1);
     run.type_bytes(b"\x1b");

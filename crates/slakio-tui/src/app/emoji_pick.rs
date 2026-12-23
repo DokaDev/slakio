@@ -16,7 +16,9 @@ mod click;
 mod items;
 mod view;
 
-pub use items::{Block, CUSTOM_MAX, FREQUENT, Item, RESULTS_MAX, Section, flat, search};
+pub use items::{
+    Block, CUSTOM_MAX, EXACT, FREQUENT, Hit, INSIDE, Item, RESULTS_MAX, Section, WHOLE, complete, flat, search,
+};
 pub use view::{Built, Cell, Face, LIST_MAX, Line, PickView};
 
 use super::App;

@@ -263,6 +263,29 @@ pub fn in_code(text: &str) -> bool {
     false
 }
 
+/// `text` in parts, in order, and whether each is code: a ```` ``` ```` block or a `` ` `` span of
+/// one line, closed ([`in_code`]), with its backticks.
+pub fn code_parts(text: &str) -> Vec<(bool, &str)> {
+    let mut out = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    while let Some(i) = text[at..].find('`') {
+        let start = at + i;
+        let rest = &text[start..];
+        let fence = if rest.starts_with("```") { "```" } else { "`" };
+        let inside = &rest[fence.len()..];
+        let end = inside.find(fence).filter(|end| fence.len() > 1 || !inside[..*end].contains('\n'));
+        let Some(end) = end.map(|end| start + 2 * fence.len() + end) else {
+            at = start + fence.len();
+            continue;
+        };
+        out.extend([(false, &text[from..start]), (true, &text[start..end])]);
+        (from, at) = (end, end);
+    }
+    out.push((false, &text[from..]));
+    out.retain(|(_, part)| !part.is_empty());
+    out
+}
+
 /// A word may begin right after `before`: it ends with nothing, or with what joins no word.
 pub fn word_may_begin(before: &str) -> bool {
     boundary(before.chars().next_back())

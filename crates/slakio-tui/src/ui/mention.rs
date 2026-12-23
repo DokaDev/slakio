@@ -11,6 +11,8 @@
 //! DM), then the name gives up the rest. The handles stand in one column, or where a row has no
 //! room there, all at the right.
 //!
+//! The emoji that `:` lists are rows of the reaction picker's results.
+//!
 //! ```text
 //! ╭ Mention ─────────────────────────────╮
 //! │ MK Minsu Kim          @minsu.kim     │
@@ -41,8 +43,23 @@ pub(super) fn draw(f: &mut Frame, app: &App, now: Instant) {
         (false, true) => &[Label::MentionKeysTab, Label::MentionKeysTabShort, Label::MentionKeys],
         (false, false) => &[Label::MentionKeysChoose],
     };
-    let title = app.i18n.label(Label::MentionTitle);
+    let emoji = app.emoji_offered();
+    let keys = if emoji.is_some() && app.mention_highlights() { &[Label::MentionKeys] } else { keys };
+    let title = app.i18n.label(if emoji.is_some() { Label::MentionTitleEmoji } else { Label::MentionTitle });
     modal(f, app, v.rect, &title, &footer(app, keys, usize::from(v.rect.width)));
+    if let Some((ws, items)) = emoji {
+        for (k, i) in v.shown.iter().enumerate() {
+            let row = Rect { y: v.rows.y + k as u16, height: 1, ..v.rows };
+            let inside = Rect { x: row.x + 1, width: row.width.saturating_sub(2), ..row };
+            if let Some(item) = items.get(*i) {
+                super::emoji_pick::draw_result(f, app, ws, item, inside);
+            }
+            if v.on == Some(*i) {
+                t.paint_selection(f.buffer_mut(), row, Selection::Focused);
+            }
+        }
+        return;
+    }
     let said = |f: &mut Frame, row: Rect, label: Label| {
         let at = Rect { x: row.x + 1, width: row.width.saturating_sub(1), ..row };
         let words = clip(&app.i18n.label(label), usize::from(at.width));

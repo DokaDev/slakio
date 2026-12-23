@@ -8,8 +8,12 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::terminal::{disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement};
 use slakio_tui::terminal::{self, TermState};
 use slakio_tui::theme::Background;
+use slakio_tui::wide::Roomy;
 use std::io::{self, IsTerminal, Stdout};
 use std::time::Duration;
+
+/// The terminal frames are drawn on.
+pub(crate) type Screen = Terminal<Roomy<CrosstermBackend<Stdout>>>;
 
 static STATE: TermState = TermState::new();
 
@@ -62,12 +66,12 @@ pub(crate) fn background() -> Background {
 /// kitty keyboard protocol query — `DISAMBIGUATE_ESCAPE_CODES`. The query must run before the
 /// event stream starts reading stdin.
 /// `true` with the kitty protocol on (`Ctrl+I` is then told apart from `Tab`).
-pub(crate) fn setup_terminal() -> io::Result<(Terminal<CrosstermBackend<Stdout>>, bool)> {
+pub(crate) fn setup_terminal() -> io::Result<(Screen, bool)> {
     enable_raw_mode()?;
     STATE.raw_on();
     let enhanced = supports_keyboard_enhancement().unwrap_or(false);
     STATE.enter(&mut io::stdout(), enhanced)?;
-    Ok((Terminal::new(CrosstermBackend::new(io::stdout()))?, enhanced))
+    Ok((Terminal::new(Roomy(CrosstermBackend::new(io::stdout())))?, enhanced))
 }
 
 /// The signals that end the process (Unix): SIGTERM, SIGHUP (the terminal went away), SIGINT

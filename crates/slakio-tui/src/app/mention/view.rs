@@ -6,6 +6,7 @@
 
 use super::{List, Person};
 use crate::app::App;
+use crate::app::emoji_pick::Item;
 use crate::screen;
 use crate::text::width;
 use ratatui::layout::{Position, Rect};
@@ -61,7 +62,7 @@ impl App {
         let divider = pane.parts.divider?;
         let top = frame.areas.work.y;
         let room = divider.saturating_sub(top + 2);
-        let channel = !self.model.target(&list.target).is_some_and(|c| c.is_dm());
+        let channel = !list.is_emoji() && !self.model.target(&list.target).is_some_and(|c| c.is_dm());
         let none = list.found.is_empty();
         // With someone listed in a channel the note is never left out; that no one is found says
         // enough by itself.
@@ -94,7 +95,11 @@ impl App {
             let (marks, [outsider, _]) = self.mention_marks(p);
             width(&p.name) + GAP + 1 + width(&p.handle) + width(&marks) + width(&outsider) + chips + 2
         };
-        list.found.iter().map(|(i, _)| row(&list.people[*i])).max().unwrap_or(0)
+        // A picture or a glyph and two blanks, `:name:`, the Korean name it was found by.
+        let emoji = |i: &Item| 4 + width(&i.name) + 2 + i.korean.map_or(0, |k| 2 + width(k)) + 2;
+        let people = list.people();
+        let emojis = list.emoji().iter().take(ROWS).map(emoji);
+        list.found.iter().filter_map(|(i, _)| people.get(*i)).map(row).chain(emojis).max().unwrap_or(0)
     }
 
     /// What a row says of `person` after their handle, each word with blanks before it: an app,
@@ -108,7 +113,7 @@ impl App {
 
     /// The people the list offers, by the indices of its view.
     pub(crate) fn mention_people(&self) -> &[super::Person] {
-        self.mention_shown().map_or(&[], |l| &l.people)
+        self.mention_shown().map_or(&[], |l| l.people())
     }
 
     /// The list was drawn at `now` as `view`.
@@ -137,12 +142,5 @@ impl App {
         let Some(list) = self.mentions.list.as_mut() else { return };
         let last = list.found.len().saturating_sub(rows);
         list.top = if down { (list.top + 1).min(last) } else { list.top.min(last).saturating_sub(1) };
-    }
-}
-
-impl List {
-    /// Where person `person` is among those found.
-    pub(super) fn position(&self, person: usize) -> Option<usize> {
-        self.found.iter().position(|(i, _)| *i == person)
     }
 }

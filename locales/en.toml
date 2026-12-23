@@ -1011,12 +1011,14 @@
 "composer.also_off" = "This reply goes to the thread only"
 "composer.send_button" = "↵ Send"
 "help.send_final" = "A sent message cannot be taken back from slakio yet."
+"help.emoji" = ": and two letters list emoji for the text; a whole :name: needs no pick."
 "help.mention" = "@ and a name lists people: only someone picked from the list is mentioned."
 "help.send_keys" = "Enter sends; {newline} adds a new line; a paste never sends."
 "help.send_keys_shift_enter" = "Enter and Shift+Enter send here; {newline} adds a new line; a paste never sends."
 
 # The list of people that `@` opens over a composer.
 "mention.title" = "Mention"
+"mention.title_emoji" = "Emoji"
 "mention.keys" = "Enter/Tab pick · Esc keep text"
 "mention.keys_choose" = "↑/↓ choose · Esc keep text"
 "mention.keys_none" = "Enter keep text · Esc stop typing"

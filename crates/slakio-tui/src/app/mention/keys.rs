@@ -1,12 +1,12 @@
-//! The keys of the list of people, and what an `Enter` or `Tab` may pick ([`super`]'s table).
+//! The keys of the list of people (and those it shares with the list of emoji), and what an `Enter` or `Tab` may pick ([`super`]'s table).
 
-use super::{Gone, List, SHOWN_FOR};
+use super::{Gone, List, Offers, SHOWN_FOR};
 use crate::app::App;
 use crate::app::burst::HELD_KEY;
 use crate::keymap::KeyChord;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use slakio_core::i18n::{Label, Msg};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Notice `msg` says that an `@` mentions no one, after an `Enter`.
 fn says_no_one(msg: &Msg) -> bool {
@@ -32,6 +32,13 @@ impl App {
             KeyCode::Char(' ') if plain => {
                 let draft = self.work.focused().map(|p| (p.target.clone(), self.work.draft(p).cursor()));
                 spaced.is_some() && spaced == draft
+            }
+            KeyCode::Tab if plain && shown.is_some_and(List::is_emoji) => {
+                let typed = !self.enter_is_pasted();
+                if typed {
+                    self.emoji_tab(now);
+                }
+                typed
             }
             KeyCode::Tab if plain && shown.is_some() => {
                 if self.mention_picks(now) {
@@ -68,6 +75,9 @@ impl App {
         let Some(list) = self.mention_shown() else {
             return !pasted && self.mention_stops(now);
         };
+        if list.is_emoji() {
+            return self.emoji_enter(pasted, now);
+        }
         if list.found.is_empty() {
             let word = list.word();
             if pasted {
@@ -98,7 +108,7 @@ impl App {
     /// An `Enter` at `now`, no list showing, that would send: `true` when it is stopped, the
     /// status line saying that no one is mentioned. It was meant for a list that went just
     /// before it, or the draft holds a word that an earlier one was meant to pick someone for.
-    fn mention_stops(&mut self, now: Instant) -> bool {
+    pub(super) fn mention_stops(&mut self, now: Instant) -> bool {
         let here = self.work.focused().map(|p| &p.target);
         let just = |g: &Gone| Some(&g.target) == here && now.saturating_duration_since(g.at) < HELD_KEY;
         let word = self.mentions.gone.take_if(|g| just(g)).map(|g| g.word);
@@ -162,6 +172,10 @@ impl App {
 
     /// The list goes for good, and its word is text the user means. `true`.
     fn mention_keep_text(&mut self) -> bool {
+        if self.mention_shown().is_some_and(List::is_emoji) {
+            self.mention_close();
+            return true;
+        }
         self.mention_end();
         if let Some(target) = self.work.focused().map(|p| p.target.clone()) {
             self.work.drafts.forget_missed(&target);
@@ -188,7 +202,7 @@ impl App {
         if self.maybe_pasted_key() {
             return false;
         }
-        if self.mention_shown_for(now) {
+        if self.mention_shown_for(SHOWN_FOR, now) {
             self.mention_pick_highlighted(now);
             return true;
         }
@@ -199,9 +213,9 @@ impl App {
         keeps
     }
 
-    /// The one highlighted has been drawn so for [`SHOWN_FOR`] at `now`.
-    fn mention_shown_for(&self, now: Instant) -> bool {
-        self.mention_since().is_some_and(|since| now.saturating_duration_since(since) >= SHOWN_FOR)
+    /// The one highlighted has been drawn so for `least` at `now`.
+    pub(super) fn mention_shown_for(&self, least: Duration, now: Instant) -> bool {
+        self.mention_since().is_some_and(|since| now.saturating_duration_since(since) >= least)
     }
 
     /// Since when the one highlighted has been drawn so, on a row of the list.
@@ -220,7 +234,7 @@ impl App {
         let (Some(list), Some(view)) = (self.mention_shown(), self.mention_view()) else { return false };
         let drawn = list.drawn.borrow();
         let up = drawn.as_ref().is_some_and(|d| now.saturating_duration_since(d.since) >= SHOWN_FOR);
-        up && view.on.is_some_and(|on| !list.people[on].later)
+        up && view.on.is_some_and(|on| !list.people()[on].later)
     }
 
     /// When whoever a kept key asked for has been drawn long enough; `None` while no key is kept,
@@ -256,7 +270,7 @@ impl App {
     /// Pick `person` (an index into the list's people): their name takes the place of the `@` and
     /// what is typed after it, and the list goes.
     pub(super) fn mention_pick(&mut self, person: usize, now: Instant) {
-        let Some(List { people, at, target, .. }) = self.mentions.list.take() else { return };
+        let Some(List { offers: Offers::People(people), at, target, .. }) = self.mentions.list.take() else { return };
         self.mentions.gone = None;
         let Some(person) = people.get(person) else { return };
         let words = person.words();

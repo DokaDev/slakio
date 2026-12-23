@@ -82,6 +82,9 @@ pub enum ProblemKind {
     EmojiNameElsewhere,
     /// An emoji search name whose key is not code points or whose value is not a string.
     BadEmojiName,
+    /// An everyday word of an emoji (`emoji_word.…`) outside the Korean catalog, under a key that
+    /// is no emoji name, or on two lines.
+    BadEmojiWord,
 }
 
 /// A problem with one key of one file.
@@ -168,7 +171,7 @@ impl fmt::Display for Problem {
                 list(expected),
                 list(found)
             ),
-            ProblemKind::EmojiNameElsewhere | ProblemKind::BadEmojiName => {
+            ProblemKind::EmojiNameElsewhere | ProblemKind::BadEmojiName | ProblemKind::BadEmojiWord => {
                 write!(f, "{}: key `{}`: {}", self.file, self.key, emoji_problem(&self.kind))
             }
         }
@@ -177,10 +180,12 @@ impl fmt::Display for Problem {
 
 /// The text of an emoji search name problem.
 fn emoji_problem(kind: &ProblemKind) -> &'static str {
-    if *kind == ProblemKind::EmojiNameElsewhere {
-        "emoji names belong in locales/ko.toml only"
-    } else {
-        "an emoji name is `emoji_name.` then lowercase hex code points joined by `_`, with a string value"
+    match kind {
+        ProblemKind::EmojiNameElsewhere => "emoji names belong in locales/ko.toml only",
+        ProblemKind::BadEmojiWord => {
+            "words are `emoji_word.` then an emoji's name, with a string value, in locales/ko.toml only, each word once"
+        }
+        _ => "an emoji name is `emoji_name.` then lowercase hex code points joined by `_`, with a string value",
     }
 }
 

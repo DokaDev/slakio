@@ -342,6 +342,12 @@ impl Pane {
     /// click on one just after does nothing).
     pub fn forget_drawn(&self) {
         self.send_spot.set(None);
+        self.forget_tips();
+    }
+
+    /// [`Pane::forget_drawn`] for its chips and its strip alone, which a list of emoji may cover;
+    /// its Send button is never under one.
+    pub fn forget_tips(&self) {
         self.tips.borrow_mut().clear();
         self.strip_on.set(None);
     }

@@ -147,7 +147,7 @@ images, and settings. This README only lists what works; it will grow with each 
     notice shows, in the same pane. `e` (or `:react` alone, or the palette's "React to message…")
     opens an emoji picker over the selected message: its own reactions first (`Enter` joins or
     leaves the first one), then the emoji you use most and the workspace's own; typing searches
-    Slack's names and aliases, Korean names and the workspace's own emoji; `Enter` or a click
+    Slack's names and aliases, Korean names and words and the workspace's own emoji; `Enter` or a click
     reacts (or takes yours back) and closes it. `m` starts the actions on the selected message,
     and a moment later a guide lists what may follow: `m 1`, `m 2` and `m 3` react with the
     three emoji you use most (bare digits never react), `m e` opens the picker, `m Enter` the
@@ -291,7 +291,15 @@ images, and settings. This README only lists what works; it will grow with each 
     the next one says it once more before the message goes. A quiet member of a large
     channel is often not listed; the list says so. In a DM or a group DM people who are not
     in it are marked; for a channel slakio cannot tell, nor what Slack does with a mention
-    of someone who is not there. The message shows at once under the newest one, where it
+    of someone who is not there. To write an emoji, type `:` and two letters, or one Korean
+    syllable that is an emoji's name: a list shows what they find among Slack's names, everyday
+    Korean words, Korean names and the workspace's own emoji, an exact name first, then the ones
+    you react with most. `Enter`, `Tab` or a click puts the
+    highlighted one in, `↑` and `↓` choose, and `Esc` keeps the text. The `Enter` that picks
+    does not send. One pressed before the emoji was on screen, as with a word's last Korean
+    syllable, picks only for a whole name or an everyday word; another word goes out as text. A whole name closed with `:` (`:tada:`) needs no pick. A colon in ordinary
+    text (`10:30`, a web address, `:)`) opens nothing, and where nothing is highlighted
+    `Enter` sends as always. The message shows at once under the newest one, where it
     will stay (on your own group of messages there, so nothing moves once it is sent),
     `Sending…` beside it, then as your own;
     refused, it stays as `Not sent: <reason>`; when slakio cannot tell whether Slack has it
@@ -469,7 +477,7 @@ background and decoded off the screen's thread.
   `avatars = "image"`, people whose photo is on Gravatar are fetched from `secure.gravatar.com`,
   a service outside Slack: it sees your IP address and which photos you look at.
 - A workspace's own emoji: the first time a message on screen shows a shortcode that is not a
-  standard emoji, slakio reads the workspace's emoji list once (`emoji.list`, one background
+  standard emoji, or a list of emoji opens, slakio reads the workspace's emoji list once (`emoji.list`, one background
   request; read again only after you sign in to the workspace again, and after a wait when it
   failed). An alias is followed at most 4 times (a loop of aliases stays `:name:`), and an alias
   of a standard emoji shows that emoji, with pictures on or off. Each emoji's picture is fetched

@@ -8,13 +8,16 @@
 
 use super::super::App;
 use crate::emoji;
-use slakio_core::emoji_name::{ALIASES, EmojiName, ko_names, nfc, standard};
+use slakio_core::emoji_name::{ALIASES, EmojiName, ko_names, ko_words, nfc, standard};
 use slakio_core::i18n::Label;
 use slakio_core::model::WorkspaceId;
 use std::collections::HashSet;
 
 /// The most results listed.
 pub const RESULTS_MAX: usize = 200;
+
+/// The most emoji [`complete`] finds.
+const COMPLETE_MAX: usize = 50;
 
 /// The most of a workspace's own emoji listed with nothing typed (typing finds every one).
 pub const CUSTOM_MAX: usize = 1_000;
@@ -83,19 +86,36 @@ fn tier(name: &str, q: &str) -> Option<u8> {
     }
 }
 
-/// The emoji `query` finds, as Slack names them, and the Korean name each one was found by:
-/// prefix matches before the others, then shorter names first; at most [`RESULTS_MAX`].
-/// `custom` is the workspace's own names.
-pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>)> {
-    let q = nfc(&query.to_lowercase()).into_owned();
-    let mut hits: Vec<(u8, String, Option<&'static str>)> = Vec::new();
+/// An emoji found: how well (as `tier` told, the lower the better), its name as Slack keeps it,
+/// and the Korean name it was found by.
+pub type Hit = (u8, String, Option<&'static str>);
+
+/// What a name of an emoji is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Slack's or gemoji's, or a workspace's own.
+    Name,
+    /// An everyday Korean word ([`ko_words`]).
+    Word,
+    /// Its own Korean name.
+    Own,
+    /// A Korean keyword, which many emoji may share.
+    Keyword,
+}
+
+/// The emoji a name of which `tier` takes for `q` (lowercase and composed), in no order; one found
+/// by several names may be there more than once. `custom` is the workspace's own names.
+fn hits(q: &str, custom: &[&str], tier: impl Fn(Kind, &str, &str) -> Option<u8>) -> Vec<Hit> {
+    let mut hits: Vec<Hit> = Vec::new();
+    let latin = |name: &str| tier(Kind::Name, name, q);
     for e in emojis::iter() {
         let Some(name) = e.shortcode().and_then(EmojiName::parse) else { continue };
-        let latin = e.shortcodes().filter_map(|n| tier(n, &q)).chain(tier(name.as_str(), &q)).min();
-        let korean = (ko_names(e.as_str()).into_iter().flat_map(|k| k.split(" | ")))
-            .filter_map(|k| Some((tier(k, &q)?, k)))
+        let found = e.shortcodes().filter_map(latin).chain(latin(name.as_str())).min();
+        let kinds = std::iter::once(Kind::Own).chain(std::iter::repeat(Kind::Keyword));
+        let korean = (ko_names(e.as_str()).into_iter().flat_map(|k| k.split(" | ")).zip(kinds))
+            .filter_map(|(k, kind)| Some((tier(kind, k, q)?, k)))
             .min_by_key(|(t, _)| *t);
-        let hit = match (latin, korean) {
+        let hit = match (found, korean) {
             (Some(t), Some((k, term))) if k < t => (k, Some(term)),
             (Some(t), _) => (t, None),
             (None, Some((k, term))) => (k, Some(term)),
@@ -103,21 +123,120 @@ pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>
         };
         hits.push((hit.0, name.as_str().to_string(), hit.1));
     }
+    for (word, name) in ko_words() {
+        if let Some(t) = tier(Kind::Word, word, q) {
+            hits.push((t, name.as_str().to_string(), Some(word)));
+        }
+    }
     for (alias, to) in ALIASES {
-        if let (Some(t), Some(name)) = (tier(alias, &q), EmojiName::parse(to)) {
+        if let (Some(t), Some(name)) = (latin(alias), EmojiName::parse(to)) {
             hits.push((t, name.as_str().to_string(), None));
         }
     }
     for name in custom {
-        if let Some(t) = tier(&nfc(&name.to_lowercase()), &q) {
+        if let Some(t) = latin(&nfc(&name.to_lowercase())) {
             hits.push((t, (*name).to_string(), None));
         }
     }
-    hits.sort_by(|a, b| (a.0, a.1.len(), &a.1).cmp(&(b.0, b.1.len(), &b.1)));
+    hits
+}
+
+/// `hits` in the order of `key`, each emoji once, by its best name, at most `most`.
+fn ordered<K: Ord>(mut hits: Vec<Hit>, key: impl FnMut(&Hit) -> K, most: usize) -> Vec<Hit> {
+    hits.sort_by_cached_key(key);
     let mut seen = HashSet::new();
     hits.retain(|h| seen.insert(h.1.clone()));
-    hits.truncate(RESULTS_MAX);
-    hits.into_iter().map(|(_, name, korean)| (name, korean)).collect()
+    hits.truncate(most);
+    hits
+}
+
+/// The emoji `query` finds, as Slack names them, and the Korean name each one was found by:
+/// prefix matches before the others, then shorter names first; at most [`RESULTS_MAX`]. Korean is
+/// in the order of [`complete`]. `custom` is the workspace's own names.
+pub fn search(query: &str, custom: &[&str]) -> Vec<(String, Option<&'static str>)> {
+    let q = nfc(&query.to_lowercase()).into_owned();
+    let found = if q.contains(syllable) {
+        ordered(hits(&q, custom, fit), |h| (h.0, length(h), h.1.clone()), RESULTS_MAX)
+    } else {
+        ordered(hits(&q, custom, |_, name, q| tier(name, q)), |h| (h.0, h.1.len(), h.1.clone()), RESULTS_MAX)
+    };
+    found.into_iter().map(|(_, name, korean)| (name, korean)).collect()
+}
+
+/// How well a name fits what is typed, the lower the better: what is typed is the name Slack or the
+/// workspace gives the emoji, whole;
+const NAMED: u8 = 0;
+/// an everyday word for it, whole;
+const WORD: u8 = 1;
+/// its own Korean name, whole: up to here it is this emoji and no other ([`complete`]);
+pub const EXACT: u8 = 2;
+/// a keyword of it, whole;
+pub const WHOLE: u8 = 3;
+/// what a name begins with;
+const START: u8 = 4;
+/// what a later word of a name begins with;
+const LATER: u8 = 5;
+/// only letters inside a word.
+pub const INSIDE: u8 = 6;
+
+/// How `name`, of `kind`, fits `q` (both lowercase).
+fn fit(kind: Kind, name: &str, q: &str) -> Option<u8> {
+    let word = |(at, _): (usize, &str)| !name[..at].ends_with(char::is_alphanumeric);
+    match name.strip_prefix(q) {
+        Some("") => Some(match kind {
+            Kind::Name => NAMED,
+            Kind::Word => WORD,
+            Kind::Own => EXACT,
+            Kind::Keyword => WHOLE,
+        }),
+        Some(_) => Some(START),
+        None if name.match_indices(q).any(word) => Some(LATER),
+        None => name.contains(q).then_some(INSIDE),
+    }
+}
+
+/// A Hangul syllable.
+fn syllable(c: char) -> bool {
+    ('\u{AC00}'..='\u{D7A3}').contains(&c)
+}
+
+/// How long the name `hit` was found by is.
+fn length((_, name, korean): &Hit) -> usize {
+    korean.map_or(name.len(), str::len)
+}
+
+/// The emoji `query`, typed after a `:` in a text, stands for: the one Slack or the workspace
+/// names so, the one an everyday Korean word is for, the one whose own Korean name it is; then what
+/// is a keyword or begins a name or a word of one, then letters inside one, in each those of
+/// `frequent` first, in its order, then the closer fit and the shorter name; at most
+/// [`COMPLETE_MAX`]. `custom` is the workspace's own names.
+///
+/// Text that only looks like a name finds nothing: a single letter, a Hangul syllable that is no
+/// name by itself, a number that is no whole name (`:30`), what begins with a sign (but `+1`,
+/// `-1`), and two letters that begin nothing.
+pub fn complete(query: &str, custom: &[&str], frequent: &[String]) -> Vec<Hit> {
+    let q = nfc(&query.to_lowercase()).into_owned();
+    let (n, hangul) = (q.chars().count(), q.contains(syllable));
+    let unsigned = q.strip_prefix(['+', '-']).filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let number = unsigned.unwrap_or(&q).chars().all(|c| c.is_ascii_digit());
+    if (n < 2 && !hangul) || !unsigned.unwrap_or(&q).starts_with(char::is_alphanumeric) {
+        return Vec::new();
+    }
+    let most = match (number, n > 2 || (hangul && n == 2)) {
+        (true, _) => NAMED,
+        (false, true) => INSIDE,
+        (false, false) => LATER,
+    };
+    let hits = hits(&q, custom, |kind, name, q| fit(kind, name, q).filter(|t| *t <= most));
+    if n < 2 && hits.iter().all(|h| h.0 > EXACT) {
+        return Vec::new();
+    }
+    let order = |h: &Hit| {
+        let used = frequent.iter().position(|f| *f == h.1).unwrap_or(usize::MAX);
+        let group = if h.0 <= EXACT || h.0 == INSIDE { h.0 } else { WHOLE };
+        (group, used, h.0, length(h), h.1.clone())
+    };
+    ordered(hits, order, COMPLETE_MAX)
 }
 
 /// What the picker's list is built from, each cheap to read: the list is built (searched and

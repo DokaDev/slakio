@@ -1,9 +1,10 @@
-//! The mouse over the list of people. A click picks whom it is pressed and let go on, by a hand:
+//! The mouse over the list of people, or of emoji. A click picks whom it is pressed and let go on, by a hand:
 //! only once the same people have been on the same rows for [`LINK_SETTLE`] before the press,
 //! and with the release read apart from it ([`App::released_apart`]); a press sooner only
 //! highlights them. The wheel over the list scrolls it, whoever is highlighted staying so (a
 //! trackpad still coasting when it opens chooses no one). A press outside only closes it, and
-//! presses nothing under it; on a Send button it says so.
+//! presses nothing under it; on a Send button it says so. Beside a list of emoji it also does what
+//! it does there.
 
 use super::view::MentionView;
 use crate::app::App;
@@ -35,6 +36,11 @@ impl App {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if inside => {
                 self.mention_wheel(m.kind == MouseEventKind::ScrollDown);
             }
+            // Nothing was at stake for an `Enter`, nor is for this press: it does what it does there.
+            MouseEventKind::Down(_) if !inside && self.emoji_offered().is_some() => {
+                self.mention_leave(now);
+                return None;
+            }
             MouseEventKind::Down(button) if !inside => {
                 self.mention_leave(now);
                 let send = self.frame().pane_at(at).and_then(|p| p.parts.send).is_some_and(|b| b.contains(at));
@@ -63,7 +69,10 @@ impl App {
                     && v.person_at(at) == Some(press.person)
                     && self.mention_settled(&v, now)
                 {
-                    self.mention_pick(press.person, now);
+                    match self.emoji_offered() {
+                        Some(_) => self.emoji_pick_offered(press.person, now),
+                        None => self.mention_pick(press.person, now),
+                    }
                 }
             }
             MouseEventKind::Down(_) => return Some(false),
