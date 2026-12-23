@@ -620,6 +620,12 @@ the other workspaces' parts are left as they are.
   `cache_max_mb` and `cache_days` change the limits, and `cache = "off"` keeps nothing between
   runs ([Configuration](#configuration)). The threads you opened are kept the same way, each
   with the same limits.
+- A message deleted or edited in Slack loses its old text here as well, on disk too: at once while
+  slakio runs and is connected, else when the part of its conversation or thread it stood in is read
+  next. Opening a conversation reads only its newest messages, so an older one deleted while slakio
+  was not running stays in the cache until you page back to it, or it is dropped by the limits
+  above. A cache an earlier version wrote is
+  rewritten once, to clear what that version deleted but left in the file.
 - Its directory is readable by you only (`0700`, the files `0600`); only that directory is
   changed or excluded, never the cache directory you named, and a symbolic link in its place or
   in place of one of its files is refused. On macOS it is excluded from Time Machine backups

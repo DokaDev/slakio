@@ -40,7 +40,7 @@ pub(super) fn react(list: &mut Vec<ShownReaction>, name: &EmojiName, who: (&User
 
 impl Timeline {
     /// The reads of this timeline on their way.
-    fn reads(&self) -> impl Iterator<Item = Generation> {
+    pub(super) fn reads(&self) -> impl Iterator<Item = Generation> {
         self.pending.into_iter().chain(self.catchup)
     }
 
@@ -64,9 +64,10 @@ impl Timeline {
         }
     }
 
-    /// Forget the reactions no read on its way was asked before.
+    /// Forget the reactions, and the changes of messages, no read on its way was asked before.
     pub(super) fn forget_kept(&mut self) {
         let oldest = self.reads().min();
         self.kept.retain(|k| oldest.is_some_and(|o| o <= k.after));
+        self.changes.forget(oldest);
     }
 }

@@ -20,7 +20,7 @@
 
 use slakio_core::backend::Generation;
 use slakio_core::i18n::Msg;
-use slakio_core::model::{ClientMsgId, Message, Target, Ts, UserId, WorkspaceId};
+use slakio_core::model::{ClientMsgId, ConversationId, Message, Target, Ts, UserId, WorkspaceId};
 use slakio_core::outgoing::{OutgoingText, Sent, Typed};
 use std::fmt;
 use std::time::Instant;
@@ -226,6 +226,17 @@ impl Echoes {
     pub fn settle(&mut self, me: &UserId, at: &Target, m: &Message, asked: Option<Generation>) -> bool {
         let before = self.list.len();
         self.list.retain(|e| !e.settled_by(me, at, m, asked));
+        self.list.len() != before
+    }
+
+    /// The message at `ts` of `conversation` in `ws` was deleted: the row of one sent from here
+    /// goes with it. `true` when there was one.
+    pub fn deleted(&mut self, ws: &WorkspaceId, conversation: &ConversationId, ts: Ts) -> bool {
+        let before = self.list.len();
+        self.list.retain(|e| {
+            let there = e.target.workspace() == ws && e.target.conversation() == conversation;
+            !(there && matches!(e.state, EchoState::Sent { ts: at, .. } if at == ts))
+        });
         self.list.len() != before
     }
 

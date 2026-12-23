@@ -93,10 +93,23 @@ pub(crate) fn bot(ws: &str, id: String, b: Bot) -> User {
     }
 }
 
+/// `m` stands where a thread's own message was deleted, its replies still under it: Slack's
+/// `tombstone`, `hidden` or not (a hidden one that says nothing of replies stands for nothing).
+fn placeholder(m: &wire::Message) -> bool {
+    let root = m.reply_count.is_some_and(|n| n > 0) || m.thread_ts.as_ref() == Some(&m.ts);
+    m.subtype.as_deref() == Some(TOMBSTONE) && (root || m.hidden != Some(true))
+}
+
+/// `m` is what is left of a message deleted for good: nothing stands in its place.
+pub(crate) fn deleted(m: &wire::Message) -> bool {
+    matches!(m.subtype.as_deref(), Some("message_deleted" | TOMBSTONE)) && !placeholder(m)
+}
+
+/// The subtype of a deleted message's placeholder.
+const TOMBSTONE: &str = "tombstone";
+
 fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
-    // A deleted message's leftover: gone. (A deleted thread's own message stays as Slack's
-    // `tombstone`, its replies still under it.)
-    if m.hidden == Some(true) || m.subtype.as_deref() == Some("message_deleted") {
+    if deleted(&m) || (m.hidden == Some(true) && !placeholder(&m)) {
         return None;
     }
     let ts = Ts(wire::ts(&m.ts)?);
@@ -159,6 +172,7 @@ fn system(m: &wire::Message) -> Option<System> {
         ("bot_remove", _) => System::AppRemoved,
         ("channel_convert_to_private", _) => System::MadePrivate,
         ("channel_convert_to_public", _) => System::MadePublic,
+        (TOMBSTONE, _) => System::Deleted,
         _ => return None,
     })
 }

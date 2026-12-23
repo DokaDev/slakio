@@ -22,6 +22,7 @@
 //! or another slakio crate.
 
 pub mod backend;
+pub mod change;
 pub mod config;
 pub mod diag;
 pub mod download;

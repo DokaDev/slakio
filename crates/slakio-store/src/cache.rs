@@ -5,6 +5,11 @@
 //! A prune gives the pages it freed back to the file system a few at a time, the jobs asked for
 //! meanwhile going first, so a read waits behind it little.
 //!
+//! Once a text that was kept is no longer (its message deleted, or changed), the write-ahead log
+//! that still holds it is emptied ([`Store::settle`]): when no job waits, so once for many, and
+//! before a flush is answered. So too after a prune's last pages, and then an old cache is written
+//! anew once ([`Store::scrub`]).
+//!
 //! A job that fails goes to `on_fault` (the error log), and the cache carries on: a read that
 //! fails is "nothing cached", never a wrong answer. A database found damaged while in use is set
 //! up again from nothing.
@@ -12,9 +17,10 @@
 use crate::db::{Store, fault, is_corrupt};
 use crate::prune::{Caps, Pruned};
 use slakio_core::backend::{Page, Snapshot};
+use slakio_core::change::Change;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::fault::Fault;
-use slakio_core::model::{ConversationId, Target, Ts, User, UserId, WorkspaceId};
+use slakio_core::model::{ConversationId, Message, Target, Ts, User, UserId, WorkspaceId};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{mpsc, oneshot};
@@ -56,6 +62,7 @@ enum Job {
     PutPeople(Vec<User>, Writer),
     PutNamed(Vec<User>, Writer),
     PutReaction(Box<Reacted>, Writer),
+    PutChange(Box<Changed>, Writer),
     Prune {
         protect: HashSet<Target>,
         reply: Option<oneshot::Sender<Pruned>>,
@@ -82,6 +89,14 @@ pub struct Reacted {
     /// `user` is the user themself.
     pub me: bool,
     pub added: bool,
+}
+
+/// A message deleted or changed, to keep so ([`Store::put_change`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    pub workspace: WorkspaceId,
+    pub conversation: ConversationId,
+    pub change: Change<Message>,
 }
 
 /// Who a write is from: the sign-in (team, user) whose part it is for, when it is one's
@@ -170,6 +185,11 @@ impl Cache {
         let _ = self.tx.send(Job::PutReaction(Box::new(reacted), self.writer.clone()));
     }
 
+    /// Keep a message deleted or changed so, in every row of it.
+    pub fn put_change(&self, changed: Changed) {
+        let _ = self.tx.send(Job::PutChange(Box::new(changed), self.writer.clone()));
+    }
+
     /// Keep `target` from pruning for the life of the process (a pane may show it).
     pub fn protect(&self, target: Target) {
         self.protect.lock().unwrap_or_else(PoisonError::into_inner).insert(target);
@@ -225,6 +245,31 @@ fn told<T>(store: &mut Store, on_fault: &dyn Fn(&Fault), got: rusqlite::Result<T
     None
 }
 
+/// Empty the write-ahead log when a text that is no longer kept may be in it (`unsettled`): so
+/// it stays while another slakio is reading, to be tried again after the next job.
+fn settle(store: &mut Store, on_fault: &dyn Fn(&Fault), unsettled: &mut bool) {
+    if *unsettled {
+        let done = store.settle();
+        *unsettled = told(store, on_fault, done) == Some(false);
+    }
+}
+
+/// Write the cache anew, if it never was ([`Store::scrub`]).
+fn scrub(store: &mut Store, on_fault: &dyn Fn(&Fault)) {
+    if let Err(f) = store.scrub() {
+        on_fault(&f);
+    }
+}
+
+/// The next job, taken ahead of a vacuum step (`later`) or asked for; before one is waited for,
+/// the log is emptied ([`settle`]). `None` once no one is left to ask.
+fn next(later: &mut VecDeque<Job>, rx: &mut mpsc::UnboundedReceiver<Job>, settle: impl FnOnce()) -> Option<Job> {
+    later.pop_front().or_else(|| rx.try_recv().ok()).or_else(|| {
+        settle();
+        rx.blocking_recv()
+    })
+}
+
 fn run(
     mut store: Store,
     caps: Caps,
@@ -234,8 +279,11 @@ fn run(
 ) {
     // Jobs taken from the channel ahead of a vacuum step, in the order asked.
     let mut later: VecDeque<Job> = VecDeque::new();
+    // A text that was kept is no longer, and the write-ahead log may hold it still.
+    let mut unsettled = false;
     loop {
-        let Some(job) = later.pop_front().or_else(|| rx.blocking_recv()) else { return };
+        let idle = || settle(&mut store, on_fault, &mut unsettled);
+        let Some(job) = next(&mut later, &mut rx, idle) else { return };
         // What a write failed of is told below.
         let written = match job {
             Job::Snapshot { expected, reply } => {
@@ -254,6 +302,7 @@ fn run(
             | Job::PutPeople(_, Some(w))
             | Job::PutNamed(_, Some(w))
             | Job::PutReaction(_, Some(w))
+            | Job::PutChange(_, Some(w))
             | Job::People { writer: Some(w), .. }
                 if !store.owned_by(&w.0, &w.1) =>
             {
@@ -265,12 +314,16 @@ fn run(
                 Ok(())
             }
             Job::PutSnapshot(s, _) => store.put_snapshot(&s),
-            Job::PutPage { page, before, .. } => store.put_page(&page, before, clock()),
+            Job::PutPage { page, before, .. } => store.put_page(&page, before, clock()).map(|went| unsettled |= went),
             Job::PutPeople(users, _) => store.put_people(&users),
             Job::PutNamed(users, _) => store.put_named(&users, clock()),
             Job::PutReaction(r, _) => {
                 let at = (r.workspace.as_str(), r.conversation.as_str());
                 store.put_reaction(at, r.ts, &r.name, (&r.user, r.me), r.added)
+            }
+            Job::PutChange(c, _) => {
+                let at = (c.workspace.as_str(), c.conversation.as_str());
+                store.put_change(at, &c.change).map(|went| unsettled |= went)
             }
             Job::Prune { protect, reply } => {
                 let pruned = store.prune(caps, &protect, clock());
@@ -284,10 +337,12 @@ fn run(
             Job::Vacuum => store.vacuum(VACUUM_PAGES).map(|more| {
                 if more {
                     // More to give back: what was asked for meanwhile goes first.
-                    while let Ok(job) = rx.try_recv() {
-                        later.push_back(job);
-                    }
+                    later.extend(std::iter::from_fn(|| rx.try_recv().ok()));
                     later.push_back(Job::Vacuum);
+                } else {
+                    // What was pruned leaves the log too.
+                    unsettled = true;
+                    scrub(&mut store, on_fault);
                 }
             }),
             Job::Claim { team, user, reply } => {
@@ -295,6 +350,7 @@ fn run(
                 Ok(())
             }
             Job::Flush(done) => {
+                settle(&mut store, on_fault, &mut unsettled);
                 let _ = done.send(());
                 Ok(())
             }

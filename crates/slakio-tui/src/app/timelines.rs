@@ -15,13 +15,15 @@
 //!
 //! A reaction that comes live while a read is on its way is applied again over that read's
 //! answer ([`kept`]); so is one of the user's own that Slack confirmed, over a read asked before
-//! it was ([`written`]).
+//! it was ([`written`]); and a message deleted or changed live stays so ([`changed`]).
 
+mod changed;
 mod kept;
 mod written;
 
 use super::pane::Shown;
 use slakio_core::backend::{FailKind, Generation, Page};
+use slakio_core::change::Changes;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{Target, ThreadSummary, Ts, UserId};
 use std::collections::HashMap;
@@ -75,6 +77,8 @@ pub struct Timeline {
     kept: Vec<kept::Kept>,
     /// The user's own reactions Slack confirmed lately, to apply again over a read asked before.
     written: Vec<written::Written>,
+    /// The messages deleted or changed live while a read was on its way.
+    changes: Changes<Shown>,
 }
 
 impl Timeline {
@@ -95,12 +99,14 @@ impl Timeline {
         catchup_fails: 0,
         kept: Vec::new(),
         written: Vec::new(),
+        changes: Changes::NONE,
     };
 
     /// The local cache's newest messages (already sanitised) arrived before the awaited page:
     /// shown until it comes. Only into an empty timeline; it still waits.
     pub fn add_cached(&mut self, mut shown: Vec<Shown>) {
         if self.items.is_empty() {
+            self.rechange(None, Page::ALL_KEPT, &mut shown);
             self.rewrite(None, None, &mut shown);
             self.live_after = shown.last().map(|m| m.ts);
             self.items = shown;
@@ -111,6 +117,7 @@ impl Timeline {
     /// A page arrived (already sanitised): put what is older than the loaded messages before
     /// them (an echo or a late page never doubles). How many were put there.
     pub fn add_page(&mut self, page: &Page, mut shown: Vec<Shown>) -> usize {
+        self.rechange(self.pending, page.cached_before, &mut shown);
         self.reapply(self.pending, &mut shown);
         self.rewrite(self.pending, page.cached_before, &mut shown);
         self.pending = None;
@@ -167,23 +174,14 @@ impl Timeline {
     /// A message that arrived live (already sanitised), put in its place by its timestamp or
     /// over the copy there. A new one goes in only among what is loaded — newer than the oldest
     /// loaded message, or anywhere once the oldest one is — so none lands in a span not read;
-    /// nor while nothing is loaded (the page awaited brings it). `changed`: a new copy, which
-    /// only replaces (keeping the thread's count of replies, and the thread a reply is in, when
-    /// the copy has none). `true` when the timeline changed.
-    pub fn put_live(&mut self, mut shown: Shown, changed: bool) -> bool {
+    /// nor while nothing is loaded (the page awaited brings it). A new copy of one loaded
+    /// replaces it ([`Timeline::renew`]). `true` when the timeline changed.
+    pub fn put_live(&mut self, shown: Shown) -> bool {
         match self.items.binary_search_by_key(&shown.ts, |m| m.ts) {
-            Ok(i) => {
-                if shown.thread.is_none() {
-                    shown.thread = self.items[i].thread;
-                }
-                shown.parent = shown.parent.or(self.items[i].parent);
-                self.items[i] = shown;
-                true
-            }
+            Ok(_) => self.renew(shown),
             // Nor after the newest loaded when the newest are not read: that span is not either.
             Err(i)
-                if !changed
-                    && (i > 0 || self.complete)
+                if (i > 0 || self.complete)
                     && !(self.cut && i == self.items.len())
                     && (!self.items.is_empty() || self.pending.is_none()) =>
             {
@@ -201,13 +199,6 @@ impl Timeline {
         self.keep(ts, name, who, added);
         let Some(i) = self.position(ts) else { return false };
         kept::react(&mut self.items[i].reactions, name, who, added)
-    }
-
-    /// The message at `ts` was deleted. `true` when it was loaded.
-    pub fn remove(&mut self, ts: Ts) -> bool {
-        let Some(i) = self.position(ts) else { return false };
-        self.items.remove(i);
-        true
     }
 
     /// Reply `reply` came under the message at `parent`: one more on its count of replies (once:
@@ -256,6 +247,7 @@ impl Timeline {
     /// is unknown: the page replaces everything (reading back pages the rest again), so no gap is
     /// ever hidden. What came live meanwhile and is newer than the page stays after it.
     pub fn catch_up(&mut self, page: &Page, mut shown: Vec<Shown>) {
+        self.rechange(self.catchup, page.cached_before, &mut shown);
         self.reapply(self.catchup, &mut shown);
         self.rewrite(self.catchup, page.cached_before, &mut shown);
         self.catchup = None;

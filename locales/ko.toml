@@ -186,6 +186,7 @@
 "system.app_removed_dm" = "{name} 님이 이 대화에서 앱을 제거했습니다."
 "system.private" = "{name} 님이 {channel}을(를) 비공개로 전환했습니다."
 "system.public" = "{name} 님이 {channel}을(를) 공개로 전환했습니다."
+"system.deleted" = "삭제된 메시지입니다."
 
 "composer.message" = "{name}에 메시지 보내기"
 "composer.reply" = "답글"

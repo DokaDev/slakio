@@ -17,7 +17,7 @@ use crate::mrkdwn::{Piece, first_line, parse};
 use crate::text::{clip, width};
 use crate::time;
 use ratatui::text::{Line, Span};
-use slakio_core::i18n::Msg;
+use slakio_core::i18n::{Label, Msg};
 use slakio_core::model::System;
 use slakio_core::sanitize::Safe;
 
@@ -32,6 +32,7 @@ fn icon(app: &App, s: &System<Safe>) -> &'static str {
         System::Unpinned => ("\u{F0404}", "^"),
         System::AppAdded | System::AppRemoved => ("\u{F06A9}", "&"),
         System::MadePrivate | System::MadePublic => ("\u{F033E}", "*"),
+        System::Deleted => ("\u{F01B4}", "x"),
     };
     if app.settings.icons { glyph } else { mark }
 }
@@ -71,6 +72,7 @@ fn words(app: &App, pane: &Pane, m: &Shown, s: &System<Safe>) -> String {
         System::AppRemoved => Msg::SystemAppRemoved { name },
         System::MadePrivate => Msg::SystemPrivate { name, channel: channel() },
         System::MadePublic => Msg::SystemPublic { name, channel: channel() },
+        System::Deleted => Msg::Label(Label::SystemDeleted),
     };
     app.i18n.msg(&msg).to_string()
 }

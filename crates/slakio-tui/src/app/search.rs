@@ -330,7 +330,9 @@ impl App {
         (found.workspace, found.query, found.page) = (asked.scope, asked.query, asked.page);
         found.pages = found.pages.max(u32::from(!found.hits.is_empty()));
         self.search.runs = found.hits.iter().map(runs).collect();
+        let ws = found.workspace.clone();
         (self.search.found, self.search.selected, self.search.failed) = (Some(found), 0, None);
+        self.relist_page(id, &ws);
         true
     }
 
@@ -449,6 +451,7 @@ pub fn runs(hit: &Hit) -> Vec<(String, bool)> {
     out
 }
 
+mod changed;
 mod view;
 pub use view::{HIT_LINES, HITS_MAX, SearchBox, search_box};
 

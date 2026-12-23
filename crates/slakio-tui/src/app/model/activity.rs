@@ -6,6 +6,7 @@
 
 use super::{Model, Row};
 use slakio_core::backend::{Notice, NoticeKind};
+use slakio_core::change::Change;
 use slakio_core::model::{ConversationId, Message, Ts, WorkspaceId};
 use std::time::Duration;
 
@@ -103,6 +104,28 @@ impl Notices {
         self.all.push((ws.clone(), notice));
         self.order();
         true
+    }
+
+    /// `change` came for a message of `conversation` in `ws`: the notices about it say its new
+    /// text, or none once it is deleted (a mention listed live goes). `true` when one changed.
+    pub fn changed(&mut self, ws: &WorkspaceId, conversation: &ConversationId, change: &Change<Message>) -> bool {
+        let before = self.all.len();
+        let about = |w: &WorkspaceId, n: &Notice| w == ws && n.conversation == *conversation && n.ts == change.ts();
+        self.all.retain(|(w, n)| !(change.deletes() && n.key.starts_with(LIVE) && about(w, n)));
+        let mut changed = self.all.len() != before;
+        let text = match change {
+            Change::Copy(m) if !change.deletes() => Some(m.text.clone()),
+            _ => None,
+        };
+        // Without words a message is told by its files, which a change leaves as they are.
+        if text.as_ref().is_some_and(|t| t.unsanitized().trim().is_empty()) {
+            return changed;
+        }
+        for (_, n) in self.all.iter_mut().filter(|(w, n)| about(w, n)) {
+            changed |= n.text != text;
+            n.text.clone_from(&text);
+        }
+        changed
     }
 
     /// Forget every notice of `ws`.

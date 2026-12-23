@@ -272,6 +272,7 @@ fn a_system_message_round_trips_and_an_old_row_has_none() {
         System::AppRemoved,
         System::MadePrivate,
         System::MadePublic,
+        System::Deleted,
     ];
     for (m, s) in p.messages.iter_mut().zip(kinds) {
         m.system = Some(Box::new(s));
@@ -299,7 +300,7 @@ fn a_live_reaction_looks_only_through_its_conversation_s_places() {
     let store = writer("msg-reacted-plan");
     let plan: Vec<String> = store
         .conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {REACTED_ROWS}"))
+        .prepare(&format!("EXPLAIN QUERY PLAN SELECT reactions FROM messages WHERE {ITS_ROWS}"))
         .unwrap()
         .query_map(params!["T1", "C1", 1], |r| r.get::<_, String>(3))
         .unwrap()

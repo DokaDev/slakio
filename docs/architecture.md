@@ -486,7 +486,8 @@ they had instead of zeros), the DMs' people by name and whether they are in do n
 muted come from the user's notification preferences in the start bundle. A muted conversation
 keeps its counts in the model but never badges (`Conversation::badges`). Older pages of a
 conversation come from `conversations.history` (`latest`, exclusive): a message listed twice
-is shown once, a deleted one (`message_deleted`, `hidden`) not at all, and an older page with
+is shown once, a deleted one (`message_deleted`, `hidden`) not at all (but a thread's own message
+deleted under its replies: its placeholder), and an older page with
 nothing older in it ends the paging. Slack pages a thread forward only (`conversations.replies`
 by cursor), so its newest page reads it from its start (200 a request, 15 requests at most) and
 keeps it for the session (64 threads); its older pages come from what was kept. A message whose
@@ -769,6 +770,15 @@ kept.
   theirs. Pruned after the first boot
   and every 32 pages, in one transaction; the freed pages go back to the file system 256 at a
   time, the jobs asked for meanwhile first.
+- **Deleted and changed messages** (`changed.rs`). A message deleted live loses every row kept of it
+  (its conversation's and any thread's) and the text of the items saved of it; one changed live gets
+  its new text there; both are applied again to a page asked before they came (below, "The last word
+  on a message"). The bytes go too: the writer has `secure_delete` on; once a text went and no job
+  waits, the write-ahead log is put into the database and truncated (a reader in the way is not
+  waited for: tried again after the next job); then the unallocated space of the database's pages is
+  looked through for a copy SQLite left behind when it moved the row (`residue.rs`, about one message
+  in a thousand), and the file is written anew (`VACUUM`) when there is one. A cache from before
+  0.0.50 is written anew once, after the first prune of a run (meta `scrubbed`).
 - **In front of a backend** (`layer.rs`): a task between the UI's handle and one workspace's
   backend (every workspace's front shares the one cache). A boot, and the newest page of a
   conversation of that workspace, are answered from the
@@ -792,6 +802,20 @@ kept.
 - **Backups.** On macOS the store's own directory (an absolute path) is excluded from Time Machine once (`tmutil
   addexclusion`, remembered in the cache); a failure is said once. Debug builds run only a
   stand-in named by `SLAKIO_TEST_TMUTIL` (the tests'), never `tmutil` itself.
+
+### The last word on a message
+
+A page asked before a message was deleted or changed may bring it as it was. Every place that keeps
+messages follows one rule for that (`slakio_core::change`): the change is kept while a page asked
+before it is on its way, told by request ids and never by the clock, and applied to that page's
+answer; what a page serves from an older copy (`Page::cached_before`) counts as asked before. The
+places are the timelines (`app/timelines/changed.rs`), the threads the backend keeps (`threads.rs`,
+where the change is also made in place, in every kept thread of the conversation, since a deletion
+does not always name its thread; what was missed while live updates were lost is not known, so the
+kept threads are forgotten when they come back, and read again when next asked for) and the cache (`layer/kept.rs`). Activity, a search's results and the
+saved items follow through `App::relist`. A thread's own message deleted with replies under it leaves
+Slack's placeholder (`tombstone`, `hidden` or not), read as the notice `System::Deleted`: neither the
+deletion's own frame nor a late copy takes it away, whichever came first.
 
 The binary opens it once for the process, when the first workspace's backend starts
 (`src/store.rs`; never for the demo), and puts it in front of every signed-in workspace's

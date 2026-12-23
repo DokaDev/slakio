@@ -69,6 +69,18 @@ pub enum Foot {
     Failed(FailKind),
 }
 
+impl Activity {
+    /// A page of `ws` is on its way.
+    pub(super) fn waits(&self, ws: &WorkspaceId) -> bool {
+        self.feeds.get(ws).is_some_and(|f| f.asked.is_some())
+    }
+
+    /// A page of some workspace is.
+    pub(super) fn waiting(&self) -> bool {
+        self.feeds.values().any(|f| f.asked.is_some())
+    }
+}
+
 impl App {
     /// The notice under the list's cursor, in Activity.
     pub fn notice_at_cursor(&self) -> Option<&(WorkspaceId, Notice)> {
@@ -195,7 +207,7 @@ impl App {
         // A page that lists nothing new (empty, all held, or cut at the cap) asks for no more by
         // itself (only a key near the end does): a run of such pages is never read through unasked.
         let added = self.model.notices.put(&ws, first, feed.notices, now_ts) > 0;
-        let f = self.activity.feeds.entry(ws).or_default();
+        let f = self.activity.feeds.entry(ws.clone()).or_default();
         (f.asked, f.failed) = (None, None);
         // The newest page joined to older ones leaves where those end; a cursor Slack hands back
         // unchanged ends the list.
@@ -207,6 +219,7 @@ impl App {
         } else {
             f.deep = true;
         }
+        self.relist_page(id, &ws);
         self.keep_place(place);
         if self.activity.shown && added {
             self.activity_more();

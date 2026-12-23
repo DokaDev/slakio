@@ -416,7 +416,10 @@ pub enum System<T = Remote> {
     Left,
     Topic(T),
     Purpose(T),
-    Renamed { old: T, new: T },
+    Renamed {
+        old: T,
+        new: T,
+    },
     Archived,
     Unarchived,
     Pinned,
@@ -425,6 +428,8 @@ pub enum System<T = Remote> {
     AppRemoved,
     MadePrivate,
     MadePublic,
+    /// The message that stood here was deleted; its replies are still under it.
+    Deleted,
 }
 
 impl<T> System<T> {
@@ -444,6 +449,7 @@ impl<T> System<T> {
             Self::AppRemoved => System::AppRemoved,
             Self::MadePrivate => System::MadePrivate,
             Self::MadePublic => System::MadePublic,
+            Self::Deleted => System::Deleted,
         }
     }
 }
