@@ -15,6 +15,8 @@
 
 use serde_json::Value;
 
+pub(crate) mod known;
+
 /// How deep blocks are read inside one another (a list in a quote in a list…).
 const DEPTH: usize = 8;
 

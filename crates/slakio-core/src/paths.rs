@@ -106,6 +106,12 @@ impl Paths {
         self.state.as_ref().map(|s| s.join("pictures.log"))
     }
 
+    /// `<state>/blocks.log`: the names in the user's own messages slakio does not know, written
+    /// only when asked for ([`crate::diag::BLOCKS_ENV`]).
+    pub fn blocks_log(&self) -> Option<PathBuf> {
+        self.state.as_ref().map(|s| s.join("blocks.log"))
+    }
+
     /// `<cache>/pictures`: the pictures kept between runs ([`crate::picture_cache`]).
     pub fn pictures_cache(&self) -> Option<PathBuf> {
         self.cache.as_ref().map(|c| c.join(crate::picture_cache::DIR))

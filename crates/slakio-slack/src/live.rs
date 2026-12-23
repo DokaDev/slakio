@@ -435,9 +435,7 @@ async fn connection(
         };
         let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut who = Vec::new();
-        let frame = events::frame(&text, me.as_ref());
-        changed(ctx, &frame);
-        let live = match frame {
+        let live = match heard(client, ctx, &text, me.as_ref()) {
             Frame::Hello if hello.is_none() => {
                 hello = Some(Instant::now());
                 if catch_up {
@@ -487,15 +485,19 @@ async fn connection(
     }
 }
 
-/// A message deleted, or a new copy of one, told to the threads kept, before the UI hears of it.
-fn changed(ctx: &Session, frame: &Frame) {
-    match frame {
+/// The frame `text` says. A message deleted, or a new copy of one, is told to the threads kept
+/// before the UI hears of it.
+fn heard(client: &Client, ctx: &Session, text: &str, me: Option<&UserId>) -> Frame {
+    client.block_names().live(text);
+    let frame = events::frame(text, me);
+    match &frame {
         Frame::Deleted { conversation, ts, .. } => ctx.threads.changed(conversation, Change::Gone(*ts)),
         Frame::Message { conversation, changed: true, message, .. } => {
             ctx.threads.changed(conversation, Change::Copy(Box::new(message.clone())));
         }
         _ => {}
     }
+    frame
 }
 
 /// Reaction frame `f` as the UI's update, of the socket's own workspace `ws` whatever the frame
