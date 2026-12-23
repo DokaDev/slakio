@@ -236,7 +236,7 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
 
 #[test]
 fn a_message_write_is_accepted_only_on_the_api_host_and_never_without_a_team() {
-    for name in ["chat.postMessage"] {
+    for name in ["chat.postMessage", "chat.delete"] {
         assert_eq!(allowed(&format!("/api/{name}?_x_id=1"), true, false), Ok(()));
         for (path, api, edge) in [
             (format!("/api/{name}"), false, true),

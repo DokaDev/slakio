@@ -527,6 +527,8 @@ pub(crate) fn encode(s: &str) -> String {
 mod opening;
 pub(crate) use opening::{Opening, opening};
 
+mod delete;
+pub(crate) use delete::{DeleteCall, prepare_delete};
 mod post;
 pub use post::PostCall;
 pub(crate) use post::prepare_post;

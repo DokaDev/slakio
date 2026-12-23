@@ -1,21 +1,22 @@
 //! Writes' own rails, beside the reads' and in front of them. A write is a reaction (added or
-//! removed) or a message posted ([`WriteMethod::ChatPostMessage`]):
+//! removed), a message posted ([`WriteMethod::ChatPostMessage`]) or one deleted
+//! ([`WriteMethod::ChatDelete`]):
 //!
 //! * the **write lock** — [`super::WRITES_ENV`] `off`, or the run's write ceiling reached, locks
 //!   every write for the rest of the run ([`Governor::for_run`], [`Governor::lock_writes`]);
 //!   nothing unlocks them. Each kind has a run lock of its own besides, for its own ceiling:
 //!   reaching the posts' locks posting only ([`Governor::lock_posts`]), reaching the reactions'
-//!   locks reactions only. The locks are looked at when a write is let through and again just
+//!   locks reactions only, reaching the deletions' locks deleting only. The locks are looked at when a write is let through and again just
 //!   before it is sent ([`Governor::writes_open`]);
 //! * **two switches**, apart from the locks and undone by being switched on again: the
 //!   `reactions` setting ([`Governor::set_reactions`]) for reactions only, and one for messages
-//!   ([`Governor::set_messages`]) for posts only. Off, no write of that kind is let through, and
+//!   ([`Governor::set_messages`]) for posts and deletions. Off, no write of that kind is let through, and
 //!   one let through earlier is refused at the last look before it is sent, but one already
 //!   sending finishes. The locks win: switched on, writes stay locked once locked;
 //! * **small budgets for the whole process**, every workspace together, counted when a write is
 //!   let through, whatever happens to it after, so a loop is bounded: each kind's own minute,
 //!   hour and run windows ([`super::Limits::reaction_per_minute`],
-//!   [`super::Limits::post_per_minute`] and the others), so raising the shared ones never
+//!   [`super::Limits::post_per_minute`], [`super::Limits::delete_per_minute`] and the others), so raising the shared ones never
 //!   raises a kind's; the shared windows every write counts in too
 //!   ([`super::Limits::write_per_minute`], [`super::Limits::write_per_hour`], the run ceiling
 //!   [`super::Limits::write_per_process`]); and the shared totals, as something the user asked
@@ -57,7 +58,8 @@ pub const WRITES_LOCKED: SlackError = SlackError::Offline { why: "writes are swi
 /// `detail()` tells it apart from every other refusal.
 pub const WRITES_OFF: SlackError = SlackError::Offline { why: "reactions are switched off" };
 
-/// Why a post is refused while sending messages is switched off ([`Governor::set_messages`]).
+/// Why a post or a deletion is refused while sending messages is switched off
+/// ([`Governor::set_messages`]).
 pub const MESSAGES_OFF: SlackError = SlackError::Offline { why: "sending messages is switched off" };
 
 /// Why a write is refused when the run's write ceiling is reached (writes are locked from then).
@@ -65,6 +67,10 @@ pub const WRITE_RUN_REACHED: &str = "the write cap of this run is reached";
 
 /// Why a post is refused when the run's message ceiling is reached (posts are locked from then).
 pub const POST_RUN_REACHED: &str = "the message cap of this run is reached";
+
+/// Why a deletion is refused when the run's deletion ceiling is reached (deleting is locked from
+/// then).
+pub const DELETE_RUN_REACHED: &str = "the deletion cap of this run is reached";
 
 /// Why a reaction is refused when the run's reaction ceiling is reached (reactions are locked
 /// from then).
@@ -75,31 +81,54 @@ pub const REACTION_RUN_REACHED: &str = "the reaction cap of this run is reached"
 pub(super) struct WriteCounts {
     /// Every write.
     all: Tally,
-    /// The reactions.
-    reactions: Tally,
-    /// The posts.
-    posts: Tally,
+    /// Those of each kind ([`Kind`]).
+    kinds: [Tally; 3],
     /// Slack asked a write to slow down: none is let through before this.
     paused_until: Duration,
     /// Reactions are switched off ([`Governor::set_reactions`]).
     off: bool,
     /// Sending messages is switched off ([`Governor::set_messages`]).
     messages_off: bool,
-    /// The run's reaction ceiling was reached: reactions are locked for the run.
-    reactions_locked: bool,
-    /// Posts are locked for the run ([`Governor::lock_posts`]).
-    posts_locked: bool,
+    /// The kinds locked for the run: each once its run ceiling was reached, posts by
+    /// [`Governor::lock_posts`] too.
+    locked: [bool; 3],
     /// Each conversation's next post's turn, and the posts waiting for it.
     places: posts::Places,
 }
 
-impl WriteCounts {
-    /// Lock posts (`post`) or reactions for the run.
-    fn lock_kind(&mut self, post: bool) {
-        if post {
-            self.posts_locked = true;
-        } else {
-            self.reactions_locked = true;
+/// The kinds of write, each with its own windows and run lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Reaction,
+    Post,
+    Delete,
+}
+
+impl Kind {
+    /// Every method is named, so a new write is counted as its own kind or does not compile.
+    fn of(method: WriteMethod) -> Self {
+        match method {
+            WriteMethod::ReactionsAdd | WriteMethod::ReactionsRemove => Kind::Reaction,
+            WriteMethod::ChatPostMessage => Kind::Post,
+            WriteMethod::ChatDelete => Kind::Delete,
+        }
+    }
+
+    /// Its minute, hour and run windows, and its refusals.
+    fn windows(self, l: &Limits) -> ((u32, u32, u32), Whys) {
+        match self {
+            Kind::Reaction => ((l.reaction_per_minute, l.reaction_per_hour, l.reaction_per_process), REACTION_WHYS),
+            Kind::Post => ((l.post_per_minute, l.post_per_hour, l.post_per_process), POST_WHYS),
+            Kind::Delete => ((l.delete_per_minute, l.delete_per_hour, l.delete_per_process), DELETE_WHYS),
+        }
+    }
+
+    /// Why it is refused once locked for the run.
+    fn run_reached(self) -> &'static str {
+        match self {
+            Kind::Reaction => REACTION_RUN_REACHED,
+            Kind::Post => POST_RUN_REACHED,
+            Kind::Delete => DELETE_RUN_REACHED,
         }
     }
 }
@@ -152,13 +181,8 @@ const REACTION_WHYS: Whys =
 const POST_WHYS: Whys =
     ("the per-minute message cap is reached", "the hourly message budget is reached", POST_RUN_REACHED);
 
-/// Whether `method` posts a message (else it is a reaction).
-fn is_post(method: WriteMethod) -> bool {
-    match method {
-        WriteMethod::ChatPostMessage => true,
-        WriteMethod::ReactionsAdd | WriteMethod::ReactionsRemove => false,
-    }
-}
+const DELETE_WHYS: Whys =
+    ("the per-minute deletion cap is reached", "the hourly deletion budget is reached", DELETE_RUN_REACHED);
 
 impl Governor {
     /// The governor of a run ([`Governor::new`]) as its switches say ([`super::switches`]):
@@ -185,12 +209,12 @@ impl Governor {
     /// Lock posting for the rest of the run ([`POST_RUN_REACHED`]); reactions go on. Nothing
     /// unlocks it.
     pub fn lock_posts(&self) {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.posts_locked = true;
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked[Kind::Post as usize] = true;
     }
 
     /// Posting is locked for the run ([`Governor::lock_posts`]).
     pub fn posts_locked(&self) -> bool {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.posts_locked
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked[Kind::Post as usize]
     }
 
     /// Switch reactions on or off (the `reactions` setting), at once and as often as asked. Off,
@@ -209,7 +233,7 @@ impl Governor {
     }
 
     /// Switch sending messages on or off, as [`Governor::set_reactions`] does reactions: off, no
-    /// post is let through ([`MESSAGES_OFF`]), nor sent if it waits; one already let through
+    /// post or deletion is let through ([`MESSAGES_OFF`]), nor sent if it waits; one already let through
     /// and sending finishes. Reactions are not touched.
     pub fn set_messages(&self, on: bool) {
         self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.messages_off = !on;
@@ -233,18 +257,14 @@ impl Governor {
         if self.writes_locked() {
             return Err(WRITES_LOCKED);
         }
-        let post = is_post(method);
-        if post && w.posts_locked {
-            return Err(SlackError::CapReached { why: POST_RUN_REACHED });
+        let kind = Kind::of(method);
+        if w.locked[kind as usize] {
+            return Err(SlackError::CapReached { why: kind.run_reached() });
         }
-        if !post && w.reactions_locked {
-            return Err(SlackError::CapReached { why: REACTION_RUN_REACHED });
-        }
-        if post && w.messages_off {
-            return Err(MESSAGES_OFF);
-        }
-        if !post && w.off {
-            return Err(WRITES_OFF);
+        match kind {
+            Kind::Post | Kind::Delete if w.messages_off => return Err(MESSAGES_OFF),
+            Kind::Reaction if w.off => return Err(WRITES_OFF),
+            _ => {}
         }
         let now = self.clock.now();
         if w.paused_until > now {
@@ -268,7 +288,7 @@ impl Governor {
     }
 
     /// Let write `method` of `lane` through (a post to `place`; a post without one is refused,
-    /// a reaction's is not looked at): the network is on, writes are not locked, switched off
+    /// another write's is not looked at): the network is on, writes are not locked, switched off
     /// or paused, a post's conversation has room in its queue, its kind's windows, the shared
     /// windows and the shared caps have room (it counts there as the user's). Counted then, even
     /// if it fails later. A post then waits for its conversation's turn and is looked at again.
@@ -283,9 +303,10 @@ impl Governor {
         if !self.is_on() {
             return Err(off());
         }
+        let post = Kind::of(method) == Kind::Post;
         let place = match place {
-            None if is_post(method) => return Err(SlackError::NotAllowed { method: method.name().to_string() }),
-            place => place.filter(|_| is_post(method)),
+            None if post => return Err(SlackError::NotAllowed { method: method.name().to_string() }),
+            place => place.filter(|_| post),
         };
         let queued = self.count_write(lane, method, place)?;
         let write = tokio::select! {
@@ -348,17 +369,10 @@ impl Governor {
         if let Some(place) = place {
             posts::room(&mut c.writes.places, place, now, &self.limits)?;
         }
-        let (l, post) = (&self.limits, is_post(method));
-        let (minute, hour, run, whys) = if post {
-            (l.post_per_minute, l.post_per_hour, l.post_per_process, POST_WHYS)
-        } else {
-            (l.reaction_per_minute, l.reaction_per_hour, l.reaction_per_process, REACTION_WHYS)
-        };
-        let kind = if post { &mut c.writes.posts } else { &mut c.writes.reactions };
-        if let Some((why, reached)) = kind.full(now, (minute, hour, run), whys) {
-            if reached {
-                c.writes.lock_kind(post);
-            }
+        let (l, kind) = (&self.limits, Kind::of(method));
+        let (windows, whys) = kind.windows(l);
+        if let Some((why, reached)) = c.writes.kinds[kind as usize].full(now, windows, whys) {
+            c.writes.locked[kind as usize] |= reached;
             return Err(SlackError::CapReached { why });
         }
         let shared = (l.write_per_minute, l.write_per_hour, l.write_per_process);
@@ -369,10 +383,8 @@ impl Governor {
             return Err(SlackError::CapReached { why });
         }
         self.count_in(&mut c, Priority::User, Some(lane), None)?;
-        let kind = if post { &mut c.writes.posts } else { &mut c.writes.reactions };
-        if kind.push(now, run) {
-            c.writes.lock_kind(post);
-        }
+        let reached = c.writes.kinds[kind as usize].push(now, windows.2);
+        c.writes.locked[kind as usize] |= reached;
         if c.writes.all.push(now, l.write_per_process) {
             self.lock_writes();
         }
