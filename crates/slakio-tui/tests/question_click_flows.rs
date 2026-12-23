@@ -400,3 +400,32 @@ fn a_question_that_is_not_drawn_sends_nothing_and_is_held_anew_once_it_is() {
         untouched(&s, &format!("pressed before {w}x{h}"));
     }
 }
+
+#[test]
+fn the_first_click_after_a_long_idle_or_as_the_focus_comes_back_sends_nothing() {
+    // The terminal says nothing of the focus: the first press only wakes it.
+    let mut s = asked();
+    let at = yes(&s);
+    s.d.now += ms(2100);
+    click(&mut s, at);
+    untouched(&s, "after an idle");
+    s.d.now += ms(600);
+    click(&mut s, at);
+    assert_eq!(posts(&s).len(), 1, "the next one");
+    // It says so: not while it is away, nor just as it is back.
+    let mut s = asked();
+    s.d.now += LATER;
+    read(&mut s, vec![Term::FocusLost]);
+    s.d.now += ms(300);
+    click(&mut s, at);
+    untouched(&s, "away");
+    read(&mut s, vec![Term::FocusGained]);
+    s.d.now += ms(50);
+    down(&mut s, at);
+    s.d.now += ms(300);
+    up(&mut s, at);
+    untouched(&s, "just back");
+    s.d.now += ms(300);
+    click(&mut s, at);
+    assert_eq!(posts(&s).len(), 1, "back for a while");
+}
