@@ -679,7 +679,9 @@ the message in place will.
 **Wide emoji on the terminal** (`wide.rs`, `Roomy`): the cells of an emoji with a variation selector
 are written blank before the frame that holds it. A terminal multiplexer widens such an emoji without
 clearing the wide letter it covers half of, and the blank written next on the other half would clear
-the emoji too.
+the emoji too. The blank Ratatui writes on such an emoji's second cell is left out: the terminal's
+cursor is past it by then, so it would land on the next letter and push the rest of the row along.
+Every frame goes through it, so no view needs a rule of its own.
 
 The text goes as `Command::Post` to the target's workspace with
 a new `ClientMsgId` (a send again keeps the first one), and the app keeps an echo of it

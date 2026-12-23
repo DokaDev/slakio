@@ -5,13 +5,21 @@
 //! letter's other half, clears the whole letter as the multiplexer has it: the emoji with it, until
 //! the row is drawn anew. So the cells of such an emoji are written blank first, which clears the
 //! letter, then the frame as it is. Any other terminal shows the same either way.
+//!
+//! Ratatui also writes the emoji's second cell, a blank, right after it where that cell held
+//! something else before, for terminals that draw the emoji one cell wide. Its crossterm backend
+//! moves the cursor only where a cell does not follow the one before, and every terminal tried has
+//! gone two cells on by then (as [`crate::text::width`] counts): that blank would land a cell too
+//! far right, on the next letter, and push what follows it along. So it is left out, which makes
+//! the backend move the cursor to the next cell; the blanks written first have cleared it.
 
 use crate::text::width;
 use ratatui::backend::{Backend, ClearType, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 
-/// Backend `B`, room made for each emoji with a variation selector before it is written.
+/// Backend `B`, room made for each emoji with a variation selector before it is written, and
+/// nothing written on the cells it covers after it.
 #[derive(Debug)]
 pub struct Roomy<B>(pub B);
 
@@ -29,7 +37,14 @@ impl<B: Backend> Backend for Roomy<B> {
         if !room.is_empty() {
             self.0.draw(room.iter().map(|(x, y, c)| (*x, *y, c)))?;
         }
-        self.0.draw(cells.into_iter())
+        let mut covered = None;
+        self.0.draw(cells.into_iter().filter(|(x, y, cell)| {
+            if covered.is_some_and(|(row, past)| *y == row && *x < past) && cell.symbol() == " " {
+                return false;
+            }
+            covered = cell.symbol().contains('\u{FE0F}').then(|| (*y, x + width(cell.symbol()) as u16));
+            true
+        }))
     }
 
     fn append_lines(&mut self, n: u16) -> Result<(), B::Error> {
@@ -104,13 +119,13 @@ mod tests {
                     at += 1;
                 }
                 c => {
+                    let wide = width(&c.to_string());
                     let first = (0..=at).rev().find(|i| row[*i].is_some()).unwrap();
-                    let past = (at + 1..w).find(|i| row[*i].is_some()).unwrap_or(w);
-                    if first < at || past > at + 1 {
+                    let past = (at + wide..w).find(|i| row[*i].is_some()).unwrap_or(w);
+                    if first < at || past > at + wide {
                         row[first..past].fill(Some(" ".to_string()));
                     }
                     row[at] = Some(c.to_string());
-                    let wide = width(&c.to_string());
                     (1..wide).for_each(|k| row[at + k] = None);
                     at += wide;
                 }
@@ -145,5 +160,20 @@ mod tests {
         assert_eq!(shown(&frames, false), "a", "what it does without the room");
         let frames = ["\u{D558}\u{D2B8}\u{D558}", "x\u{2764}\u{FE0F}y"];
         assert_eq!(shown(&frames, true), "x\u{2764}\u{FE0F}y");
+    }
+
+    /// The heart's second cell held a letter in the frame before, as after a popup or a scroll.
+    #[test]
+    fn a_letter_right_after_a_heart_stays_where_it_belongs() {
+        let tight = "\u{AC00}\u{2764}\u{FE0F}\u{B098}\u{B2E4}";
+        for before in ["", "abcdefghijkl", "a\u{D558}\u{D2B8}\u{D558}\u{D2B8}", "abc \u{2764}\u{FE0F}x"] {
+            assert_eq!(shown(&[before, tight], true), tight, "over {before:?}");
+        }
+        let left = shown(&["abcdefghijkl", tight], false);
+        assert_eq!(left, "\u{AC00}\u{2764}\u{FE0F}  \u{B2E4}", "what it does left as it is");
+        // Two in a row, and one that ends the row.
+        for text in ["\u{2764}\u{FE0F}\u{2600}\u{FE0F}z", "0123456789\u{2764}\u{FE0F}"] {
+            assert_eq!(shown(&["abcdefghijkl", text], true), text);
+        }
     }
 }
