@@ -259,8 +259,10 @@ images, and settings. This README only lists what works; it will grow with each 
     (`slakio logout` forgets the answer; the demo never asks); a message with `@here`, `@channel` or
     `@everyone` asks first whether to notify everyone. These questions send only on `Enter`,
     pressed about a second after the last one (held down, it answers nothing as long as the key
-    starts repeating within 700 ms; the question says what to do), and `Esc` goes back to the
-    text. Typing on (`y` or a Korean syllable too) or a paste never answers them: it goes back to the text, into it as typed, and
+    starts repeating within 700 ms; the question says what to do), or on a click on the answer
+    that sends, as long after the question came up. `Esc` or a click on the other answer goes back
+    to the text; a click beside them does nothing. Typing on (`y` or a Korean syllable too) or a
+    paste never answers them: it goes back to the text, into it as typed, and
     nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:

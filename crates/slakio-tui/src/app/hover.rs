@@ -4,7 +4,8 @@
 //! Only a motion (a move, a drag) says where the pointer is: a click or the wheel says nothing
 //! of it, so a terminal that reports no motion hovers nothing. The thing under the pointer is
 //! drawn again only when it changes (a move within one message draws nothing), and nothing is
-//! hovered once the terminal loses the focus, while a popup is up, or on a screen too small.
+//! hovered once the terminal loses the focus, while a popup is up (but the answers of a question
+//! that sends), or on a screen too small.
 
 use super::App;
 use super::model::Row;
@@ -12,6 +13,7 @@ use super::pane::Tip;
 use crate::screen;
 use ratatui::layout::Position;
 use slakio_core::layout::PaneId;
+use std::cell::Cell;
 use std::time::Instant;
 
 /// The pointer: where the last motion left it, and the last click (for a double click).
@@ -31,15 +33,20 @@ pub(super) struct Pointer {
     pub also: Option<(PaneId, u64)>,
     /// A press on a composer's Send button ([`super::mouse::send`]).
     pub send: super::mouse::send::Presses,
+    /// Where the answers of a question that sends were drawn last, and a press on one
+    /// ([`super::mouse::answer`]).
+    pub answers: Cell<Option<super::mouse::answer::Spots>>,
+    pub answer: Option<super::mouse::answer::Press>,
 }
 
-/// What is under the pointer: a row of the list (the row of an item, for its second line), a
-/// pane's close button or its composer's Send button, or a message of a pane (whether on its
-/// "Show more" row, on its "N replies" link, and the reaction chip under it, by its number, or
-/// the item of its strip of actions, by where it starts: all are drawn apart). A change of it is
-/// what draws the screen again.
+/// What is under the pointer: an answer of a question that sends (whether the one that does), a row
+/// of the list (the row of an item, for its second line), a pane's close button or its composer's
+/// Send button, or a message of a pane (whether on its "Show more" row, on its "N replies" link,
+/// and the reaction chip under it, by its number, or the item of its strip of actions, by where it
+/// starts: all are drawn apart). A change of it is what draws the screen again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HoverKey {
+    Answer(bool),
     List(usize),
     Close(PaneId),
     Send(PaneId),
@@ -120,7 +127,8 @@ impl App {
 
     /// What is under the pointer now.
     pub(super) fn hover_key(&self) -> Option<HoverKey> {
-        (self.hovered_list_row().map(HoverKey::List))
+        (self.hovered_answer().map(HoverKey::Answer))
+            .or_else(|| self.hovered_list_row().map(HoverKey::List))
             .or_else(|| self.hovered_close().map(HoverKey::Close))
             .or_else(|| self.hovered_send().map(HoverKey::Send))
             .or_else(|| self.hovered_message())

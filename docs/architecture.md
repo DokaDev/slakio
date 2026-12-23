@@ -519,13 +519,15 @@ read that is pasted, holds a bracketed paste or more than 16 events of any kind,
 200 ms of the end of such a one, for as long after that as reads keep coming faster than a hand's
 (10 ms an event), and, while reads come within 200 ms of each other, one that holds a button among
 other events; so a pointer moving on keeps no button pressed alone, except on what can post a message (a Send
-button, the "Also send to" row and its `Ctrl+T`, "Send again" in the menu or the palette), where every read within 200 ms of the one
+button, the yes of a question that sends, the "Also send to" row and its `Ctrl+T`, "Send again" in the menu or the palette), where every read within 200 ms of the one
 before counts; the status line says to click again (an ignored `Ctrl+T` says nothing); apart from the `Enter`'s rule; `App::released_apart`: typed or
 pasted bytes bring a press and its release in one read, a hand never does). A
 press under a popup drawn over the screen (the which-key popup) only closes it, and a button, a
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
-focus changing or a question ends a press, and the mouse is ignored while a dialog is up. A
+focus changing or a question ends a press, and the mouse is ignored while a dialog is up, but on the
+answers of a question whose yes sends (`app/mouse/answer.rs`): a press and a release on the same one,
+under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below). A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
 release read apart from its press. A key that writes besides the composer's `Enter` (a quick
@@ -571,7 +573,7 @@ does. The first send's dialog then says the reply goes to the conversation too. 
 its keys itself, not through the key map: only `Enter` sends and only `Esc` or `Ctrl+C` goes back
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 700 ms after it opened or after the last key it did not take, longer than a held key takes to
-repeat, whatever opened it and whatever the mouse does (300 ms where the terminal says the `Enter`
+repeat, whatever opened it and whatever the mouse does (a click on yes waits for it too; 300 ms where the terminal says the `Enter`
 was let go, as Windows does); an `Enter` dropped so is said in the question. A key that types a character or a paste
 (`y`, a Hangul syllable or jamo, the next line typed on; in the input that opened it too) never
 answers it: the dialog goes, nothing is sent, and the keyboard goes back to the composer, where

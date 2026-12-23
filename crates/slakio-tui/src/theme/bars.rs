@@ -67,6 +67,16 @@ impl Theme {
         }
     }
 
+    /// An answer of a question: the one with the focus filled, the other muted. Under the pointer the
+    /// muted one looks as a Send button does there, and the filled one keeps its fill, underlined.
+    pub fn answer(&self, focused: bool, hovered: bool) -> Style {
+        match (focused, hovered) {
+            (false, _) => self.send_button(hovered),
+            (true, false) => self.mode(self.accent),
+            (true, true) => self.mode(self.accent).add_modifier(Modifier::UNDERLINED),
+        }
+    }
+
     /// A tab's close button: quiet, a little less on the tab shown.
     pub fn tab_close(&self, shown: bool) -> Style {
         match (self.plain(), shown) {

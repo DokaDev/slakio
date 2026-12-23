@@ -1,6 +1,6 @@
 //! A double click on a row of a list that closes at the first click: the second lands on what was
 //! under it, a reaction chip or the strip of actions, and does nothing there. In the lists over the
-//! composer (`:`, `@`), a message's menu and the reaction picker.
+//! composer (`:`, `@`), a message's menu, the reaction picker and a question before a send.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -161,4 +161,24 @@ fn a_double_click_on_a_message_s_menu_reaches_nothing_behind_it() {
     };
     let tried: Vec<usize> = (0..7).map(from).collect();
     assert!(tried.iter().sum::<usize>() > 30 && tried.iter().filter(|n| **n > 0).count() > 3, "{tried:?}");
+}
+
+#[test]
+fn a_double_click_on_the_way_back_from_a_send_question_reaches_nothing_behind_it() {
+    let words = "[ Back to editing ]";
+    let tried = double_clicks(
+        |s| {
+            s.keys("i");
+            s.d.type_text("all @channel");
+            s.d.now += LATER;
+            s.keys("enter");
+            let screen = s.d.screen();
+            let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(words)).expect("asked");
+            let x = line[..line.find(words)?].chars().count() as u16;
+            Some(Rect::new(x, y as u16, words.len() as u16, 1))
+        },
+        0,
+        true,
+    );
+    assert!(tried > 1, "{tried}");
 }

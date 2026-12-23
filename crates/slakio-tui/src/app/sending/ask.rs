@@ -18,8 +18,10 @@ impl App {
         }
         let q = ask.next.remove(0);
         self.help = None;
-        // A press on a Send button never sends while it is asked, nor after.
+        // A press on a Send button never sends while it is asked, nor after; nor does one on an
+        // answer of the question before.
         self.pointer.send.end();
+        self.pointer.answer = None;
         self.dialog = Some(Dialog::sending(q, self.burst.id, now));
         self.sending.asking = Some(ask);
     }

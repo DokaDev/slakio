@@ -124,7 +124,7 @@ pub fn draw(f: &mut Frame, app: &App, now: Instant) {
             }
             Layer::Dialog => {
                 app.theme.dim_area(f.buffer_mut(), area);
-                dialog::draw(f, app, body);
+                dialog::draw(f, app, body, now);
             }
             Layer::EmojiPick if !screen::too_small(area) => {
                 app.theme.dim_area(f.buffer_mut(), area);

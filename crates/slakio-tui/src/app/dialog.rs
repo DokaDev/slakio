@@ -14,7 +14,8 @@
 //! closes it and sends nothing: the keyboard goes back to the composer, and the text goes there
 //! as typed ([`App::typed_on`]). Any other key (one that moves the focus, a held `Enter`) answers
 //! nothing and starts the hold again. So typing on, pasting or a held `Enter` never sends, and
-//! no key typed is lost.
+//! no key typed is lost. A click on one of its answers gives it, a yes only once the hold ended
+//! ([`super::mouse::answer`]); a click anywhere else does nothing.
 
 use super::burst::HELD_KEY;
 use super::query::Focus;

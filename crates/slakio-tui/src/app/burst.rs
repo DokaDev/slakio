@@ -391,7 +391,7 @@ impl App {
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
     /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
-    /// question whose yes sends is asked (the mouse does nothing there), or in a composer, where
+    /// question whose yes sends is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
         if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() && !self.work.insert() {
