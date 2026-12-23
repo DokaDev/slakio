@@ -84,8 +84,7 @@ impl Composer {
     /// one line that begins with `@`, or that text holds a person picked already.
     pub fn mention(&mut self, from: usize, who: Mentionable, shown: &str) -> bool {
         let replaced = from..self.cursor;
-        let picked = self.mentions.iter().any(|m| m.at < self.cursor && m.range().end > from);
-        let Some(typed) = self.text.get(replaced.clone()).filter(|_| !picked) else { return false };
+        let Some(typed) = self.text.get(replaced.clone()).filter(|_| !self.holds_person(from)) else { return false };
         let room = self.room() + typed.chars().count();
         let next = self.text[self.cursor..].chars().next();
         let apart = next.is_some_and(|c| c.is_whitespace() || c.is_ascii_punctuation());
@@ -103,14 +102,19 @@ impl Composer {
         true
     }
 
+    /// The text from byte `from` to the cursor holds a person picked, or a part of their name: it is
+    /// not written over.
+    pub fn holds_person(&self, from: usize) -> bool {
+        self.mentions.iter().any(|m| m.at < self.cursor && m.range().end > from)
+    }
+
     /// Put `shown` in place of the text from byte `from` to the cursor, with `blank` as
     /// [`Composer::mention`] puts one after it. Whole or not at all, as there.
     pub fn complete(&mut self, from: usize, shown: &str, blank: bool) -> bool {
         let Some(typed) = self.text.get(from..self.cursor).map(|t| t.chars().count()) else { return false };
-        let picked = self.mentions.iter().any(|m| m.at < self.cursor && m.range().end > from);
         let next = self.text[self.cursor..].chars().next();
         let blank = blank && !next.is_some_and(|c| c.is_whitespace() || c.is_ascii_punctuation());
-        if picked || shown.chars().count() + usize::from(blank) > self.room() + typed {
+        if self.holds_person(from) || shown.chars().count() + usize::from(blank) > self.room() + typed {
             return false;
         }
         self.cut(from..self.cursor);

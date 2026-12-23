@@ -333,7 +333,8 @@ fn a_name_gives_way_to_its_emoji_with_a_blank_unless_one_follows() {
     }
     // Not over someone picked, and not where it does not fit whole.
     let mut c = with_mention("a ", KIM, "");
-    assert!(!c.complete(0, heart, true));
+    assert!(!c.complete(0, heart, true) && c.holds_person(0) && c.holds_person(c.cursor() - 1));
+    assert!(!c.holds_person(c.cursor()));
     let mut c = typed("");
     c.insert(&"x".repeat(BLOCK_MAX_CHARS - 2));
     c.insert(":x");
