@@ -183,7 +183,7 @@ fn emoji_problem(kind: &ProblemKind) -> &'static str {
     match kind {
         ProblemKind::EmojiNameElsewhere => "emoji names belong in locales/ko.toml only",
         ProblemKind::BadEmojiWord => {
-            "words are `emoji_word.` then an emoji's name, with a string value, in locales/ko.toml only, each word once"
+            "words are `emoji_word.` then an emoji's name, with a string value, in locales/ko.toml only, joined by ` | `, each word once and with no blank in it"
         }
         _ => "an emoji name is `emoji_name.` then lowercase hex code points joined by `_`, with a string value",
     }

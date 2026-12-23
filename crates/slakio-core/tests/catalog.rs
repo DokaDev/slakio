@@ -494,6 +494,12 @@ fn everyday_words_of_an_emoji_are_taken_out_each_once_and_from_the_korean_catalo
         ("ko", twice),
         ("ko", "\"emoji_word.\" = \"a\"\n"),
         ("ko", "\"emoji_word.x\" = \"a | \"\n"),
+        ("ko", "\"emoji_word.x\" = \"a  | b\"\n"),
+        ("ko", "\"emoji_word.x\" = \"a |  b\"\n"),
+        ("ko", "\"emoji_word.x\" = \"a | b \"\n"),
+        ("ko", "\"emoji_word.x\" = \"a b\"\n"),
+        ("ko", "\"emoji_word.x\" = \"a |b\"\n"),
+        ("ko", "\"emoji_word.x\" = \"a|b\"\n"),
         ("en", "\"emoji_word.x\" = \"a\"\n"),
     ] {
         let (_, problems) = emoji_names::take_words(&mut locale(code, Policy::Required, src));

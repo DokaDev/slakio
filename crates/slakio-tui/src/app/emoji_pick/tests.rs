@@ -78,13 +78,20 @@ fn a_whole_name_comes_first_then_those_used_often_then_the_closer_fit() {
 /// and in the reaction picker.
 #[test]
 fn a_korean_word_finds_the_emoji_a_person_expects() {
-    // EOM JI, HWAG IN, CHUG HA, HA TEU, POG JUG (words); BYEOL, LO KES (own names, whichever was used often).
+    // EOM JI, HWAG IN, CHUG HA, HA TEU, POG JUG, NUN, SAENG GAG, GO MIN, SEUL PEO, NEU KKIM PYO,
+    // SU GO (words); BYEOL, LO KES (own names, whichever was used often).
     let cases = [
         ("\u{C5C4}\u{C9C0}", "+1"),
         ("\u{D655}\u{C778}", "white_check_mark"),
         ("\u{CD95}\u{D558}", "tada"),
         ("\u{D558}\u{D2B8}", "heart"),
         ("\u{D3ED}\u{C8FD}", "tada"),
+        ("\u{B208}", "eyes"),
+        ("\u{C0DD}\u{AC01}", "thinking_face"),
+        ("\u{ACE0}\u{BBFC}", "thinking_face"),
+        ("\u{C2AC}\u{D37C}", "cry"),
+        ("\u{B290}\u{B08C}\u{D45C}", "exclamation"),
+        ("\u{C218}\u{ACE0}", "clap"),
         ("\u{BCC4}", "star"),
         ("\u{B85C}\u{CF13}", "rocket"),
     ];
