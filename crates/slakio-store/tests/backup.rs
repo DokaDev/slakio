@@ -4,14 +4,16 @@
 //! processes never share a process with the tests that open the cache.
 #![cfg(unix)]
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_store::{Exclude, Tmutil};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 #[test]
 fn tmutil_is_run_with_addexclusion_and_the_directory_and_its_failure_is_an_error() {
-    let dir = std::env::temp_dir().join(format!("slakio-backup-{}-tmutil", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder("backup-tmutil");
     std::fs::create_dir_all(&dir).unwrap();
     // A stand-in for tmutil: records its arguments; fails when the directory says so.
     let program = dir.join("tmutil");

@@ -6,6 +6,8 @@
 mod demo;
 #[path = "support/pictures.rs"]
 mod pictures;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[expect(dead_code, reason = "this file answers every request")]
 #[path = "support/scripted.rs"]
 mod scripted;

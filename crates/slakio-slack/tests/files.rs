@@ -4,6 +4,9 @@
 //! page instead of a file, an address elsewhere and a switched-off network refused without
 //! anything saved (and, where it can be known first, without anything asked).
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, FailKind, Generation, Request};
 use slakio_core::model::{FILE_HOST, File, FileId};
 use slakio_core::secret::Credentials;
@@ -24,9 +27,7 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-files-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    scratch::folder(&format!("files-{tag}"))
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -141,7 +142,6 @@ fn a_file_is_saved_with_its_bytes_and_only_the_cookie_goes_to_the_file_host() {
         let Some(Event::Downloaded { path, .. }) = events.last() else { panic!("{events:?}") };
         assert!(path.file_name().unwrap().to_string_lossy().contains(" (2)"), "{path:?}");
         assert_eq!(names(&dir).len(), 2, "nothing written over, no part file left");
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 
@@ -166,7 +166,6 @@ fn a_hostile_name_is_saved_inside_the_folder() {
         );
         assert!(saved.contains(&"_CON.txt".to_string()), "{saved:?}");
         assert!(saved.contains(&"file".to_string()), "{saved:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 
@@ -202,7 +201,6 @@ fn an_answer_longer_than_the_cap_is_not_saved() {
         r.fake.fail_next(FILES, Fault::Raw { status: 200, headers: unsaid, body });
         assert_eq!(failed(&r.download(file, &dir, 1000).await), FailKind::TooLarge);
         assert!(names(&dir).is_empty(), "no part file is left: {:?}", names(&dir));
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 
@@ -248,7 +246,6 @@ fn a_redirect_is_followed_on_the_file_host_only() {
             r.fake.fail_next(FILES, to(&path));
         }
         assert_eq!(failed(&r.download(file, &dir, MAX).await), api("too_many_redirects"));
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 

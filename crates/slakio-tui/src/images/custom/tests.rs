@@ -96,8 +96,7 @@ fn a_name_of_korean_letters_only_asks_for_the_list() {
 
 #[test]
 fn with_the_diagnostics_on_the_list_says_wanted_asked_applied_and_failed_by_a_hash() {
-    let dir = std::env::temp_dir().join(format!("slakio-tui-diag-custom-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("tui-diag-custom");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     let (mut c, mut r, now) =
@@ -211,8 +210,7 @@ fn a_list_that_keeps_failing_waits_longer_each_time_up_to_a_cap_and_heeds_slack_
 
 #[test]
 fn a_name_the_list_has_not_is_told_once_a_workspace() {
-    let dir = std::env::temp_dir().join(format!("slakio-tui-diag-missing-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("tui-diag-missing");
     let path = dir.join("pictures.log");
     let diag = Diag::to(path.clone());
     let (mut c, mut r, now) =
@@ -228,7 +226,6 @@ fn a_name_the_list_has_not_is_told_once_a_workspace() {
     let text = std::fs::read_to_string(&path).unwrap();
     let line = format!("emoji-list missing ui ws={}", diag.id("T1"));
     assert_eq!(text.matches(&line).count(), 1, "once: {text}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn listed(c: &mut Customs, r: &mut Requests, now: Instant, w: &str, emoji: Vec<(String, Custom)>) {

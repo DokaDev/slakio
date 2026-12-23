@@ -2,6 +2,9 @@
 //! the governor's shares), the lookups of the user's own photo, the sidebar probe that never
 //! signs out, and caps on what an answer's shape may make the log write.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use serde_json::json;
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, Generation, Request};
 use slakio_core::diag::Diag;
@@ -24,8 +27,7 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-diag-more-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder(&format!("diag-more-{name}"));
     dir.join("state").join("pictures.log")
 }
 

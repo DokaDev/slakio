@@ -1,8 +1,7 @@
 use super::*;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-fs-{}-{tag}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("fs-{tag}"));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -25,7 +24,6 @@ fn writes_new_and_replaces_existing_files() {
     atomic_write(&path, b"two").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     assert!(leftovers(&dir.join("sub")).is_empty());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -37,7 +35,6 @@ fn failure_leaves_no_temporary_file_and_keeps_the_target() {
     assert!(atomic_write(&path, b"x").is_err());
     assert!(path.join("inner").is_dir(), "target untouched");
     assert!(leftovers(&dir).is_empty(), "{:?}", leftovers(&dir));
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -54,7 +51,6 @@ fn keeps_permissions_and_writes_through_symlinks() {
     assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
     assert_eq!(fs::read_to_string(&real).unwrap(), "new", "the target got the bytes");
     assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600, "mode kept");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -70,7 +66,6 @@ fn private_files_are_always_0600() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "never the old mode");
     assert!(leftovers(&dir).is_empty());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -97,7 +92,6 @@ fn create_new_and_rename_new_never_replace_a_file() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(names.iter().all(|n| !n.starts_with('.')), "no temporary files: {names:?}");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -117,7 +111,6 @@ fn what_is_not_hard_linked_is_renamed_by_a_rename_that_refuses_a_taken_name() {
     fs::write(dir.join("file"), "mine").unwrap();
     assert_eq!(rename_new(&dir.join("link"), &dir.join("file")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read_to_string(dir.join("file")).unwrap(), "mine");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -135,7 +128,6 @@ fn a_link_is_written_through_never_replaced() {
     std::os::unix::fs::symlink("loop-a", dir.join("loop-b")).unwrap();
     assert!(atomic_write(&dir.join("loop-a"), b"x").is_err());
     assert!(fs::symlink_metadata(dir.join("loop-a")).unwrap().file_type().is_symlink());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -151,7 +143,6 @@ fn a_link_planted_as_the_temporary_file_is_never_followed() {
     assert_eq!(fs::read_to_string(&victim).unwrap(), "keep", "the link's target is untouched");
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     assert!(leftovers(&dir).is_empty());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -167,7 +158,6 @@ fn a_private_file_gets_a_private_new_folder_and_private_dir_tightens_one() {
     fs::set_permissions(&loose, fs::Permissions::from_mode(0o755)).unwrap();
     private_dir(&loose).unwrap();
     assert_eq!(mode(&loose), 0o700);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -185,7 +175,6 @@ fn read_plain_reads_a_file_up_to_its_cap_and_nothing_else() {
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(read_plain(&link, 5).is_err(), "a link is not followed");
     }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -198,7 +187,6 @@ fn a_private_new_file_is_only_its_owners_and_never_replaces_one() {
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(create_new_private(&path, b"second").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read_to_string(&path).unwrap(), "first");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -224,7 +212,6 @@ fn a_link_planted_as_the_new_files_temporary_file_is_never_followed() {
             assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         }
         assert!(fs::symlink_metadata(&tmp).is_err(), "no temporary file is left");
-        let _ = fs::remove_dir_all(&dir);
     }
 }
 
@@ -250,7 +237,6 @@ fn a_nofollow_replace_replaces_a_link_never_its_target() {
     std::os::unix::fs::symlink(&victim, dir.join("link")).unwrap();
     assert!(!writable_plain(&dir.join("link")), "a link is not followed");
     assert!(writable_plain(&victim));
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -271,5 +257,4 @@ fn writes_of_one_file_from_several_threads_at_once_each_land_whole() {
     assert_eq!(bytes.len(), 64 * 1024);
     assert!(bytes.iter().all(|b| *b == bytes[0]), "one write whole, never two mixed");
     assert!(leftovers(&dir).is_empty(), "{:?}", leftovers(&dir));
-    let _ = fs::remove_dir_all(&dir);
 }

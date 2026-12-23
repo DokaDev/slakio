@@ -6,6 +6,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 
 use demo::Demo;
 use ratatui::style::Color;
@@ -69,7 +71,7 @@ fn deep_folder_says_the_same(dir: &Path, want: &[&str]) {
 
 #[test]
 fn theme_files_at_launch_and_while_running() {
-    let dir = std::env::temp_dir().join(format!("slakio-theme-files-{}", std::process::id()));
+    let dir = scratch::folder("theme-files");
     std::fs::create_dir_all(dir.join("themes")).unwrap();
     std::env::set_current_dir(&dir).unwrap();
     std::fs::write("config.toml", CONFIG).unwrap();
@@ -148,5 +150,4 @@ fn theme_files_at_launch_and_while_running() {
     assert_eq!((d.app.theme.kind, d.app.theme_setting.as_str()), (Kind::NoColor, "mine"));
 
     std::env::set_current_dir(std::env::temp_dir()).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
 }

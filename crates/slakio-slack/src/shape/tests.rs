@@ -2,9 +2,7 @@ use super::*;
 use serde_json::json;
 
 fn log() -> (Diag, std::path::PathBuf) {
-    let dir =
-        std::env::temp_dir().join(format!("slakio-shape-{}-{:?}", std::process::id(), std::thread::current().id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("shape-{:?}", std::thread::current().id()));
     let path = dir.join("pictures.log");
     (Diag::to(path.clone()), path)
 }

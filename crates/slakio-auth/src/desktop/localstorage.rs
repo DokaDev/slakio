@@ -115,7 +115,7 @@ mod tests {
 
     fn scratch(tag: &str) -> std::path::PathBuf {
         let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let p = std::env::temp_dir().join(format!("slakio-ls-test-{tag}-{}-{nonce}", std::process::id()));
+        let p = crate::scratch::folder(&format!("ls-test-{tag}-{nonce}"));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -140,7 +140,6 @@ mod tests {
         write_leveldb(&dir, r#"{"teams":{"T1":{"token":"fake-c-aaa"}}}"#);
         let got = tokens(&dir).unwrap();
         assert_eq!(got.get("T1").map(|t| t.to_string()), Some("fake-c-aaa".to_string()));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -151,14 +150,12 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert!(got.contains_key("T1") && got.contains_key("T2"));
         assert!(!got.contains_key("T3"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn missing_leveldb_is_not_signed_in() {
         let dir = scratch("absent");
         assert_eq!(tokens(&dir).unwrap_err(), DesktopError::NotSignedIn);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -171,7 +168,6 @@ mod tests {
         db.flush().unwrap();
         drop(db);
         assert_eq!(tokens(&dir).unwrap_err(), DesktopError::NotSignedIn);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -184,7 +180,6 @@ mod tests {
         std::fs::write(ldb.join("000003.log"), [0x5au8; 4096]).unwrap();
         std::fs::write(ldb.join("000004.ldb"), b"not a table").unwrap();
         assert!(tokens(&dir).is_err());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

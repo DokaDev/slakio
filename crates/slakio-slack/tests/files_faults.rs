@@ -4,6 +4,9 @@
 //! written, and the app quitting in the middle. Each ends with one answer and nothing left in the
 //! folder: no file, no part file.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_core::backend::{BackendHandle, Command, Envelope, Event, FailKind, Generation, Request};
 use slakio_core::model::File;
 use slakio_core::secret::Credentials;
@@ -23,9 +26,7 @@ fn rt() -> tokio::runtime::Runtime {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-faults-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    scratch::folder(&format!("faults-{tag}"))
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -255,7 +256,6 @@ fn a_folder_that_cannot_be_written_saves_nothing() {
         assert_eq!(failed(&r.answer(id).await).0, FailKind::Unsaved);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(names(&dir).is_empty(), "{:?}", names(&dir));
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 

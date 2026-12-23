@@ -9,8 +9,7 @@ use std::path::PathBuf;
 
 /// An empty scratch directory for test `tag`, under the process's temp directory.
 pub fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-store-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("store-{tag}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

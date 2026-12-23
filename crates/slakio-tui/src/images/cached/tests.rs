@@ -9,9 +9,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-tui-picture-cache-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    crate::scratch::folder(&format!("tui-picture-cache-{name}"))
 }
 
 fn ws() -> WorkspaceId {
@@ -104,7 +102,6 @@ fn a_second_run_draws_every_photo_and_emoji_from_the_disk_asking_nothing_even_of
     assert_eq!(ready + draw(&second, 1), 80, "all 20 photos and 40 emoji drawn");
     second.ask(&mut requests, Instant::now());
     assert!(requests.take().is_empty() && second.take_lookups().is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -122,7 +119,6 @@ fn a_picture_on_disk_that_does_not_decode_is_removed_and_fetched_again() {
     let mut second = images(&dir, &diag);
     assert_eq!(settle(&mut second, &mut Requests::default(), false), 1, "only that one is fetched");
     assert!(matches!(cache.load(&photos()[3], KEPT_AS), Loaded::Hit(_)), "kept again");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -135,7 +131,6 @@ fn a_picture_removed_from_the_terminal_comes_back_from_the_disk() {
     images.forget_photos();
     assert_eq!(images.held().0, 40, "the photos left the terminal");
     assert_eq!(settle(&mut images, &mut requests, false), 0, "back without a fetch");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -184,8 +179,6 @@ fn the_diagnostics_tell_misses_writes_hits_and_the_sweep_by_id_only() {
     for never in ["slack", "party", "https", "T1/", "U1"] {
         assert!(!text.contains(never), "{never:?} told");
     }
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(log.parent().unwrap());
 }
 
 #[test]
@@ -211,7 +204,6 @@ fn a_file_s_preview_is_never_kept_on_disk_nor_looked_for_there() {
     assert!(matches!(cache.store(&thumb, KEPT_AS, &png), Stored::Stored(_)));
     let look = Job { from_cache: true, bytes: Vec::new(), ..job };
     assert_eq!(run(&look, Some((9, 18)), Some(&cache), &diag), Err(Refused::NotCached));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -241,7 +233,6 @@ fn a_photo_kept_is_read_for_cells_of_any_size_and_either_place() {
             "{shape:?} {cell:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -269,7 +260,6 @@ fn a_moving_photo_kept_moves_again_the_same() {
     assert!(shown.moving.frames.len() > 1, "it moves");
     let again = run(&look, Some((9, 18)), images.cache.as_ref(), &diag).unwrap();
     assert_eq!(again.moving, shown.moving, "the same frames, the same delays");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -289,7 +279,6 @@ fn a_fetched_picture_goes_to_the_ui_before_it_is_kept_on_disk() {
     });
     assert_eq!(sent, Some((true, 0)), "handed over while nothing was written yet");
     assert_eq!(files(), 1, "kept afterwards");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -313,7 +302,6 @@ fn a_picture_on_its_way_while_the_kept_ones_are_removed_is_not_kept() {
     let after = Job { epoch: images.cache.as_ref().unwrap().epoch(), ..fetched };
     assert!(run(&after, Some((9, 18)), images.cache.as_ref(), &diag).is_ok());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn thumb(n: usize) -> Source {
@@ -362,7 +350,6 @@ fn forty_cached_photos_are_all_looked_up_in_the_first_frame_asking_nothing() {
     assert_eq!(ready, 40, "all drawn on the next frame");
     images.ask(&mut requests, Instant::now());
     assert!(requests.take().is_empty() && images.take_lookups().is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -387,7 +374,6 @@ fn disk_looks_do_not_wait_for_pictures_on_the_network() {
     assert_eq!(run_looks(&mut images), 10, "looked for while the network is busy");
     assert!(requests.take().is_empty());
     assert!(shown.iter().all(|p| matches!(images.look(&ws(), p), Look::Ready { .. })));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -411,7 +397,6 @@ fn disk_looks_leave_the_network_its_four_slots() {
         .map(|n| Command::Image { source: thumb(n), max: slakio_core::images::BYTES_MAX, list: false })
         .collect();
     assert_eq!(asked, thumbs, "the previews take all {IN_FLIGHT_MAX} slots beside the looks");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -433,7 +418,6 @@ fn a_disk_miss_is_asked_of_the_network_on_the_next_frame() {
     assert_eq!((looked, asked.len()), (0, CDN_IN_FLIGHT_MAX), "then asked, within the network's share");
     let (looked, asked) = frame(&mut images, &mut requests);
     assert_eq!((looked, asked.len()), (0, 0), "not looked for again while the others wait");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -459,7 +443,6 @@ fn turning_pictures_off_drops_looks_on_their_way() {
     let left = images.take_lookups();
     assert!(left.iter().all(|j| j.empty) && left.len() == 1, "only the emptying stays: {}", left.len());
     assert!(images.missed.is_empty(), "nothing missed is remembered");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -485,7 +468,6 @@ fn a_failed_picture_tries_the_disk_before_the_network_again() {
     assert_eq!(run_looks(&mut images), 1, "looked for on disk again");
     assert!(matches!(images.look(&ws(), &photo), Look::Ready { .. }));
     assert_eq!(images.failures(), 0, "no longer a failure");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -520,7 +502,6 @@ fn a_photo_made_from_the_bytes_fetched_for_its_other_place_is_not_written_again(
     std::fs::write(&file, b"as kept").unwrap();
     assert!(run(&slot, Some((9, 18)), images.cache.as_ref(), &diag).is_ok());
     assert!(std::fs::read(&file).unwrap() == b"as kept", "not written again");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// What 0.0.25 kept for `source` as `tag` (the cells it was made for): `png` under the second
@@ -551,7 +532,6 @@ fn a_0_0_25_file_is_read_for_its_own_shape_and_cells() {
     assert_eq!((read.cols, read.rows), (4, 2));
     assert_ne!((read.from.0, read.from.1), (64, 64), "the PNG 0.0.25 made for those cells, not the fetched one");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "not kept again in the new format");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A guard: a 0.0.25 file made for other cells is no picture for these (a miss, then fetched).
@@ -566,5 +546,4 @@ fn a_0_0_25_file_for_other_cells_is_a_miss() {
     images.ask(&mut Requests::default(), Instant::now());
     let look = images.take_lookups().pop().expect("looked for");
     assert!(matches!(run(&look, Some((9, 18)), images.cache.as_ref(), &diag), Err(Refused::NotCached)));
-    let _ = std::fs::remove_dir_all(&dir);
 }

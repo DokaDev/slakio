@@ -148,7 +148,7 @@ mod tests {
     }
 
     fn scratch() -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("slakio-cookie-test-{}-{}", std::process::id(), nonce()));
+        let p = crate::scratch::folder(&format!("cookie-test-{}", nonce()));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -161,7 +161,6 @@ mod tests {
         let (d, ds) = cookies(&dir, &FakeStorage(key), false).unwrap();
         assert_eq!(d.as_str(), "fake-d-abc%2F123");
         assert_eq!(ds.map(|s| s.to_string()), Some("1-234".to_string()));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -172,14 +171,12 @@ mod tests {
         let (d, ds) = cookies(&dir, &FakeStorage(key), false).unwrap();
         assert_eq!(d.as_str(), "fake-d-only");
         assert!(ds.is_none());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn missing_db_is_cookie_missing() {
         let dir = scratch();
         assert_eq!(cookies(&dir, &FakeStorage(b"k".to_vec()), false).unwrap_err(), DesktopError::CookieMissing);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -187,7 +184,6 @@ mod tests {
         let dir = scratch();
         write_db(&dir, b"k", None, None);
         assert_eq!(cookies(&dir, &FakeStorage(b"k".to_vec()), false).unwrap_err(), DesktopError::CookieMissing);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -195,7 +191,6 @@ mod tests {
         let dir = scratch();
         std::fs::write(dir.join("Cookies"), b"this is not a sqlite database").unwrap();
         assert_eq!(cookies(&dir, &FakeStorage(b"k".to_vec()), false).unwrap_err(), DesktopError::Io);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -210,7 +205,6 @@ mod tests {
         assert!(!parent.to_string_lossy().contains(&std::process::id().to_string()), "{parent:?}");
         drop(copy);
         assert!(!parent.exists(), "removed with the copy");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -224,7 +218,6 @@ mod tests {
         // Restore so the directory can be removed.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok();
         assert_eq!(err, DesktopError::CookieLocked);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -234,6 +227,5 @@ mod tests {
         let err = cookies(&dir, &FakeStorage(b"wrong-key".to_vec()), false).unwrap_err();
         assert_eq!(err, DesktopError::DecryptFailed);
         assert!(!format!("{err}").contains("fake-d-"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

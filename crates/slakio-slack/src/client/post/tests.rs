@@ -218,8 +218,7 @@ fn one_post_is_one_request_after_timeout_429_5xx_malformed_and_a_clock_advance()
 #[test]
 fn a_post_never_logs_its_text_token_cookie_or_ids() {
     rt().block_on(async {
-        let dir = std::env::temp_dir().join(format!("slakio-post-log-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::folder("post-log");
         std::fs::create_dir_all(&dir).unwrap();
         let mut r = Run::new().await;
         let diag = slakio_core::diag::Diag::to(dir.join("pictures.log"));
@@ -262,7 +261,6 @@ fn a_post_never_logs_its_text_token_cookie_or_ids() {
                 assert!(!text.contains(secret), "{what} holds {secret}: {text}");
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     });
 }
 

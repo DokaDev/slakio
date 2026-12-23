@@ -8,6 +8,8 @@
 mod demo;
 #[path = "support/looks.rs"]
 mod looks;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 
 use demo::Demo;
 use looks::{contrast, truecolor_themes};

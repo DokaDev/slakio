@@ -38,3 +38,7 @@ pub mod picture_cache;
 pub mod sanitize;
 pub mod secret;
 pub mod theme_file;
+
+#[cfg(test)]
+#[path = "../tests/support/scratch.rs"]
+mod scratch;

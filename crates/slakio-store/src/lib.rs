@@ -32,3 +32,7 @@ pub use prune::Caps;
 
 #[cfg(test)]
 mod testutil;
+
+#[cfg(test)]
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;

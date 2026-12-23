@@ -2,6 +2,9 @@
 //! debug build signs in to it instead of a workspace's hosts): the paste piped in, one call to
 //! check it, nothing secret printed or written outside the (in-memory) secret store.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_fake::{FakeSlack, Fault};
 use slakio_world::World;
 use std::path::{Path, PathBuf};
@@ -18,8 +21,7 @@ fn paste() -> String {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-login-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::folder(&format!("login-{name}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

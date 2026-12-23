@@ -519,8 +519,7 @@ fn emoji_only_laid_out_give_the_frame_s_share_back_and_what_is_shown_keeps_it() 
 
 /// A diagnostics file of its own for test `name`, and what reads it.
 fn diag_file(name: &str) -> (Diag, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("slakio-tui-diag-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("tui-diag-{name}"));
     let path = dir.join("pictures.log");
     (Diag::to(path.clone()), path)
 }

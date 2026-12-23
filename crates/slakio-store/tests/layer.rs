@@ -4,6 +4,9 @@
 //! test (it holds the backend's end of the handle and answers by hand), the cache a real one in
 //! a scratch directory.
 
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+
 use slakio_core::backend::{
     BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Live, Page, Request,
 };
@@ -27,9 +30,7 @@ const CAPS: Capabilities = Capabilities { demo: false, read_only: true, reaction
 const PATIENT: layer::Waits = layer::Waits { boot: Duration::MAX, page: Duration::MAX };
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-layer-{}-{tag}", std::process::id())).join("cache");
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    scratch::folder(&format!("layer-{tag}")).join("cache")
 }
 
 /// One run: the UI's handle, the backend's end, the cache's faults.

@@ -75,3 +75,7 @@ pub use error::SlackError;
 pub use governor::{Governor, Limits, Priority};
 pub use live::Realtime;
 pub use method::Method;
+
+#[cfg(test)]
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;

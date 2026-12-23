@@ -41,7 +41,7 @@ fn encrypt(plain: &str) -> Vec<u8> {
 
 fn scratch(tag: &str) -> PathBuf {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let p = std::env::temp_dir().join(format!("slakio-import-{tag}-{}-{nonce}", std::process::id()));
+    let p = crate::scratch::folder(&format!("import-{tag}-{nonce}"));
     std::fs::create_dir_all(&p).unwrap();
     p
 }
@@ -96,7 +96,6 @@ fn imports_multiple_workspaces_with_credentials() {
     assert_eq!(creds.cookie(), "fake-d-shared%2Fcookie");
     assert_eq!(creds.cookie_ds(), Some("1-9999"));
     assert_eq!(import.credentials("T404", &FakeStorage).unwrap_err(), DesktopError::NotSignedIn);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -125,7 +124,6 @@ fn only_workspaces_with_a_token_are_offered() {
     let import = scan_dir(&dir).unwrap();
     assert_eq!(import.workspaces().len(), 1);
     assert_eq!(import.workspaces()[0].team, "T1");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -138,14 +136,12 @@ fn app_store_container_path_is_detected_as_sandboxed() {
     assert!(super::configdir::is_sandboxed(&dir));
     let import = scan_dir(&dir).unwrap();
     assert_eq!(import.workspaces()[0].team, "T1");
-    std::fs::remove_dir_all(&base).ok();
 }
 
 #[test]
 fn missing_profile_is_not_signed_in() {
     let dir = scratch("empty");
     assert_eq!(scan_dir(&dir).unwrap_err(), DesktopError::NotSignedIn);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -156,7 +152,6 @@ fn declined_keychain_yields_no_secret_service_without_leaking() {
     assert_eq!(err, DesktopError::NoSecretService);
     let shown = format!("{err}");
     assert!(!shown.contains("fake-c-") && !shown.contains("fake-d-"), "{shown}");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -166,7 +161,6 @@ fn import_debug_and_error_never_print_secrets() {
     let import = scan_dir(&dir).unwrap();
     let shown = format!("{import:?}");
     assert!(!shown.contains("fake-c-") && !shown.contains("fake-d-"), "{shown}");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -177,7 +171,6 @@ fn a_scan_takes_no_key_source_and_a_missing_directory_is_not_found() {
     let found = scan_dir(&dir).unwrap();
     assert_eq!(found.workspaces().len(), 1);
     assert_eq!(scan_dir(&dir.join("absent")).unwrap_err(), DesktopError::NotFound);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// Counts the times the Safe Storage key is asked for (each one a keychain prompt).
@@ -212,5 +205,4 @@ fn credentials_kept_from_the_same_desktop_session_are_reused_without_the_safe_st
     assert!(found.reuse("T2", Some(first.clone())).is_none());
     assert!(found.reuse("T404", Some(first)).is_none());
     assert!(found.reuse("T1", None).is_none());
-    std::fs::remove_dir_all(&dir).ok();
 }

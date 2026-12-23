@@ -5,8 +5,7 @@ const TOKEN: &str = concat!("xo", "xc-1-2-TEST");
 const COOKIE: &str = concat!("xo", "xd-TEST%2F1");
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-auth-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("auth-{name}"));
     dir.join("workspaces.toml")
 }
 

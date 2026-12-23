@@ -8,6 +8,8 @@
 
 #[path = "support/demo.rs"]
 mod demo;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
@@ -657,7 +659,7 @@ fn the_settings_screen_and_a_theme_shown_leave_pictures_outside_it_as_they_are()
 
 #[test]
 fn a_custom_selection_and_dim_leave_pictures_under_the_settings_screen_as_they_are() {
-    let dir = std::env::temp_dir().join(format!("slakio-image-theme-{}", std::process::id()));
+    let dir = scratch::folder("image-theme");
     std::fs::create_dir_all(&dir).unwrap();
     let text = "extends = \"dark\"\n[colors]\ndim = { toward = \"#000000\", keep = 30 }\n[styles]\n\
                 selection = { fg = \"#ff0000\", bg = \"#00ff00\", modifiers = [\"reversed\"] }\n";
@@ -665,7 +667,6 @@ fn a_custom_selection_and_dim_leave_pictures_under_the_settings_screen_as_they_a
     let look =
         slakio_tui::theme::Look { truecolor: true, background: slakio_tui::theme::Background::Dark, no_color: false };
     let theme = slakio_tui::theme::load("loud", look, Some(&dir));
-    let _ = std::fs::remove_dir_all(&dir);
     let (mut s, _) = shown(240, 40, true);
     s.d.app.theme = theme.expect("the theme file is good");
     let asked = frame(&mut s);

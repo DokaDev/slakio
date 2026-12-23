@@ -2,8 +2,7 @@ use super::*;
 use crate::fault::FaultKind;
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-config-{}-{tag}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder(&format!("config-{tag}"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -15,7 +14,6 @@ fn a_missing_file_or_no_config_directory_is_the_defaults() {
     let path = dir.join("config.toml");
     let (cfg, err) = load(Some(&path));
     assert_eq!((cfg.language.as_str(), cfg.path.as_deref(), err), ("auto", Some(path.as_path()), None));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -105,7 +103,6 @@ fn a_file_that_cannot_be_used_is_reported_never_taken_as_missing() {
     let (cfg, err) = load(Some(&path));
     assert_eq!(cfg.language, "auto");
     assert!(matches!(err, Some(ConfigError::Read { .. })), "{err:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -122,7 +119,6 @@ fn an_answer_is_saved_keeping_what_the_file_holds() {
     std::fs::write(&path, "language = \n").unwrap();
     assert!(set(&path, "icons", "on").is_err(), "a broken file is never written over");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "language = \n");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -133,7 +129,6 @@ fn a_saved_value_keeps_its_same_line_comment() {
     set(&path, "theme", "dark").unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(text, "# mine\ntheme = \"dark\"  # owner pick\nicons = \"on\"\n");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -147,7 +142,6 @@ fn a_number_is_saved_as_a_number() {
     assert_eq!(parse(&text).unwrap().download_max_mb, 256);
     set(&path, "downloads", "123").unwrap();
     assert!(std::fs::read_to_string(&path).unwrap().contains("downloads = \"123\""), "text stays text");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -161,7 +155,6 @@ fn a_number_setting_is_never_written_as_text() {
         assert!(set(&path, "cache_days", bad).is_err(), "{bad}");
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is unchanged");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -265,7 +258,6 @@ fn a_saved_setting_is_the_user_s_alone() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     set(&path, "images", "auto").unwrap();
     assert_eq!(mode(&path), 0o600);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

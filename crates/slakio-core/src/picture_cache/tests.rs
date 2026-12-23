@@ -2,9 +2,7 @@ use super::*;
 use std::sync::atomic::AtomicU64;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("slakio-picture-cache-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+    crate::scratch::folder(&format!("picture-cache-{name}"))
 }
 
 const AVATAR: &str = concat!("https://avatars.slack", "-edge.com/T1/U1-secretname_72.png");
@@ -44,7 +42,6 @@ fn a_picture_kept_is_read_back_and_a_miss_is_a_miss() {
     assert_eq!(c.load(&photo, "photo-4x2"), Loaded::Hit(png(100)));
     assert_eq!(c.load(&photo, "chip-2x1"), Loaded::Miss, "another shape is another picture");
     assert_eq!(c.load(&Source::Emoji(AVATAR.into()), "photo-4x2"), Loaded::Miss, "another kind too");
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -72,7 +69,6 @@ fn the_key_is_stable_and_no_file_name_tells_an_address() {
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains("slack") && !text.contains("secretname") && !text.contains("partyparrot"));
     }
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[cfg(unix)]
@@ -84,7 +80,6 @@ fn the_folder_is_private_and_so_is_each_file() {
     c.store(&photo, "photo-4x2", &png(64));
     assert_eq!(fs::metadata(c.dir()).unwrap().permissions().mode() & 0o777, 0o700);
     assert_eq!(fs::metadata(c.path(&photo, "photo-4x2")).unwrap().permissions().mode() & 0o777, 0o600);
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -107,7 +102,6 @@ fn each_kind_expires_after_its_age_and_is_removed() {
     at.store(START + 30 * DAY + 60, Ordering::Relaxed);
     assert_eq!(c.load(&emoji, "x"), Loaded::Expired);
     assert_eq!(c.load(&emoji, "x"), Loaded::Miss);
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -119,7 +113,6 @@ fn a_file_written_in_the_future_is_refused() {
     at.store(START, Ordering::Relaxed);
     assert_eq!(c.load(&photo, "x"), Loaded::Refused("future"));
     assert!(!c.path(&photo, "x").exists());
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -146,7 +139,6 @@ fn the_sweep_keeps_the_folder_within_its_room_least_recently_used_first() {
     let swept = c.sweep().unwrap();
     // Swept down to four fifths of the room when the new one took it over.
     assert!(swept.bytes <= 8_000 && swept.kept == 3, "{swept:?}");
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -164,7 +156,6 @@ fn the_sweep_removes_what_is_too_old_and_what_this_never_wrote() {
     assert_eq!(swept, Swept { removed: 3, kept: 1, bytes: fs::metadata(c.path(&emoji, "x")).unwrap().len() });
     assert!(!c.path(&photo, "x").exists());
     assert!(c.dir().join("keep-me").is_dir(), "a folder it never made is left alone");
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -199,7 +190,6 @@ fn a_file_too_large_corrupted_or_of_another_key_is_refused_and_removed() {
     fs::rename(c.path(&other, "x"), &path).unwrap();
     assert_eq!(c.load(&photo, "x"), Loaded::Refused("key"));
     assert!(!path.exists());
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[cfg(unix)]
@@ -225,7 +215,6 @@ fn a_link_or_anything_but_a_file_is_never_read_and_is_removed() {
     assert!(matches!(c.store(&photo, "x", &png(80)), Stored::Stored(_)));
     assert_eq!(fs::read(&target).unwrap(), before);
     let _ = fs::remove_file(&target);
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[cfg(unix)]
@@ -245,7 +234,6 @@ fn a_folder_that_is_a_link_is_neither_read_nor_written() {
     assert_eq!(c.sweep(), None);
     c.clear().unwrap();
     assert!(fs::symlink_metadata(&link).is_err() && real.is_dir(), "clear removes the link only");
-    let _ = fs::remove_dir_all(&real);
 }
 
 #[test]
@@ -288,7 +276,6 @@ fn a_folder_others_may_write_in_is_neither_read_nor_written() {
     assert_eq!(c.sweep(), None);
     fs::set_permissions(c.dir(), fs::Permissions::from_mode(0o700)).unwrap();
     assert!(matches!(c.load(&photo, "x"), Loaded::Hit(b) if b == png(64)), "the file left as it was");
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -317,7 +304,6 @@ fn a_file_of_the_first_format_is_refused_and_removed() {
     assert!(matches!(c.store(&photo, "x", &png(64)), Stored::Stored(_)));
     assert_eq!(c.sweep().unwrap(), Swept { removed: 1, kept: 1, bytes: (HEADER + 64) as u64 });
     assert!(!c.dir().join("0123456789abcdef.png").exists());
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -340,7 +326,6 @@ fn a_full_folder_is_swept_to_a_low_mark_so_writes_seldom_sweep() {
     }
     // About 49 fit; each sweep frees room for about 10 more.
     assert!((1..=6).contains(&sweeps), "{sweeps} sweeps for 50 writes past the room");
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -353,7 +338,6 @@ fn a_picture_written_again_counts_once() {
         assert_eq!(c.store(&photo, "x", &png(2_000)), Stored::Stored(None), "one file, well within the room");
     }
     assert_eq!(c.load(&photo, "x"), Loaded::Hit(png(2_000)));
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -374,7 +358,6 @@ fn a_sweep_that_panicked_leaves_the_next_one_to_run() {
     let running = c.sweeping.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(c.sweep(), None);
     drop(running);
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -388,7 +371,6 @@ fn emptied_every_file_goes_and_the_folder_stays_for_what_comes_next() {
     assert_eq!(c.load(&photo, "x"), Loaded::Miss);
     assert!(matches!(c.store(&photo, "x", &png(64)), Stored::Stored(None)), "kept again from now on");
     assert_eq!(fs::read_dir(c.dir()).unwrap().count(), 1);
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -400,7 +382,6 @@ fn a_write_asked_before_the_folder_was_emptied_is_refused() {
     assert_eq!(c.store_as_of(before, &src, "photo", &png(10)), Stored::Refused("stale"));
     assert_eq!(c.load(&src, "photo"), Loaded::Miss);
     assert!(matches!(c.store_as_of(c.epoch(), &src, "photo", &png(10)), Stored::Stored(_)));
-    let _ = std::fs::remove_dir_all(c.dir());
 }
 
 #[cfg(unix)]
@@ -432,7 +413,6 @@ fn a_photo_is_kept_as_it_came_whatever_its_format() {
         assert!(matches!(c.store(&photo, "source", picture), Stored::Stored(_)), "{n}");
         assert_eq!(c.load(&photo, "source"), Loaded::Hit(picture.clone()), "{n}: read back as it came");
     }
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -454,7 +434,6 @@ fn a_file_of_the_second_format_is_refused_on_a_read_and_removed_by_the_sweep() {
     at.store(START + AVATAR_AGE.as_secs() + 1, Ordering::Relaxed);
     assert_eq!(c.sweep().unwrap(), Swept { removed: 2, kept: 0, bytes: 0 });
     assert!(!c.path(&photo, "chip-2x1@9x18").exists());
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -477,7 +456,6 @@ fn a_0_0_25_file_is_read_as_the_second_format_for_its_own_tag() {
     other[8] ^= 1;
     fs::write(c.path(&photo, "photo-4x2@9x18"), &other).unwrap();
     assert_eq!(c.load_legacy(&photo, "photo-4x2@9x18"), Loaded::Refused("key"));
-    let _ = fs::remove_dir_all(c.dir());
 }
 
 #[test]
@@ -495,5 +473,4 @@ fn the_sweep_keeps_0_0_25_files_until_their_age() {
     at.store(START + AVATAR_AGE.as_secs() + 1, Ordering::Relaxed);
     assert_eq!(c.sweep().unwrap().removed, 1, "the photo's age ran out, not the emoji's");
     assert!(matches!(c.load_legacy(&emoji, "emoji@9x18"), Loaded::Hit(_)));
-    let _ = fs::remove_dir_all(c.dir());
 }

@@ -13,8 +13,7 @@ fn toml_faults_know_their_line() {
 
 #[test]
 fn the_log_keeps_the_raw_detail_on_one_line() {
-    let dir = std::env::temp_dir().join(format!("slakio-fault-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("fault");
     let log = ErrorLog::new(Some(dir.join("errors.log")));
     let e = io::Error::new(io::ErrorKind::PermissionDenied, "Permission denied (os error 13)");
     log.record("workspace.broken", &Fault::io_at(&e, Path::new("/x/workspace.toml")));
@@ -27,7 +26,6 @@ fn the_log_keeps_the_raw_detail_on_one_line() {
     assert!(lines[0].contains("workspace.broken: Io(PermissionDenied): /x/workspace.toml: Permission denied"));
     assert!(lines[1].ends_with("config.error: Other: line one | line two"));
     ErrorLog::default().record("nowhere", &Fault::other("x"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Token- and cookie-shaped strings, spelled in parts so no file holds one.
@@ -110,8 +108,7 @@ fn no_token_cookie_address_past_its_host_or_quoted_text_reaches_the_log() {
 
 #[test]
 fn the_log_is_private_capped_and_rotated() {
-    let dir = std::env::temp_dir().join(format!("slakio-fault-rot-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::scratch::folder("fault-rot");
     let path = dir.join("state").join("errors.log");
     let line = "x".repeat(100);
     for _ in 0..30 {
@@ -152,5 +149,4 @@ fn the_log_is_private_capped_and_rotated() {
         ErrorLog::new(Some(path.clone())).record("again", &Fault::other("x"));
         assert_eq!(mode(&dir.join("state")), 0o700);
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
