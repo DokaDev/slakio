@@ -62,6 +62,9 @@ environment:
                                settings (default: on)
   SLAKIO_DEBUG_PICTURES=1      write picture diagnostics (stages and hosts only) to
                                pictures.log in the state folder
+  SLAKIO_DEBUG_BLOCKS=1        count the rich text names slakio does not know in your
+                               own messages (names and counts only) in blocks.log
+                               in the state folder
   NO_COLOR=1                   draw without colours
 ";
 

@@ -521,6 +521,12 @@ background and decoded off the screen's thread.
   organizations' people, and of a page's reactions and emoji (field names and counts only),
   and nothing else changes.
   Have a look at the file before you share it, and delete it when you are done.
+- `SLAKIO_DEBUG_BLOCKS=1` (off by default) does the same for the formatting of your own
+  messages. For the messages you wrote that slakio reads anyway, it writes to `blocks.log`, in
+  the same folder and with the same limits, which types and keys of rich text slakio does not
+  know, where they were, and in how many messages. It holds names and counts only: no message
+  text, name, id, address or time of a message, and a name that is not a plain key is `other`.
+  Nothing more is asked of Slack for it.
 
 ## Keys
 

@@ -107,6 +107,11 @@ fn main() -> ExitCode {
         governor,
         errors: paths.errors_log(),
         diag: slakio_core::diag::Diag::from_env(|k| std::env::var(k).ok(), paths.pictures_log()),
+        block_names: slakio_slack::BlockNames::new(slakio_core::diag::Diag::from_switch(
+            slakio_core::diag::BLOCKS_ENV,
+            |k| std::env::var(k).ok(),
+            paths.blocks_log(),
+        )),
         test_addrs: test_addrs(),
         desktop: None,
         local,
@@ -289,6 +294,8 @@ struct Wiring {
     governor: Arc<Governor>,
     errors: Option<PathBuf>,
     diag: slakio_core::diag::Diag,
+    /// The look at the names in the user's own messages (off unless asked for).
+    block_names: slakio_slack::BlockNames,
     test_addrs: Vec<(Option<String>, std::net::SocketAddr)>,
     /// What the sign-in screen's desktop scan found (no secret but the tokens; the cookie is
     /// read only when a workspace is picked).
@@ -377,10 +384,10 @@ impl Wiring {
         connected.await.ok().flatten().ok_or(Label::SigninStoreRead)
     }
 
-    /// Workspace `team`'s backend, with its live updates unless they are off.
-    fn serve(&self, credentials: Credentials, endpoints: Endpoints, team: &str) -> BackendHandle {
+    /// Workspace `team`'s backend for its user `user`, with its live updates unless they are off.
+    fn serve(&self, credentials: Credentials, endpoints: Endpoints, team: &str, user: &str) -> BackendHandle {
         let client = slakio_slack::Client::of_team(credentials, endpoints, Arc::clone(&self.governor), team);
-        let client = client.with_diag(self.diag.clone());
+        let client = client.with_diag(self.diag.clone()).with_block_names(self.block_names.of(user));
         slakio_slack::serve_with(client, self.live.then(slakio_slack::Realtime::default))
     }
 
@@ -392,7 +399,7 @@ impl Wiring {
         let mut signed = Vec::with_capacity(kept.len());
         for k in kept {
             let (team, user) = (&k.account.team, &k.account.user);
-            let handle = self.local.front(self.serve(k.credentials, k.endpoints, team), team, user, notices);
+            let handle = self.local.front(self.serve(k.credentials, k.endpoints, team, user), team, user, notices);
             let id = slakio_core::model::WorkspaceId::new(team);
             let read_only = handle.capabilities.read_only;
             let (name, host) = (k.account.name.clone(), k.account.host.clone());
