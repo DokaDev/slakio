@@ -32,23 +32,28 @@ fn mouse(s: &mut Scripted, kind: MouseEventKind, at: (u16, u16)) {
     s.d.screen();
 }
 
-/// `deploys` on a screen `h` high, `hello` reacted to and selected, the pointer on it; and where its
-/// chips and its strip can be clicked.
-fn ready(h: u16) -> (Scripted, Vec<(u16, u16)>) {
+/// `deploys` on a screen `h` high, `hello` reacted to and selected; and where its chips and its strip
+/// can be clicked. With `all`, every message is reacted to with each emoji the menu offers, so that
+/// one more reaction moves no chip; and where the first chips of each can be clicked.
+fn ready(h: u16, all: bool) -> (Scripted, Vec<(u16, u16)>) {
     let mut s = booted(120, h, false);
     (s.b.caps.reactions, s.b.caps.messages) = (true, true);
     s.d.app.backend = Some(s.b.caps);
-    let line = |i: usize| (["one", "two", "three", "four", "five", "six"][i], Vec::new());
-    let mut all: Vec<_> = (0..6).map(line).collect();
-    all.insert(3, ("hello", reactions(&["tada", "eyes", "fire"])));
-    open(&mut s, all);
+    let offered: &[&str] = if all { &["+1", "white_check_mark", "pray", "eyes", "tada"] } else { &[] };
+    let line = |i: usize| (["one", "two", "three", "four", "five", "six"][i], reactions(offered));
+    let mut lines: Vec<_> = (0..6).map(line).collect();
+    lines.insert(3, ("hello", reactions(if all { offered } else { &["tada", "eyes", "fire"] })));
+    open(&mut s, lines);
     s.d.app.select_message(3);
     s.d.screen();
     s.d.now += LATER;
     s.d.screen();
     let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
-    let spots = pane.tip_spots().into_iter().chain(pane.strip_spots());
-    let at = spots.map(|t| (t.x0 + 1, t.y)).collect();
+    let spots = pane.tip_spots().into_iter().chain(pane.strip_spots().into_iter().filter(|_| !all));
+    let mut at: Vec<_> = spots.map(|t| (t.x0 + 1, t.y)).collect();
+    if all {
+        at.retain(|(x, _)| *x < 50);
+    }
     (s, at)
 }
 
@@ -68,24 +73,29 @@ fn popup(s: &Scripted, title: &str) -> Option<Rect> {
 }
 
 /// Open a list with `open`, on screens of every height, and double click each place of a chip or the
-/// strip that it covers. How many places those were; the first click may send `own` reactions.
-fn double_clicks(open: impl Fn(&mut Scripted) -> Option<Rect>, own: usize) -> usize {
+/// strip that it covers. How many places those were; the first click may send `own` reactions, the
+/// second none. `all` as [`ready`] takes it.
+fn double_clicks(open: impl Fn(&mut Scripted) -> Option<Rect>, own: usize, all: bool) -> usize {
     let mut tried = 0;
     for h in (14..40).step_by(3) {
-        let places = ready(h).1.len();
+        let places = ready(h, all).1.len();
         for i in 0..places {
-            let (mut s, at) = ready(h);
+            let (mut s, at) = ready(h, all);
             let at = at[i];
             let Some(rect) = open(&mut s).filter(|r| r.contains(Position::new(at.0, at.1))) else { continue };
             s.d.now += LATER;
             s.d.screen();
             mouse(&mut s, MouseEventKind::Moved, at);
-            for gap in [50, 40, 80, 40] {
+            let [first, both] = [50, 80].map(|gap| {
                 s.d.now += Duration::from_millis(gap);
-                let kind = if gap == 40 { MouseEventKind::Up } else { MouseEventKind::Down };
-                mouse(&mut s, kind(MouseButton::Left), at);
-            }
-            assert!(sent(&s) <= own, "{} sent at {at:?} in {rect:?}, {h} high\n{}", sent(&s), s.d.screen());
+                mouse(&mut s, MouseEventKind::Down(MouseButton::Left), at);
+                s.d.now += Duration::from_millis(40);
+                mouse(&mut s, MouseEventKind::Up(MouseButton::Left), at);
+                sent(&s)
+            });
+            let place = format!("at {at:?} in {rect:?}, {h} high");
+            assert!(first <= own, "{first} sent by the first click {place}\n{}", s.d.screen());
+            assert_eq!(both, first, "the second click sent one {place}\n{}", s.d.screen());
             tried += 1;
         }
     }
@@ -106,6 +116,7 @@ fn a_double_click_on_a_list_over_the_composer_reaches_nothing_behind_it() {
                 s.d.app.mention_rect()
             },
             0,
+            false,
         );
         assert!(tried > 10, "{text}: {tried}");
     }
@@ -120,28 +131,34 @@ fn a_double_click_on_the_reaction_picker_reaches_nothing_behind_it() {
             popup(s, "\u{256D} React ")
         },
         1,
+        false,
     );
     assert!(tried > 3, "{tried}");
 }
 
+/// Opened from every message. Its rows may react, once.
 #[test]
 fn a_double_click_on_a_message_s_menu_reaches_nothing_behind_it() {
-    let tried = double_clicks(
-        |s| {
-            let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
-            let y = pane.drawn_rows().into_iter().find(|(m, _)| *m == 3).expect("drawn").1;
-            let x = pane.tip_spots()[0].x0;
-            mouse(s, MouseEventKind::Down(MouseButton::Right), (x, y));
-            mouse(s, MouseEventKind::Up(MouseButton::Right), (x, y));
-            // Its rows: from the key before the first label in letters, down to the last.
-            let rows = s.d.app.menu_rows();
-            let (above, (_, label)) = rows.iter().enumerate().find(|(_, (_, l))| l.is_ascii())?;
-            let screen = s.d.screen();
-            let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(label.as_str()))?;
-            let x = line[..line.find(label.as_str())?].chars().count();
-            Some(Rect::new(x as u16 - 6, (y - above) as u16, 20, rows.len() as u16))
-        },
-        1,
-    );
-    assert!(tried > 3, "{tried}");
+    let from = |message: usize| {
+        double_clicks(
+            |s| {
+                let pane = s.d.pane(PaneKind::Conversation).expect("a pane");
+                let y = pane.drawn_rows().into_iter().find(|(m, _)| *m == message)?.1;
+                let x = pane.tip_spots()[0].x0;
+                mouse(s, MouseEventKind::Down(MouseButton::Right), (x, y));
+                mouse(s, MouseEventKind::Up(MouseButton::Right), (x, y));
+                // Its rows: from the key before the first label in letters, down to the last.
+                let rows = s.d.app.menu_rows();
+                let (above, (_, label)) = rows.iter().enumerate().find(|(_, (_, l))| l.is_ascii())?;
+                let screen = s.d.screen();
+                let (y, line) = screen.lines().enumerate().find(|(_, l)| l.contains(label.as_str()))?;
+                let x = line[..line.find(label.as_str())?].chars().count();
+                Some(Rect::new(x as u16 - 6, (y - above) as u16, 20, rows.len() as u16))
+            },
+            1,
+            true,
+        )
+    };
+    let tried: Vec<usize> = (0..7).map(from).collect();
+    assert!(tried.iter().sum::<usize>() > 30 && tried.iter().filter(|n| **n > 0).count() > 3, "{tried:?}");
 }
