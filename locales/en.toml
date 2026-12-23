@@ -968,7 +968,7 @@
 "write.pasted" = "Looked like a paste: not sent, try again"
 "write.pasted_click" = "Looked like a paste: click again"
 "send.no_room" = "No room in the composer for this text: the message stays as it is"
-"send.too_soon" = "Too soon: click again in a moment"
+"send.too_soon" = "Too soon: wait, click again"
 "send.typed_on" = "You kept writing: nothing was sent"
 "send.not_member_unnamed" = "You are not in this conversation: join it in Slack to write here"
 # Messages sent from here, under their conversation's messages, and their actions.

@@ -199,3 +199,26 @@ fn a_menu_opens_again_on_the_place_of_the_row_clicked_last() {
     s.d.now += ms(600);
     assert!(menu(&mut s, row), "{}", s.d.screen());
 }
+
+/// Nor is a row of a list dead: the same one is picked again after a second, the pointer still.
+#[test]
+fn a_row_is_picked_again_on_the_same_place_a_second_later() {
+    // BUL, fire.
+    let bul = "\u{BD88}";
+    let mut s = writing(120, 40);
+    let mut last = None;
+    for text in [format!(":{bul}"), format!(" :{bul}")] {
+        for c in text.chars() {
+            s.type_text(c.encode_utf8(&mut [0; 4]));
+            s.d.screen();
+        }
+        s.d.now += LATER;
+        let r = s.d.app.mention_rect().expect("the list");
+        let at = last.unwrap_or((r.x + 4, r.y + 1));
+        assert!(r.contains(at.into()), "the same place");
+        click(&mut s, at);
+        assert!(s.d.app.mention_rect().is_none(), "picked");
+        last = Some(at);
+    }
+    assert_eq!(state(&s).text.matches("\u{1F525}").count(), 2, "{}", state(&s).text);
+}

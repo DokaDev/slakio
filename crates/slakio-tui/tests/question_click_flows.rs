@@ -162,7 +162,7 @@ fn a_click_on_yes_waits_for_the_hold_and_does_not_make_it_longer() {
             s.d.now += ms(held);
             up(&mut s, at);
             untouched(&s, &format!("pressed after {pressed} ms for {held} ms"));
-            assert!(s.d.screen().contains("Too soon: click again in a moment"), "{}", s.d.screen());
+            assert!(s.d.screen().contains("Too soon: wait, click again"), "{}", s.d.screen());
             // Once the 700 ms are over the next click counts.
             s.d.now += ms(701_u64.saturating_sub(pressed + held));
             click(&mut s, at);
@@ -466,4 +466,33 @@ fn quick_clicks_on_the_first_question_never_answer_the_second() {
     s.d.now += ms(710);
     click(&mut s, (x + 2, y));
     assert_eq!(posts(&s).len(), 1);
+}
+
+/// Refused, it says so, and the event asks for the frame that shows it: whole at 60 columns too.
+#[test]
+fn a_click_too_soon_is_drawn_at_once_and_whole_on_a_narrow_screen() {
+    let says = |s: &mut Scripted, kind, at| s.d.app.handle_events(vec![event(kind, at)], s.d.now);
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+            let mut s = asked();
+            s.d.app.i18n = I18n::new(lang);
+            s.d.app.handle_event(Term::Resize(w, h), s.d.now);
+            let words = s.d.app.i18n.label(slakio_core::i18n::Label::DialogBroadcastYes).to_string();
+            let (x, _, y) = button(&s, &words);
+            let at = (x + 2, y);
+            // The pointer is on it already: nothing else asks for a frame.
+            read(&mut s, vec![event(MouseEventKind::Moved, at)]);
+            s.d.now += ms(100);
+            assert!(says(&mut s, MouseEventKind::Down(LEFT), at), "{lang:?} {w}x{h}: a frame");
+            let said = s.d.app.i18n.label(slakio_core::i18n::Label::SendTooSoon).to_string();
+            assert!(s.d.screen().contains(&said), "{lang:?} {w}x{h}: {}", s.d.status_line());
+        }
+    }
+    // One swallowed after the first question's answer too.
+    let mut s = asked_by(Scripted::asking(), TEXT);
+    s.d.now += LATER;
+    let (x, _, y) = button(&s, "Send");
+    click(&mut s, (x + 2, y));
+    s.d.now += ms(90);
+    assert!(says(&mut s, MouseEventKind::Down(LEFT), (x + 2, y)), "a frame");
 }

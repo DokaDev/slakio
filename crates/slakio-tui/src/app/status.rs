@@ -40,12 +40,19 @@ pub struct Status {
     queued: bool,
     /// Notices that must be seen, waiting for the slot, in order.
     waiting: VecDeque<(Msg, Level, Option<WorkspaceId>)>,
+    /// How many times the slot was given or taken away ([`Status::changes`]).
+    changes: u64,
 }
 
 impl Status {
     /// The notice showing at `now`, if any.
     pub fn notice(&self, now: Instant) -> Option<&Notice> {
         self.notice.as_ref().filter(|n| n.until > now)
+    }
+
+    /// Another number than before: what the slot shows changed, and is to be drawn.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// Show `msg` from `now` on, unless a stronger notice is still showing.
@@ -120,6 +127,7 @@ impl Status {
         self.waiting.retain(|(m, _, _)| !stale(m));
         if self.notice(now).is_some_and(|n| stale(&n.msg)) {
             self.notice = None;
+            self.changes += 1;
             if let Some((msg, level, about)) = self.waiting.pop_front() {
                 self.put(msg, level, about, now, true);
             }
@@ -136,6 +144,7 @@ impl Status {
         let until = now + if level == Level::Warning { WARNING_FOR } else { INFO_FOR };
         self.notice = Some(Notice { msg, level, until, about });
         self.queued = queued;
+        self.changes += 1;
     }
 
     /// When the screen changes next by itself (the notice goes away), if ever.
