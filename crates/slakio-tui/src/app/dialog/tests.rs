@@ -14,6 +14,7 @@ fn ch(c: char) -> Event {
 /// An app asking `q`, whose yes sends, as the input it handles next opened it at `now`.
 fn asking(q: Question, now: Instant) -> App {
     let mut app = App::new(Lang::En, Theme::terminal());
+    app.resize(80, 24);
     app.dialog = Some(Dialog::sending(q, app.burst.id + 1, now));
     app
 }

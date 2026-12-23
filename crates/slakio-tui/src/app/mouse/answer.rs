@@ -47,10 +47,11 @@ impl App {
         self.pointer.answers.set(Some(was.unwrap_or(Spots { no, yes, since: now, burst })));
     }
 
-    /// The answers of the send question asked, as drawn last.
+    /// The answers of the send question asked, as drawn last; none while the screen is too small
+    /// for the question.
     fn answers(&self) -> Option<Spots> {
         let burst = self.dialog.and_then(|d| d.guard)?.burst;
-        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_to_send())
+        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_to_send() && !self.question_unseen())
     }
 
     /// The answer at `at` (`true`: the one that sends), and where it is.

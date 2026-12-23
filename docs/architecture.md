@@ -574,7 +574,8 @@ its keys itself, not through the key map: only `Enter` sends and only `Esc` or `
 to the text; it takes no answer from the input that opened it or from pasted text, and `Enter`
 only 700 ms after it opened or after the last key it did not take, longer than a held key takes to
 repeat, whatever opened it and whatever the mouse does (a click on yes waits for it too; 300 ms where the terminal says the `Enter`
-was let go, as Windows does); an `Enter` dropped so is said in the question. A key that types a character or a paste
+was let go, as Windows does); on a screen too small to draw it nothing answers yes, and the 700 ms start
+again once it is drawn; an `Enter` dropped so is said in the question. A key that types a character or a paste
 (`y`, a Hangul syllable or jamo, the next line typed on; in the input that opened it too) never
 answers it: the dialog goes, nothing is sent, and the keyboard goes back to the composer, where
 the text goes as typed (`App::typed_on`; an `Enter` later in that input is a new line). What a yes

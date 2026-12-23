@@ -346,3 +346,57 @@ fn the_answers_are_clicked_where_they_are_drawn_on_every_screen() {
         }
     }
 }
+
+/// Only "The terminal is ..." shows: nothing sends, `Esc` goes back. Once the question is drawn
+/// again it is held as if it had just come.
+#[test]
+fn a_question_that_is_not_drawn_sends_nothing_and_is_held_anew_once_it_is() {
+    let size = |s: &mut Scripted, w, h| read(s, vec![Term::Resize(w, h)]);
+    for (w, h) in [(100, 9), (49, 14)] {
+        let shrunk = || {
+            let mut s = asked();
+            size(&mut s, 100, 14);
+            let (at, back) = (yes(&s), no(&s));
+            s.d.now += LATER;
+            size(&mut s, w, h);
+            assert!(!s.d.screen().contains("Send and notify"), "{}", s.d.screen());
+            s.d.now += LATER;
+            // Nor does a click where the other answer was.
+            click(&mut s, back);
+            untouched(&s, &format!("{w}x{h}, no"));
+            s.d.now += LATER;
+            (s, at)
+        };
+        let (mut s, _) = shrunk();
+        s.keys("esc");
+        assert_eq!((posts(&s).len(), s.d.app.question()), (0, None), "{w}x{h}");
+        for by_key in [true, false] {
+            let answer = |s: &mut Scripted, at| if by_key { read(s, vec![key(KeyCode::Enter)]) } else { click(s, at) };
+            let (mut s, at) = shrunk();
+            for _ in 0..3 {
+                answer(&mut s, at);
+                untouched(&s, &format!("{w}x{h}, by key {by_key}"));
+                s.d.now += LATER;
+            }
+            size(&mut s, 100, 14);
+            assert!(s.d.screen().contains("Send and notify"), "{}", s.d.screen());
+            s.d.now += ms(600);
+            answer(&mut s, at);
+            untouched(&s, &format!("just drawn again, by key {by_key}"));
+            s.d.now += LATER;
+            answer(&mut s, at);
+            assert_eq!(posts(&s).len(), 1, "{w}x{h}, by key {by_key}");
+        }
+        // Pressed before, let go once it is back.
+        let mut s = asked();
+        size(&mut s, 100, 14);
+        let at = yes(&s);
+        s.d.now += LATER;
+        down(&mut s, at);
+        size(&mut s, w, h);
+        size(&mut s, 100, 14);
+        s.d.now += LATER;
+        up(&mut s, at);
+        untouched(&s, &format!("pressed before {w}x{h}"));
+    }
+}

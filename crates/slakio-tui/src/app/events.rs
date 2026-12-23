@@ -125,7 +125,7 @@ impl App {
                 true
             }
             Event::Resize(w, h) => {
-                self.resize(w, h);
+                self.resized(w, h, now);
                 true
             }
             Event::Mouse(m) => self.mouse(m, now),
