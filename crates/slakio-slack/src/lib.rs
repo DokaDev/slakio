@@ -44,6 +44,7 @@
 
 pub mod activity;
 pub mod adapter;
+pub mod block_names;
 pub mod blocks;
 pub(crate) mod boot;
 pub mod client;
@@ -70,6 +71,7 @@ pub(crate) mod threads;
 pub mod wire;
 
 pub use adapter::{serve, serve_live, serve_with};
+pub use block_names::BlockNames;
 pub use client::Client;
 pub use error::SlackError;
 pub use governor::{Governor, Limits, Priority};

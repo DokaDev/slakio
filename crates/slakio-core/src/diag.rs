@@ -14,6 +14,9 @@
 //! link, [`LOG_MAX`] bytes then rotated once to `pictures.log.1`), by a thread of its own: a
 //! line is handed over without waiting (one that finds the queue full is dropped), and a write
 //! that fails is dropped too. Nothing here changes what slakio does.
+//!
+//! Unknown names in the user's own messages ([`Kind::Blocks`]) are written the same way, for a
+//! switch ([`BLOCKS_ENV`]) and in a file (`<state>/blocks.log`) of their own.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -26,6 +29,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// The switch: `1` turns the diagnostics on for the run; anything else (or nothing) leaves
 /// them off.
 pub const DEBUG_ENV: &str = "SLAKIO_DEBUG_PICTURES";
+
+/// The switch, as [`DEBUG_ENV`] is, of the names slakio does not know in the user's own
+/// messages.
+pub const BLOCKS_ENV: &str = "SLAKIO_DEBUG_BLOCKS";
 
 /// The most bytes one diagnostics file holds before it is rotated.
 pub const LOG_MAX: u64 = crate::fault::LOG_MAX;
@@ -67,6 +74,8 @@ pub enum Kind {
     ReactionShape,
     /// What the people lookups' profiles carry (their status fields).
     People,
+    /// The names in the user's own messages that slakio does not know.
+    Blocks,
 }
 
 impl Kind {
@@ -84,6 +93,7 @@ impl Kind {
             Kind::TeamShape => "team-shape",
             Kind::ReactionShape => "reaction-shape",
             Kind::People => "people",
+            Kind::Blocks => "blocks",
         }
     }
 
@@ -236,7 +246,12 @@ impl fmt::Debug for Diag {
 impl Diag {
     /// On when `env` says [`DEBUG_ENV`] is `1` and there is a file to write (`path`).
     pub fn from_env(env: impl Fn(&str) -> Option<String>, path: Option<PathBuf>) -> Self {
-        match (env(DEBUG_ENV).as_deref().map(str::trim), path) {
+        Self::from_switch(DEBUG_ENV, env, path)
+    }
+
+    /// On when `env` says `switch` is `1` and there is a file to write (`path`).
+    pub fn from_switch(switch: &str, env: impl Fn(&str) -> Option<String>, path: Option<PathBuf>) -> Self {
+        match (env(switch).as_deref().map(str::trim), path) {
             (Some("1"), Some(path)) => Self::to(path),
             _ => Self::default(),
         }

@@ -34,6 +34,8 @@ pub struct Client {
     told: tokio::sync::Notify,
     /// The picture diagnostics (off unless asked for, [`slakio_core::diag`]).
     diag: slakio_core::diag::Diag,
+    /// The look at the names in the user's own messages (off unless asked for).
+    block_names: crate::BlockNames,
 }
 
 impl Client {
@@ -54,7 +56,8 @@ impl Client {
         let session = Session::new(&mut ids);
         let (signed_out, told) = (AtomicBool::new(false), tokio::sync::Notify::new());
         let diag = slakio_core::diag::Diag::default();
-        Self { credentials, endpoints, governor, lane, state: Mutex::new((session, ids)), signed_out, told, diag }
+        let (state, block_names) = (Mutex::new((session, ids)), crate::BlockNames::default());
+        Self { credentials, endpoints, governor, lane, state, signed_out, told, diag, block_names }
     }
 
     /// This client, writing the picture diagnostics to `diag` ([`slakio_core::diag`]).
@@ -67,6 +70,18 @@ impl Client {
     /// The picture diagnostics (off unless asked for).
     pub(crate) fn diag(&self) -> &slakio_core::diag::Diag {
         &self.diag
+    }
+
+    /// This client, looking at the names in the user's own messages for `names`.
+    #[must_use]
+    pub fn with_block_names(mut self, names: crate::BlockNames) -> Self {
+        self.block_names = names;
+        self
+    }
+
+    /// The look at the names in the user's own messages (off unless asked for).
+    pub(crate) fn block_names(&self) -> &crate::BlockNames {
+        &self.block_names
     }
 
     /// Signed in to `team`: later requests carry it.
@@ -99,6 +114,7 @@ impl Client {
             raw = crate::http::send(&self.endpoints, &prepared) => raw?,
         };
         crate::shape::answered(&self.diag, call.method, &raw, team.as_deref());
+        self.block_names.answered(call.method, &raw.body);
         let answer = decode(&raw);
         match &answer {
             Err(SlackError::RateLimited { retry_after }) => self.governor.pause(call.method, *retry_after),
