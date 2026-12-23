@@ -54,24 +54,24 @@ fn ts(tl: &Timeline) -> Vec<u64> {
 #[test]
 fn a_live_message_goes_in_its_place_among_what_is_loaded_only() {
     let mut tl = Timeline::default();
-    assert!(!tl.put_live(msg(70), false), "nothing loaded: the page brings it");
+    assert!(!tl.put_live(msg(70)), "nothing loaded: the page brings it");
     tl.add_page(&page("T", false), (50..60).map(msg).collect());
-    assert!(tl.put_live(msg(70), false), "newest");
-    assert!(tl.put_live(msg(55), false), "a copy at its ts replaces it");
-    assert!(!tl.put_live(msg(40), false), "older than what is loaded: not read there");
-    assert!(tl.put_live(msg(65), false), "late, but among what is loaded");
+    assert!(tl.put_live(msg(70)), "newest");
+    assert!(tl.put_live(msg(55)), "a copy at its ts replaces it");
+    assert!(!tl.put_live(msg(40)), "older than what is loaded: not read there");
+    assert!(tl.put_live(msg(65)), "late, but among what is loaded");
     assert_eq!(ts(&tl), [50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 65, 70]);
-    assert!(!tl.put_live(msg(80), true), "an edit of a message not loaded adds nothing");
+    assert!(!tl.renew(msg(80)), "an edit of a message not loaded adds nothing");
     let mut edited = msg(70);
     edited.edited = true;
     tl.items[11].thread = Some(ThreadSummary { replies: 2, last_reply: Ts(90) });
-    assert!(tl.put_live(edited, true));
+    assert!(tl.renew(edited));
     assert!(tl.items[11].edited);
     assert_eq!(tl.items[11].thread.map(|t| t.replies), Some(2), "a copy without its replies keeps the count");
     // Once the start is loaded, an old one has its place too.
     let mut whole = Timeline::default();
     whole.add_page(&page("T", true), (50..52).map(msg).collect());
-    assert!(whole.put_live(msg(10), false));
+    assert!(whole.put_live(msg(10)));
     assert_eq!(ts(&whole), [10, 50, 51]);
     assert!(whole.remove(Ts(50)) && !whole.remove(Ts(50)));
 }
@@ -81,11 +81,11 @@ fn a_new_copy_that_does_not_name_its_thread_keeps_the_one_a_reply_is_in() {
     let mut tl = Timeline::default();
     tl.add_page(&page("T", false), (50..60).map(msg).collect());
     tl.items[5].parent = Some(Ts(40));
-    assert!(tl.put_live(msg(55), true));
+    assert!(tl.renew(msg(55)));
     assert_eq!(tl.items[5].parent, Some(Ts(40)), "a reply stays in its thread");
     let mut moved = msg(55);
     moved.parent = Some(Ts(41));
-    assert!(tl.put_live(moved, true));
+    assert!(tl.renew(moved));
     assert_eq!(tl.items[5].parent, Some(Ts(41)), "the copy's own word wins");
 }
 
@@ -151,7 +151,7 @@ fn catching_up_keeps_what_came_live_meanwhile_and_judges_the_gap_by_what_was_loa
         let mut tl = Timeline::default();
         tl.add_page(&page("T", false), (50..60).map(msg).collect());
         tl.ask_catch_up(Generation(9));
-        assert!(tl.put_live(msg(90), false) && tl.put_live(msg(91), false));
+        assert!(tl.put_live(msg(90)) && tl.put_live(msg(91)));
         tl
     };
     // The page overlaps what was loaded: the live ones stay after it.
@@ -180,7 +180,7 @@ fn catching_up_keeps_what_came_live_meanwhile_and_judges_the_gap_by_what_was_loa
 fn the_page_that_replaces_the_cache_keeps_what_came_live_on_top_of_it() {
     let mut tl = Timeline::default();
     tl.add_cached((50..60).map(msg).collect());
-    assert!(tl.put_live(msg(80), false));
+    assert!(tl.put_live(msg(80)));
     tl.add_page(&page("T", false), (52..62).map(msg).collect());
     assert_eq!(ts(&tl), [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 80]);
     assert!(!tl.cached);
@@ -204,7 +204,7 @@ fn a_failed_catch_up_is_asked_for_again_by_itself_after_a_pause_that_doubles() {
     tl.ask_catch_up(Generation(5));
     assert!(tl.recatch.is_none());
     // What it must reach back to is still what was loaded before the first ask.
-    assert!(tl.put_live(msg(90), false));
+    assert!(tl.put_live(msg(90)));
     tl.ask_catch_up(Generation(5));
     store.fail(Generation(5), FailKind::RateLimited { retry_after: None }, now);
     assert_eq!(store.get(&target("T")).unwrap().recatch, Some(now + 2 * RETRY_PAUSE));
@@ -253,10 +253,10 @@ fn read_around_a_message_its_newest_unread_nothing_comes_live_after_the_last_rea
     tl.add_page(&around, (10..20).map(msg).collect());
     assert!(tl.cut && tl.holds(Ts(15)));
     // A message newer than every one read: the span between is not read, so it stays out.
-    assert!(!tl.put_live(msg(99), false));
+    assert!(!tl.put_live(msg(99)));
     assert_eq!(tl.items.last().map(|m| m.ts), Some(Ts(19)));
     // One among what is read goes in, as ever.
-    assert!(tl.put_live(msg(15), true) && tl.items.len() == 10);
+    assert!(tl.renew(msg(15)) && tl.items.len() == 10);
     // The cache's messages are not held: they are read again.
     let mut cached = Timeline::default();
     cached.add_cached((50..60).map(msg).collect());

@@ -11,6 +11,7 @@ use super::{Work, shown};
 use crate::app::model::Model;
 use crate::app::pane::Pane;
 use slakio_core::backend::{Command, Generation, Page};
+use slakio_core::change::Placed;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ConversationId, Message, Target, Ts, UserId, WorkspaceId};
 
@@ -58,7 +59,14 @@ impl Work {
         if changed {
             // Wherever it is loaded: the conversation, or a thread (its own message, or a reply).
             for (target, tl) in self.timelines.iter_mut().filter(|(t, _)| at.holds(t)) {
-                drawn |= tl.put_live(shown(model, target, m), true);
+                let new = shown(model, target, m);
+                // The placeholder of a deleted message whose deletion was told first: back where the
+                // message was, in the conversation and in its own thread.
+                let its = !matches!(target, Target::Thread { thread, .. } if *thread != m.ts);
+                if its && m.placeholder() && tl.position(m.ts).is_none() {
+                    drawn |= tl.put_live(new.clone());
+                }
+                drawn |= tl.renew(new);
             }
             return drawn;
         }
@@ -73,13 +81,13 @@ impl Work {
         if at.thread.is_none() || at.broadcast {
             let target = at.conversation();
             if let Some(tl) = self.timelines.get_mut(&target) {
-                drawn |= tl.put_live(shown(model, &target, m), false);
+                drawn |= tl.put_live(shown(model, &target, m));
             }
         }
         if let Some(parent) = at.thread {
             let target = at.thread(parent);
             if let Some(tl) = self.timelines.get_mut(&target) {
-                drawn |= tl.put_live(shown(model, &target, m), false);
+                drawn |= tl.put_live(shown(model, &target, m));
                 drawn |= tl.add_reply(parent, m.ts);
             }
             if let Some(tl) = self.timelines.get_mut(&at.conversation()) {

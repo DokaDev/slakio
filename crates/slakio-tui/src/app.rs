@@ -30,6 +30,7 @@ pub mod actions;
 pub mod activity;
 mod answers;
 mod burst;
+mod changed;
 pub mod cmdline;
 pub mod composer;
 pub mod dialog;
@@ -186,6 +187,8 @@ pub struct App {
     pub(crate) search: search::Search,
     /// What was asked of each workspace's Activity.
     pub(crate) activity: activity::Activity,
+    /// The messages deleted or changed while a page of either was on its way.
+    later: changed::Later,
     /// What the backend can do; `None` without one.
     pub backend: Option<Capabilities>,
     sign_in: signin::Offer,
@@ -258,6 +261,7 @@ impl App {
             images: crate::images::Images::default(),
             search: search::Search::default(),
             activity: activity::Activity::default(),
+            later: changed::Later::default(),
             backend: None,
             sign_in: signin::Offer::default(),
             boots: Vec::new(),

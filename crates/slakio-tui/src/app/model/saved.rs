@@ -3,7 +3,8 @@
 
 use super::{Model, Row};
 use crate::app::todos::{Due, DueFilter, Group, Sort, StatusFilter, TodoView};
-use slakio_core::model::{SavedItem, SavedState, WorkspaceId};
+use slakio_core::change::Change;
+use slakio_core::model::{ConversationId, Message, SavedItem, SavedState, WorkspaceId};
 use std::collections::HashSet;
 
 impl Model {
@@ -31,6 +32,13 @@ impl Model {
         self.saved_unknown.remove(ws);
         self.snapshot.saved = Some(all);
         self.snapshot.taken = taken;
+    }
+
+    /// `change` came for a message of `conversation` in `ws` ([`Snapshot::changed`]).
+    ///
+    /// [`Snapshot::changed`]: slakio_core::backend::Snapshot::changed
+    pub fn saved_changed(&mut self, ws: &WorkspaceId, conversation: &ConversationId, change: &Change<Message>) -> bool {
+        self.snapshot.changed(ws, conversation, change)
     }
 
     /// Whether item `s`'s reminder is overdue (only a to-do in progress is), upcoming or none,
