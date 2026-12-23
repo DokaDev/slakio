@@ -223,6 +223,8 @@ impl App {
             Event::Reacted(r) => self.on_reacted(&r, now),
             Event::Posted(p) => self.on_posted(&p, now),
             Event::Rechecked(r) => self.on_rechecked(id, &r, now),
+            // Nothing here asks to delete a message, nor to read one for it.
+            Event::Original(_) | Event::Changed(_) => false,
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => {
                 let came = self.images.customs.answered(id, emoji, truncated);

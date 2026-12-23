@@ -273,6 +273,11 @@ impl Governor {
         Ok(())
     }
 
+    /// The time the governor counts by, to tell how old a look at a message is by.
+    pub(crate) fn now(&self) -> Duration {
+        self.clock.now()
+    }
+
     /// Writes let through in the run.
     pub fn writes_sent(&self) -> u32 {
         self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.all.total

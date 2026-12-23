@@ -17,7 +17,6 @@ pub(crate) struct DeleteCall {
 
 impl DeleteCall {
     /// Delete the message at `ts` in `channel` (a reply by its own `ts`, in the same channel).
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing deletes yet: the look at the message comes first"))]
     pub(crate) fn new(channel: &ConversationId, ts: Ts) -> Self {
         Self { channel: channel.clone(), ts }
     }

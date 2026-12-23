@@ -106,7 +106,7 @@ pub(crate) fn deleted(m: &wire::Message) -> bool {
 }
 
 /// The subtype of a deleted message's placeholder.
-const TOMBSTONE: &str = "tombstone";
+pub(crate) const TOMBSTONE: &str = "tombstone";
 
 fn message(m: wire::Message, me: Option<&UserId>) -> Option<Message> {
     if deleted(&m) || (m.hidden == Some(true) && !placeholder(&m)) {

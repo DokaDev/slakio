@@ -1,9 +1,12 @@
 //! What a backend may carry out ([`Capabilities::allows`], a list of every command, nothing
 //! allowed by default), which commands write ([`Command::write`], the one place that says so) and
-//! how a write ends ([`WriteOutcome`], answered as [`Event::Reacted`] for a reaction
-//! and [`Event::Posted`] for a post, never as [`Event::Failed`]).
+//! how a write ends ([`WriteOutcome`], answered as [`Event::Reacted`] for a reaction,
+//! [`Event::Posted`] for a post and [`Event::Changed`] for a change to a message, never as
+//! [`Event::Failed`]).
 
-use super::{Capabilities, Command, Envelope, Event, FailKind, Generation, Post, Posted, Request};
+use super::{
+    Capabilities, Changed, Command, Envelope, Event, FailKind, Generation, MessageChange, Post, Posted, Request,
+};
 use crate::emoji_name::EmojiName;
 use crate::model::{ConversationId, Ts};
 
@@ -41,7 +44,7 @@ impl Capabilities {
     /// Whether the backend carries out `command`. Every command is named, so a new one is
     /// decided when it is added: a read is allowed, a change only with the capability for it
     /// (a save never on a read-only backend, a reaction only with [`Capabilities::reactions`], a
-    /// post only with [`Capabilities::messages`]).
+    /// post or a change to a message only with [`Capabilities::messages`]).
     pub fn allows(&self, command: &Command) -> bool {
         match command {
             Command::Boot
@@ -58,10 +61,11 @@ impl Capabilities {
             | Command::Groups
             | Command::Names { .. }
             | Command::Reread { .. }
-            | Command::Recheck { .. } => true,
+            | Command::Recheck { .. }
+            | Command::Original { .. } => true,
             Command::Save { .. } => !self.read_only,
             Command::React { .. } => self.reactions,
-            Command::Post(_) => self.messages,
+            Command::Post(_) | Command::Change(_) => self.messages,
         }
     }
 }
@@ -71,6 +75,7 @@ impl Capabilities {
 pub enum Write<'a> {
     React { conversation: &'a ConversationId, ts: Ts, name: &'a EmojiName, add: bool },
     Post(&'a Post),
+    Change(&'a MessageChange),
 }
 
 impl Command {
@@ -94,6 +99,7 @@ impl Command {
             | Command::Names { .. }
             | Command::Reread { .. }
             | Command::Recheck { .. }
+            | Command::Original { .. }
             // Answered with the whole list ([`Event::Saved`]) or `Failed`; the Slack backend
             // never carries one out.
             | Command::Save { .. } => None,
@@ -101,6 +107,7 @@ impl Command {
                 Some(Write::React { conversation, ts: *ts, name, add: *add })
             }
             Command::Post(post) => Some(Write::Post(post)),
+            Command::Change(change) => Some(Write::Change(change)),
         }
     }
 
@@ -126,6 +133,10 @@ impl Write<'_> {
             Write::Post(Post { target, client, .. }) => {
                 let (target, client) = (target.clone(), *client);
                 Event::Posted(Box::new(Posted { request, target, client, outcome, ts: None }))
+            }
+            Write::Change(MessageChange { target, ts, what, .. }) => {
+                let (target, ts, what) = (target.clone(), *ts, *what);
+                Event::Changed(Box::new(Changed { request, target, ts, what, outcome, why: None }))
             }
         };
         Envelope { generation: request, event }

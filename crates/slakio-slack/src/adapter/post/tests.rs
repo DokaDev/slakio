@@ -6,7 +6,9 @@ use super::*;
 use crate::adapter::serve;
 use crate::governor::{FakeClock, Governor, Limits};
 use crate::request::Endpoints;
-use slakio_core::backend::{BackendHandle, FailKind, RECHECK_PAGES, Rechecked, UNREAD_CONVERSATION, UNREAD_THREAD};
+use slakio_core::backend::{
+    BackendHandle, Command, FailKind, RECHECK_PAGES, Rechecked, UNREAD_CONVERSATION, UNREAD_THREAD,
+};
 use slakio_core::model::{ClientMsgId, ConversationId, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
 use slakio_core::secret::Credentials;

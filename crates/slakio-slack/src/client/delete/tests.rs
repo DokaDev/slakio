@@ -158,10 +158,10 @@ fn a_look_that_no_longer_holds_once_connected_sends_nothing() {
     });
 }
 
-/// What protects other people's messages is a look at the message first: nothing asks for a
-/// deletion without one.
+/// What protects other people's messages is the look the adapter takes first: nothing else may
+/// ask for a deletion.
 #[test]
-fn nothing_names_the_deletion_call_yet() {
+fn only_the_change_module_names_the_deletion_call() {
     fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -185,5 +185,5 @@ fn nothing_names_the_deletion_call_yet() {
         .map(|f| f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"))
         .collect();
     naming.sort_unstable();
-    assert_eq!(naming, ["client/delete.rs", "request.rs", "request/delete.rs"]);
+    assert_eq!(naming, ["adapter/change.rs", "client/delete.rs", "request.rs", "request/delete.rs"]);
 }

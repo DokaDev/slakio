@@ -39,7 +39,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Around { target, .. }
         | Command::Dated { target, .. }
         | Command::Reread { target, .. }
-        | Command::Recheck { target, .. } => Some(target.workspace()),
+        | Command::Recheck { target, .. }
+        | Command::Original { target, .. } => Some(target.workspace()),
         Command::Boot
         | Command::Save { .. }
         | Command::Search { .. }
@@ -51,7 +52,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Groups
         | Command::Names { .. }
         | Command::React { .. }
-        | Command::Post(_) => request.workspace.as_ref(),
+        | Command::Post(_)
+        | Command::Change(_) => request.workspace.as_ref(),
     }
 }
 

@@ -5,7 +5,8 @@
 //! is sent.
 
 use slakio_core::backend::{
-    Backend, Command, Envelope, Event, FailKind, Generation, Live, Page, Post, Posted, Request, WriteOutcome,
+    Backend, Changed, Command, Envelope, Event, FailKind, Generation, Is, Live, MessageChange, NotChanged, Original,
+    Page, Post, Posted, Request, What, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ClientMsgId, ConversationId, Message, Target, Ts, WorkspaceId};
@@ -256,4 +257,76 @@ fn a_reply_sent_to_its_conversation_too_in_demo_is_read_there_and_in_its_thread_
     assert!(matches!(odd.outcome, WriteOutcome::Refused { .. }) && odd.ts.is_none(), "{odd:?}");
     let got = page(&mut demo, 8, &ws, Command::Catchup { target: here, limit: 28 });
     assert!(got.messages.iter().all(|m| m.client_msg_id != Some(odd.client)));
+}
+
+/// What the demo tells unasked before it answers `command`, and that answer.
+fn told(demo: &mut DemoBackend, ws: &WorkspaceId, command: Command) -> (Vec<Live>, Event) {
+    demo.send(Request { id: Generation(1), workspace: Some(ws.clone()), command });
+    let mut live = Vec::new();
+    loop {
+        match demo.poll().expect("answered").event {
+            Event::Live(l) => live.push(*l),
+            answer => return (live, answer),
+        }
+    }
+}
+
+fn original(demo: &mut DemoBackend, target: &Target, ts: Ts) -> (Vec<Live>, Original) {
+    match told(demo, target.workspace(), Command::Original { target: target.clone(), ts }) {
+        (live, Event::Original(o)) => (live, *o),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Read the message at `ts` of `target`, then delete it.
+fn delete(demo: &mut DemoBackend, target: &Target, ts: Ts) -> (Vec<Live>, Changed) {
+    let Is::Found(current) = original(demo, target, ts).1.is else { panic!("not there") };
+    let change = MessageChange { target: target.clone(), ts, basis: current.basis, what: What::Delete };
+    match told(demo, target.workspace(), Command::Change(Box::new(change))) {
+        (live, Event::Changed(c)) => (live, *c),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn deleting_in_demo_takes_the_users_own_messages_only_and_every_read_after_shows_it() {
+    let world = World::demo();
+    let ws = world.snapshot().workspaces[0].id.clone();
+    let me = world.me(&ws).unwrap().clone();
+    let c = world.find(ws.as_str(), "general").unwrap().id.clone();
+    let all = world.history(&c, None, world.message_count(&c)).0;
+    let theirs = all.iter().rev().find(|m| m.user != me && m.system.is_none()).unwrap().ts;
+    let channel = Target::Conversation { workspace: ws.clone(), conversation: c.clone() };
+    let mut demo = DemoBackend::new(world);
+    let own = |demo: &mut DemoBackend, target: &Target, n: u8| {
+        let text = OutgoingText::from_typed(&Typed::new("mine"), Broadcast::Plain).unwrap();
+        let client = ClientMsgId::from_bytes([n; 16]);
+        let post = Command::Post(Box::new(Post { target: target.clone(), text, client, also_channel: false }));
+        let (_, Event::Posted(posted)) = told(demo, &ws, post) else { panic!("posted") };
+        while demo.poll().is_some() {}
+        posted.ts.unwrap()
+    };
+    let (live, ended) = delete(&mut demo, &channel, theirs);
+    assert!(matches!(ended.outcome, WriteOutcome::Refused { .. }) && live.is_empty(), "{ended:?}");
+    assert_eq!(ended.why, Some(NotChanged::NotYours));
+
+    let root = own(&mut demo, &channel, 1);
+    let thread = Target::Thread { workspace: ws.clone(), conversation: c, thread: root };
+    let (one, two) = (own(&mut demo, &thread, 2), own(&mut demo, &thread, 3));
+    let (live, ended) = delete(&mut demo, &thread, one);
+    assert_eq!((ended.outcome, ended.why), (WriteOutcome::Applied, None));
+    assert!(matches!(live[..], [Live::Deleted { thread: Some(t), ts, .. }] if (t, ts) == (root, one)));
+    // Its thread's own message: a placeholder while a reply is left, then nothing.
+    assert_eq!(delete(&mut demo, &channel, root).1.outcome, WriteOutcome::Applied);
+    let (live, left) = original(&mut demo, &channel, root);
+    assert!(left.deleted() && matches!(&left.is, Is::Placeholder(m) if m.thread.unwrap().replies == 1));
+    assert!(matches!(live[..], [Live::Message { changed: true, .. }]));
+    for (target, listed) in [(&channel, (root, true)), (&thread, (two, false))] {
+        let command = Command::History { target: target.clone(), before: None, limit: 28 };
+        let (_, Event::History(page)) = told(&mut demo, &ws, command) else { panic!("a page") };
+        assert_eq!(page.messages.last().map(|m| (m.ts, m.system.is_some())), Some(listed));
+        assert!(page.messages.iter().all(|m| m.ts != one));
+    }
+    assert_eq!(delete(&mut demo, &thread, two).1.outcome, WriteOutcome::Applied);
+    assert!(original(&mut demo, &channel, root).1.is == Is::Gone);
 }

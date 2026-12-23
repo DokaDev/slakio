@@ -46,7 +46,6 @@ impl Client {
     /// Slack deletes whatever the session may delete, for an admin anyone's message: whoever asks
     /// has looked at the message, and `last` says whether that look still holds just before the
     /// request leaves. Only the answer's `ok`, `error`, `channel` and `ts` are read.
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing deletes yet: the look at the message comes first"))]
     pub(crate) async fn delete(&self, call: &DeleteCall, last: Ready<'_>) -> WriteOutcome {
         let sent = self.once(WriteMethod::ChatDelete, call.channel(), |at, ids| prepare_delete(call, at, ids), last);
         let outcome = match sent.await {

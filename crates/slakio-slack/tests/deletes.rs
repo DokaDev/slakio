@@ -3,7 +3,9 @@
 //! it is a placeholder in a page too, `hidden` or not. Events are synthetic, written here.
 
 use serde_json::{Value, json};
-use slakio_core::backend::{BackendHandle, Command, Event, Generation, Live, Page, Request};
+use slakio_core::backend::{
+    BackendHandle, Command, Event, Generation, Is, Live, MessageChange, Page, Request, What, WriteOutcome,
+};
 use slakio_core::model::{System, Target, Ts};
 use slakio_core::secret::Credentials;
 use slakio_fake::{FakeSlack, Fault};
@@ -179,5 +181,52 @@ fn a_deleted_threads_own_message_is_a_placeholder_in_a_page_hidden_or_not() {
         let ts: Vec<Ts> = page.messages.iter().map(|m| m.ts).collect();
         assert_eq!(ts, [Ts(1_700_000_200_000_000), Ts(1_700_000_300_000_000)], "nothing stands for the third");
         assert!(page.messages.iter().all(|m| m.system.as_deref() == Some(&System::Deleted) && m.thread.is_some()));
+    });
+}
+
+/// A deletion Slack confirmed, whose own frame never came: the reply leaves the thread kept from an
+/// earlier read, and the cache and the UI are told as by that frame.
+#[test]
+fn a_reply_deleted_from_here_never_returns_from_a_kept_thread_though_no_frame_came() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        r.fake.set_change_echo(slakio_fake::Echo::Never);
+        r.fake.set_admin(true);
+        let parent = r.target("long-threads");
+        let conv = parent.conversation().clone();
+        let me = r.world.me(parent.workspace()).unwrap().clone();
+        let all = r.world.history(&conv, None, r.world.message_count(&conv)).0;
+        let root = all.into_iter().find(|m| m.thread.is_some_and(|t| t.replies > 1000)).unwrap().ts;
+        let thread = Target::Thread { workspace: parent.workspace().clone(), conversation: conv, thread: root };
+        let newest = r.page(&thread, None).await;
+        let older = r.page(&thread, Some(newest.messages[0].ts)).await;
+        // The world's replies are other people's: this one reads as the user's.
+        let mine = older.messages[50].ts;
+        let reply = json!({"type": "message", "ts": mine.to_string(), "thread_ts": root.to_string(),
+            "user": me.as_str(), "text": "mine"});
+        for _ in 0..2 {
+            r.fake.fail_next("conversations.replies", Fault::Answer(json!({"ok": true, "messages": [reply]})));
+        }
+        let Event::Original(read) = r.ask(Command::Original { target: thread.clone(), ts: mine }).await else {
+            panic!()
+        };
+        let Is::Found(current) = read.is else { panic!("there") };
+        let change = MessageChange { target: thread.clone(), ts: mine, basis: current.basis, what: What::Delete };
+        r.id += 1;
+        let request = Request {
+            id: Generation(r.id),
+            workspace: Some(thread.workspace().clone()),
+            command: Command::Change(Box::new(change)),
+        };
+        r.handle.send(request).unwrap();
+        let told = r.live(|l| matches!(l, Live::Deleted { .. })).await;
+        assert!(matches!(told, Live::Deleted { thread: Some(t), ts, .. } if (t, ts) == (root, mine)));
+        let (id, ended) = r.next().await;
+        assert!(matches!(&ended, Event::Changed(c) if c.outcome == WriteOutcome::Applied), "{ended:?}");
+        assert_eq!(id, Generation(r.id));
+        let asked = r.fake.log().len();
+        let again = r.page(&thread, Some(newest.messages[0].ts)).await;
+        assert_eq!((again.cached_before, r.fake.log().len()), (Page::ALL_KEPT, asked), "served from what was kept");
+        assert!(again.messages.iter().all(|m| m.ts != mine));
     });
 }

@@ -15,10 +15,12 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 mod activity;
+mod change;
 mod post;
 mod sections;
 mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
+pub use change::{Basis, Changed, Current, Is, Kind, MessageChange, NotChanged, Original, What};
 pub use post::{Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked};
 pub use write::{Reacted, UNREAD_CONVERSATION, UNREAD_THREAD, Write, WriteOutcome, refused};
 
@@ -48,8 +50,8 @@ pub struct Capabilities {
     /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that changes
     /// nothing else may still react.
     pub reactions: bool,
-    /// Messages and thread replies can be sent ([`Command::Post`]); without it, one is refused
-    /// before anything is sent. Apart from [`Capabilities::read_only`]: a backend that saves
+    /// Messages and thread replies can be sent ([`Command::Post`]) and the user's own deleted
+    /// ([`Command::Change`]); without it, either is refused before anything is sent. Apart from [`Capabilities::read_only`]: a backend that saves
     /// nothing may still post.
     pub messages: bool,
 }
@@ -138,6 +140,13 @@ pub enum Command {
     /// Slack (never what was kept of a thread), in the background; it never supersedes nor is
     /// superseded, and nothing keeps its answer.
     Recheck { target: Target, oldest: Option<Ts> },
+    /// The message at exactly `ts` of `target` as Slack has it now (a reply in its thread,
+    /// `target` the thread: a conversation does not list one, so it would look gone there): answered
+    /// with [`Event::Original`], or `Failed`. Always asks Slack, as something the user waits for.
+    Original { target: Target, ts: Ts },
+    /// Change a message of the user's own, once, after a look at it ([`MessageChange`]):
+    /// answered with [`Event::Changed`], never `Failed`, and never sent again by the backend.
+    Change(Box<MessageChange>),
 }
 
 /// The most people one [`Command::Names`] asks for.
@@ -357,6 +366,11 @@ pub enum Event {
     Posted(Box<Posted>),
     /// What a [`Command::Recheck`] read ([`Rechecked`]).
     Rechecked(Box<Rechecked>),
+    /// What a [`Command::Original`] read ([`Original`]).
+    Original(Box<Original>),
+    /// How a [`Command::Change`] ended ([`Changed`]). Like a reaction's, its only answer: never
+    /// [`Event::Failed`].
+    Changed(Box<Changed>),
 }
 
 /// What a backend's live updates tell of a workspace.

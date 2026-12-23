@@ -1,12 +1,13 @@
 //! The Slack backend behind a [`BackendHandle`]: a task that owns the [`BackendEnd`], reads the
 //! UI's requests and answers each one exactly once (its event, or `Failed`), never with
 //! silence. A command its capabilities do not allow is refused before anything is sent: a save
-//! always (the backend is read-only), a reaction unless it may react ([`react`]) and a message
-//! unless it may post ([`post`]), and either unless it is for this backend's own workspace and a
-//! conversation read this session (a reply: its thread read this session). A newer
-//! page of a target (`History`, `Around`, `Dated`) supersedes the one of the same target still on its
+//! always (the backend is read-only), a reaction unless it may react ([`react`]), a message
+//! ([`post`]) or a deletion ([`change`]) unless it may post, and each of them unless it is for this
+//! backend's own workspace and a conversation read this session (a reply: its thread read this
+//! session). A newer page of a target (`History`, `Around`, `Dated`) supersedes the one of the same
+//! target still on its
 //! way: that one is cancelled — before it is sent, or by dropping its answer — and answered
-//! `Failed(Busy)`; a catch-up, a message read again to settle a reaction (`Reread`), or a
+//! `Failed(Busy)`; a catch-up, a message read again to settle a reaction (`Reread`) or as it is now ([`original`]), or a
 //! conversation or thread read back to settle a post ([`recheck`]), never cancels nor is
 //! cancelled. Pages of other targets never cancel each other: the panes of a layout opened
 //! again ask for theirs at once, and each gets its own. They all go through the governor, which
@@ -40,7 +41,8 @@ use crate::request::Call;
 use crate::threads::Threads;
 use crate::wire;
 use slakio_core::backend::{
-    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Page, Request, refused,
+    BackendEnd, BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, MessageChange, Page, Post,
+    Request, Write, refused,
 };
 use slakio_core::model::{ConversationId, Message, Target, Ts, UserId};
 use slakio_core::outgoing::Mentionable;
@@ -77,7 +79,9 @@ pub const PREVIEWS_MAX: usize = 4;
 /// What the backend can do: read, react and post; it never saves.
 pub const CAPABILITIES: Capabilities = Capabilities { demo: false, read_only: true, reactions: true, messages: true };
 
+mod change;
 mod files;
+mod original;
 mod pages;
 mod post;
 mod react;
@@ -248,7 +252,15 @@ fn unsendable(caps: Capabilities, client: &Client, session: &Session, request: &
     if matches!(request.command, Command::Save { .. }) {
         return Some("");
     }
-    react::unsendable(caps, client, session, request).or_else(|| post::unsendable(client, session, request))
+    if let Some(why) = react::unsendable(caps, client, session, request) {
+        return Some(why);
+    }
+    match request.command.write() {
+        None | Some(Write::React { .. }) => None,
+        Some(Write::Post(Post { target, .. }) | Write::Change(MessageChange { target, .. })) => {
+            post::unsendable(client, session, request, target)
+        }
+    }
 }
 
 async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, caps: Capabilities) {
@@ -329,6 +341,8 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             }
             Command::Post(post) => post::spawn(&mut tasks, client, tx, id, *post),
             Command::Recheck { target, oldest } => recheck::spawn(&mut tasks, (client, ctx), tx, id, (target, oldest)),
+            Command::Original { target, ts } => original::spawn(&mut tasks, (client, ctx), tx, id, (target, ts)),
+            Command::Change(change) => change::spawn(&mut tasks, (client, ctx), tx, id, *change),
             // Refused before it came here ([`unsendable`]).
             Command::Save { .. } => {}
         }
