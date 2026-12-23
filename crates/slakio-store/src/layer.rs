@@ -15,6 +15,9 @@
 //!   snapshot; a boot answer that does not know them keeps the sections kept before.
 //! - A reaction added or removed live (`Live::Reaction`) is kept in its message's rows, and
 //!   applied again to a page of its conversation that was asked before it came ([`kept`]).
+//! - A message deleted or changed live (`Live::Deleted`, `Live::Message` with `changed`) is so in
+//!   every row of it and in the items saved of it, in the boot answer kept for the sections too,
+//!   and in a page of its conversation that was asked before it came.
 //! - The people kept from earlier runs whom the boot answer does not list are handed on once a run
 //!   (`Live::Kept`), when the backend has both booted and answered some messages, whichever came
 //!   first (the tab the last run left open is often answered before the boot): they are for writing
@@ -31,10 +34,11 @@
 
 mod kept;
 
-use crate::cache::Cache;
+use crate::cache::{Cache, Changed};
 use slakio_core::backend::{
     BackendEnd, BackendHandle, Command, Envelope, Event, Generation, Live, Page, Request, Snapshot,
 };
+use slakio_core::change::Change;
 use slakio_core::fault::Fault;
 use slakio_core::model::{Target, Ts, User, WorkspaceId};
 use std::collections::HashMap;
@@ -108,7 +112,8 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
     let (mut pages, mut booted, mut due) = (0u32, false, false);
     // Some messages were answered; the people kept were handed on.
     let (mut read, mut handed) = (false, false);
-    // The newest request handed on, and the live reactions a page on its way may be missing.
+    // The newest request handed on, and the live reactions and changes a page on its way may be
+    // missing.
     let (mut latest, mut reactions) = (Generation::default(), kept::Kept::default());
     // The workspace's last boot answer as kept: Slack's sections that follow it are kept in it.
     let mut last: Option<Snapshot> = None;
@@ -156,6 +161,9 @@ async fn run(mut end: BackendEnd, mut inner: BackendHandle, front: Front) {
                         if let Some(r) = keep_live(&front, &mut last, live) {
                             reactions.keep(latest, r, &asked);
                         }
+                        if let Some(c) = keep_change(&front, &mut last, live) {
+                            reactions.keep_change(latest, (c.conversation, c.change), &asked);
+                        }
                     }
                     _ => {}
                 }
@@ -201,6 +209,27 @@ fn keep_live(front: &Front, last: &mut Option<Snapshot>, live: &Live) -> Option<
         _ => {}
     }
     None
+}
+
+/// Keep what `live` tells became of a message of `front`'s workspace, in the boot answer `last` kept
+/// too; given back for the pages on their way.
+fn keep_change(front: &Front, last: &mut Option<Snapshot>, live: &Live) -> Option<Changed> {
+    let (workspace, conversation, change) = match live {
+        Live::Deleted { workspace, conversation, ts, .. } => (workspace, conversation, Change::Gone(*ts)),
+        Live::Message { workspace, conversation, changed: true, message, .. } => {
+            (workspace, conversation, Change::Copy(Box::new(message.clone())))
+        }
+        _ => return None,
+    };
+    if *workspace != front.workspace {
+        return None;
+    }
+    if let Some(s) = last {
+        s.changed(workspace, conversation, &change);
+    }
+    let changed = Changed { workspace: workspace.clone(), conversation: conversation.clone(), change };
+    front.cache.put_change(changed.clone());
+    Some(changed)
 }
 
 /// The people kept of `workspace`, once read, handed on to the UI when there are any.

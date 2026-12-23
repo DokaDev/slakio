@@ -300,7 +300,7 @@ fn a_live_reaction_looks_only_through_its_conversation_s_places() {
     let store = writer("msg-reacted-plan");
     let plan: Vec<String> = store
         .conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {REACTED_ROWS}"))
+        .prepare(&format!("EXPLAIN QUERY PLAN SELECT reactions FROM messages WHERE {ITS_ROWS}"))
         .unwrap()
         .query_map(params!["T1", "C1", 1], |r| r.get::<_, String>(3))
         .unwrap()

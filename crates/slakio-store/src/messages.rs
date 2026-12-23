@@ -4,7 +4,8 @@
 //! A page is the truth for the span of time it covers: from its oldest message (or the start of
 //! the conversation, when it is complete) to the time it was asked before (or now, for the
 //! newest). What the cache held in that span and the page no longer has (deleted since) goes;
-//! an edited message is replaced. A conversation's time of last use (`seen`) is what ages it out
+//! an edited message is replaced, and its old text leaves the disk ([`crate::changed`]). A
+//! conversation's time of last use (`seen`) is what ages it out
 //! ([`crate::prune`]).
 //!
 //! A reaction added or removed live changes the kept rows of its message in place
@@ -14,6 +15,7 @@
 //! own message's time, as Slack spells it; a Slack id has no `:`, so no conversation is named
 //! so): its pages, its time of last use and the caps are its own.
 
+use crate::changed::ITS_ROWS;
 use crate::codec::{count, int, pack, uint, unpack};
 use crate::db::Store;
 use crate::snapshot::{put_user, user};
@@ -25,7 +27,7 @@ use slakio_core::model::{
 };
 use slakio_core::sanitize::Remote;
 
-fn reactions(rs: &[Reaction]) -> String {
+pub(crate) fn reactions(rs: &[Reaction]) -> String {
     let parts: Vec<String> = rs
         .iter()
         .flat_map(|r| [r.name.unsanitized().to_string(), r.count.to_string(), u8::from(r.mine).to_string()])
@@ -71,7 +73,7 @@ fn with_users(rs: &mut [Reaction], text: &str) {
 }
 
 /// The files of a message: five parts each (id, name, kind, size or empty, address or empty).
-fn files(fs: &[File]) -> String {
+pub(crate) fn files(fs: &[File]) -> String {
     let parts: Vec<String> = fs
         .iter()
         .flat_map(|f| {
@@ -88,7 +90,7 @@ fn files(fs: &[File]) -> String {
 }
 
 /// The thumbnails of a message's files: one part each, in their order (empty for none).
-fn thumbs(fs: &[File]) -> String {
+pub(crate) fn thumbs(fs: &[File]) -> String {
     if fs.iter().all(|f| f.thumb.is_none()) {
         return String::new();
     }
@@ -126,7 +128,7 @@ fn unfiles(text: &str, thumbs: &str) -> rusqlite::Result<Vec<File>> {
 
 /// What a message tells as Slack's notice: its kind's code, then the texts it carries; empty
 /// for a message someone wrote.
-fn system(s: Option<&System>) -> String {
+pub(crate) fn system(s: Option<&System>) -> String {
     let parts: Vec<&str> = match s {
         None => return String::new(),
         Some(System::Joined) => vec!["join"],
@@ -204,29 +206,31 @@ pub(crate) fn place(target: &Target) -> (&str, String) {
     }
 }
 
-/// The rows of the message at `?3` of conversation `?2` in workspace `?1`: in the conversation,
-/// and in any thread of it (`<conversation>:<thread>`, which sorts before `<conversation>;`), so
-/// the key narrows the search to those places.
-const REACTED_ROWS: &str = "SELECT conversation, reactions, reaction_users FROM messages
-     WHERE workspace = ?1 AND conversation >= ?2 AND conversation < ?2 || ';' AND ts = ?3
-         AND (conversation = ?2 OR substr(conversation, 1, length(?2) + 1) = ?2 || ':')";
-
 impl Store {
     /// Keep `page`, the answer to a request for the messages of its target older than `before`
-    /// (the newest: `None`), seen at `now` (seconds since the Unix epoch). The writer only.
-    pub fn put_page(&mut self, page: &Page, before: Option<Ts>, now: u64) -> rusqlite::Result<()> {
+    /// (the newest: `None`), seen at `now` (seconds since the Unix epoch). `true` when a text that
+    /// was kept is no longer: a message the page lacks, or has another text for. The writer only.
+    pub fn put_page(&mut self, page: &Page, before: Option<Ts>, now: u64) -> rusqlite::Result<bool> {
         let (ws, conv) = place(&page.target);
         if self.read_only() {
-            return Ok(());
+            return Ok(false);
         }
         let tx = self.conn.transaction()?;
+        let mut went: Vec<(String, String)> = Vec::new();
         let from = if page.complete { Some(0) } else { page.messages.iter().map(|m| m.ts.0).min() };
         if let Some(from) = from {
-            let to = before.map_or(Ok(i64::MAX), |b| int(b.0))?;
-            tx.execute(
-                "DELETE FROM messages WHERE workspace = ?1 AND conversation = ?2 AND ts >= ?3 AND ts < ?4",
-                params![ws, conv, int(from)?, to],
-            )?;
+            let span = params![ws, conv, int(from)?, before.map_or(Ok(i64::MAX), |b| int(b.0))?];
+            const SPAN: &str = "FROM messages WHERE workspace = ?1 AND conversation = ?2 AND ts >= ?3 AND ts < ?4";
+            let mut st = tx.prepare(&format!("SELECT ts, user, text {SPAN}"))?;
+            let mut rows = st.query(span)?;
+            while let Some(r) = rows.next()? {
+                let (ts, text) = (Ts(uint(r.get(0)?)?), r.get_ref(2)?.as_str()?);
+                if !page.messages.iter().any(|m| m.ts == ts && m.text.unsanitized() == text) {
+                    went.push((r.get(1)?, text.to_string()));
+                }
+            }
+            drop(rows);
+            tx.execute(&format!("DELETE {SPAN}"), span)?;
         }
         for m in &page.messages {
             tx.execute(
@@ -261,7 +265,11 @@ impl Store {
              ON CONFLICT (workspace, conversation) DO UPDATE SET at = MAX(at, ?3)",
             params![ws, conv, int(now)?],
         )?;
-        tx.commit()
+        tx.commit()?;
+        for (user, text) in &went {
+            self.went.add(user, text);
+        }
+        Ok(!went.is_empty())
     }
 
     /// `user` (the user themself when `me`) added (`added`) or removed reaction `name` on the
@@ -281,7 +289,7 @@ impl Store {
         }
         let tx = self.conn.transaction()?;
         let rows: Vec<(String, String, String)> = tx
-            .prepare(REACTED_ROWS)?
+            .prepare(&format!("SELECT conversation, reactions, reaction_users FROM messages WHERE {ITS_ROWS}"))?
             .query_map(params![ws, conversation, int(ts.0)?], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         for (place, kept, users) in rows {

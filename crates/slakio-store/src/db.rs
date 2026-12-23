@@ -19,6 +19,7 @@
 //! other failure (a directory that cannot be made, a full disk) is a fault: the app runs without
 //! the cache and says so, and the file is left as it is.
 
+use crate::residue::Went;
 use crate::schema::{self, MIGRATIONS, Schema};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use slakio_core::fault::Fault;
@@ -37,6 +38,8 @@ const LOCK: &str = "cache.lock";
 const OWNER: &str = "owner:";
 /// SQLite's files beside the database.
 const SIDE: [&str; 2] = ["-wal", "-shm"];
+/// How long a statement waits for another slakio's to end.
+pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(2);
 /// How long a held writer's lock is tried again before the cache is opened read-only.
 pub const LOCK_WAIT: Duration = Duration::from_millis(50);
 /// The pause between two tries.
@@ -45,6 +48,12 @@ const LOCK_STEP: Duration = Duration::from_millis(5);
 /// The cache, open.
 pub struct Store {
     pub(crate) conn: Connection,
+    /// The database's file as the writer reads it past SQLite ([`crate::residue`]): opened before
+    /// the connection and closed after it (a file closed while SQLite has it open would take
+    /// SQLite's locks on it away). `None`: read-only.
+    pub(crate) file: Option<File>,
+    /// The texts that went since the write-ahead log was last emptied.
+    pub(crate) went: Went,
     dir: PathBuf,
     /// Held while this process writes the cache (`None`: read-only).
     lock: Option<File>,
@@ -105,18 +114,21 @@ impl Store {
         let path = dir.join(FILE);
         if !locked(&lock, wait).map_err(|e| OpenError::Failed(io_fault(&e, &lock_path)))? {
             let conn = open_read_only(&path).ok_or(OpenError::InUse)?;
-            let store = Store { conn, dir: dir.to_path_buf(), lock: None, owners: Vec::new() };
+            let (dir, went) = (dir.to_path_buf(), Went::default());
+            let store = Store { conn, file: None, went, dir, lock: None, owners: Vec::new() };
             return Ok(Opened { store, rebuilt: false });
         }
-        let (conn, rebuilt) = match open_writer(&path) {
-            Ok(conn) => (conn, false),
+        let ((file, conn), rebuilt) = match open_writer(&path) {
+            Ok(opened) => (opened, false),
             Err(Unusable::Damaged) => {
                 remove_files(dir).map_err(OpenError::Failed)?;
                 (open_writer(&path).map_err(Unusable::into_fault).map_err(OpenError::Failed)?, true)
             }
             Err(Unusable::Fault(f)) => return Err(OpenError::Failed(f)),
         };
-        Ok(Opened { store: Store { conn, dir: dir.to_path_buf(), lock: Some(lock), owners: Vec::new() }, rebuilt })
+        let (dir, went) = (dir.to_path_buf(), Went::default());
+        let store = Store { conn, file: Some(file), went, dir, lock: Some(lock), owners: Vec::new() };
+        Ok(Opened { store, rebuilt })
     }
 
     /// Another process writes the cache: this one only reads it.
@@ -182,8 +194,10 @@ impl Store {
         }
         let gone = std::mem::replace(&mut self.conn, Connection::open_in_memory().map_err(|e| fault(&e))?);
         drop(gone);
+        (self.file, self.went) = (None, Went::default());
         remove_files(&self.dir)?;
-        self.conn = open_writer(&self.dir.join(FILE)).map_err(Unusable::into_fault)?;
+        let (file, conn) = open_writer(&self.dir.join(FILE)).map_err(Unusable::into_fault)?;
+        (self.file, self.conn) = (Some(file), conn);
         for (team, user) in &self.owners {
             self.set_meta(&format!("{OWNER}{team}"), user)?;
         }
@@ -248,15 +262,17 @@ fn locked(lock: &File, wait: Duration) -> std::io::Result<bool> {
     }
 }
 
-/// The database at `path` for writing, at the current schema.
-fn open_writer(path: &Path) -> Result<Connection, Unusable> {
-    private_file(path).map_err(|e| Unusable::Fault(io_fault(&e, path)))?;
+/// The database at `path` for writing, at the current schema, and its file.
+fn open_writer(path: &Path) -> Result<(File, Connection), Unusable> {
+    let file = private_file(path).map_err(|e| Unusable::Fault(io_fault(&e, path)))?;
     for side in SIDE {
         let p = side_path(path, side);
         private_side(&p).map_err(|e| Unusable::Fault(io_fault(&e, &p)))?;
     }
     let mut conn = Connection::open(path).map_err(|e| sql(&e))?;
-    conn.busy_timeout(Duration::from_secs(2)).map_err(|e| sql(&e))?;
+    conn.busy_timeout(BUSY_WAIT).map_err(|e| sql(&e))?;
+    // What is deleted is written over with zeros ([`crate::changed`]).
+    conn.pragma_update(None, "secure_delete", "ON").map_err(|e| sql(&e))?;
     // On a new file only (it takes effect before the first table): deleted rows give their
     // pages back to the file system when asked (`PRAGMA incremental_vacuum` after a prune).
     conn.pragma_update(None, "auto_vacuum", "INCREMENTAL").map_err(|e| sql(&e))?;
@@ -265,7 +281,7 @@ fn open_writer(path: &Path) -> Result<Connection, Unusable> {
     wal(&mode).map_err(Unusable::Fault)?;
     conn.pragma_update(None, "synchronous", "NORMAL").map_err(|e| sql(&e))?;
     match schema::migrate(&mut conn, MIGRATIONS) {
-        Ok(Schema::Current) => Ok(conn),
+        Ok(Schema::Current) => Ok((file, conn)),
         Ok(Schema::Newer(_)) => Err(Unusable::Damaged),
         Err(e) => Err(sql(&e)),
     }
@@ -289,7 +305,7 @@ fn open_read_only(path: &Path) -> Option<Connection> {
     }
     let conn =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
-    conn.busy_timeout(Duration::from_secs(2)).ok()?;
+    conn.busy_timeout(BUSY_WAIT).ok()?;
     (schema::version(&conn).ok()? as usize == MIGRATIONS.len()).then_some(conn)
 }
 

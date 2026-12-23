@@ -16,12 +16,14 @@
 
 pub mod backup;
 pub mod cache;
+mod changed;
 mod codec;
 pub mod db;
 pub mod layer;
 pub mod messages;
 pub mod people;
 pub mod prune;
+mod residue;
 pub mod schema;
 pub mod snapshot;
 
