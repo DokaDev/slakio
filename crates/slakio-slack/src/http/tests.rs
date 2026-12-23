@@ -24,13 +24,13 @@ fn a_workspace_reaches_its_own_host_and_the_edge_cache_only() {
             "http://example.slack.com/api/client.counts",
             "https://example.slack.com.evil.test/api/x",
         ] {
-            assert_eq!(exchange(&endpoints, &prepared(url)).await, Err(ONLY_SLACK), "{url}");
+            assert_eq!(send(&endpoints, &prepared(url)).await, Err(ONLY_SLACK), "{url}");
         }
         assert!(Endpoints::workspace("app.slack.com").is_none());
         assert!(Endpoints::workspace("example.com").is_none());
         // A local server is reached by its own address only.
         let local = Endpoints::local("127.0.0.1:9".parse().unwrap()).unwrap();
-        assert_eq!(exchange(&local, &prepared("http://127.0.0.2:9/api/x")).await, Err(ONLY_LOCAL));
+        assert_eq!(send(&local, &prepared("http://127.0.0.2:9/api/x")).await, Err(ONLY_LOCAL));
     });
 }
 
@@ -92,8 +92,43 @@ fn a_request_goes_over_tls_to_a_trusted_server() {
     rt().block_on(async {
         let (addr, cert) = tls_server("example.slack.com").await;
         let tcp = TcpStream::connect(addr).await.unwrap();
-        let raw = over_tls(tcp, "example.slack.com", client_config(Some(cert)), "/api/x", &prepared("")).await.unwrap();
+        let raw = over_tls(tcp, "example.slack.com", client_config(Some(cert)), "/api/x", (&prepared(""), &|| Ok(())))
+            .await
+            .unwrap();
         assert_eq!((raw.status, raw.body.as_slice()), (200, br#"{"ok":true}"#.as_slice()));
+    });
+}
+
+/// Connecting may take long: whether the request may still leave is asked after it, once, and a no
+/// is the error as it is.
+#[test]
+fn a_request_no_longer_ready_once_connected_is_not_written() {
+    rt().block_on(async {
+        let (addr, cert) = tls_server("example.slack.com").await;
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let no = SlackError::Offline { why: "not any more" };
+        let ready = || {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(no.clone())
+        };
+        let prepared = prepared("");
+        let sent = over_tls(tcp, "example.slack.com", client_config(Some(cert)), "/api/x", (&prepared, &ready)).await;
+        assert_eq!((sent.unwrap_err(), asked.into_inner()), (no.clone(), 1));
+        // Over plain HTTP the server sees a connection and not one byte.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let endpoints = Endpoints::local(addr).unwrap();
+        let prepared = Prepared::forged(&format!("http://{addr}/api/chat.postMessage"));
+        let refuses = || Err(no.clone());
+        let seen = async {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).await.unwrap();
+            got
+        };
+        let (sent, seen) = tokio::join!(send_if(&endpoints, &prepared, &refuses), seen);
+        assert_eq!((sent.unwrap_err(), seen), (no.clone(), Vec::new()));
     });
 }
 
@@ -102,13 +137,16 @@ fn a_server_without_a_trusted_certificate_gets_nothing() {
     rt().block_on(async {
         let (addr, _) = tls_server("example.slack.com").await;
         let tcp = TcpStream::connect(addr).await.unwrap();
-        let e = over_tls(tcp, "example.slack.com", client_config(None), "/api/x", &prepared("")).await.unwrap_err();
+        let e = over_tls(tcp, "example.slack.com", client_config(None), "/api/x", (&prepared(""), &|| Ok(())))
+            .await
+            .unwrap_err();
         assert_eq!(e, net("the secure connection failed"));
         // A certificate for another name is not trusted for this one either.
         let (addr, cert) = tls_server("other.slack.com").await;
         let tcp = TcpStream::connect(addr).await.unwrap();
-        let e =
-            over_tls(tcp, "example.slack.com", client_config(Some(cert)), "/api/x", &prepared("")).await.unwrap_err();
+        let e = over_tls(tcp, "example.slack.com", client_config(Some(cert)), "/api/x", (&prepared(""), &|| Ok(())))
+            .await
+            .unwrap_err();
         assert_eq!(e, net("the secure connection failed"));
     });
 }
@@ -158,7 +196,7 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
             // Bounded: a path let through would connect and wait for an answer that never comes.
             let e = tokio::time::timeout(
                 Duration::from_secs(2),
-                exchange(&local, &prepared(&format!("http://{addr}{path}?_x_num_retries=0"))),
+                send(&local, &prepared(&format!("http://{addr}{path}?_x_num_retries=0"))),
             )
             .await
             .unwrap_or_else(|_| panic!("{path}: let through, it connected"));
@@ -190,25 +228,27 @@ fn a_forged_prepared_with_a_path_off_the_allowlist_is_refused_before_connecting(
         // An allowed path does connect.
         let accept = tokio::spawn(async move { listener.accept().await.is_ok() });
         let write = prepared(&format!("http://{addr}/api/reactions.add?_x_num_retries=0"));
-        let _ = tokio::time::timeout(Duration::from_secs(2), exchange(&local, &write)).await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), send(&local, &write)).await;
         let accepted = tokio::time::timeout(Duration::from_secs(2), accept).await;
         assert!(accepted.expect("connected in time").unwrap(), "the allowlist goes through");
     });
 }
 
 #[test]
-fn chat_post_message_is_accepted_only_on_the_api_host_and_never_without_a_team() {
-    assert_eq!(allowed("/api/chat.postMessage?_x_id=1", true, false), Ok(()));
-    for (path, api, edge) in [
-        ("/api/chat.postMessage", false, true),
-        ("/api/chat.postMessage", false, false),
-        ("/cache/T1/chat.postMessage", false, true),
-        ("/cache/T1/chat.postMessage", true, true),
-        ("/api/chat.postMessage/", true, false),
-        ("/api/chat.PostMessage", true, false),
-        ("/api/chat.postMessage/../reactions.add", true, false),
-    ] {
-        assert!(matches!(allowed(path, api, edge), Err(SlackError::NotAllowed { .. })), "{path} {api} {edge}");
+fn a_message_write_is_accepted_only_on_the_api_host_and_never_without_a_team() {
+    for name in ["chat.postMessage"] {
+        assert_eq!(allowed(&format!("/api/{name}?_x_id=1"), true, false), Ok(()));
+        for (path, api, edge) in [
+            (format!("/api/{name}"), false, true),
+            (format!("/api/{name}"), false, false),
+            (format!("/cache/T1/{name}"), false, true),
+            (format!("/cache/T1/{name}"), true, true),
+            (format!("/api/{name}/"), true, false),
+            (format!("/api/{}", name.replace("chat", "Chat")), true, false),
+            (format!("/api/{name}/../reactions.add"), true, false),
+        ] {
+            assert!(matches!(allowed(&path, api, edge), Err(SlackError::NotAllowed { .. })), "{path} {api} {edge}");
+        }
     }
-    // Without a team a post is never built: `request::post::tests`.
+    // Without a team neither is ever built: `request::tests`.
 }

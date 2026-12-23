@@ -5,15 +5,14 @@
 //! document might follow a stored message, and a wrong "refused" invites a duplicate. Nothing here
 //! ever sends a post again by itself.
 
-use super::{Client, now_ms};
+use super::Client;
+use super::once::Stopped;
 use crate::error::SlackError;
-use crate::governor::PostPlace;
 use crate::method::WriteMethod;
-use crate::request::{At, Ids, Os, PostCall, prepare_post};
+use crate::request::{PostCall, prepare_post};
 use crate::response::{NOT_JSON, Raw, api_error, retry_after};
 use serde_json::Value;
 use slakio_core::model::Ts;
-use std::sync::PoisonError;
 
 /// How a post ended. Its `Debug` print says whether the message was placed, never its `ts`.
 #[derive(Clone, PartialEq, Eq)]
@@ -76,59 +75,17 @@ pub const REFUSED: &[&str] = &[
 ];
 
 impl Client {
-    /// Post `call`, at most once and never again by itself: past the sign-in, the governor's write
-    /// rails for a post to this team's conversation (its windows, and the spacing that may make it
-    /// wait), and a last look after that wait: writes still open for posts, still signed in, the
-    /// network on, and the same team. Only the answer's `ok`, `error`, `ts` and `channel` are read.
+    /// Post `call`, at most once and never again by itself: ([`Client::once`]; the spacing of
+    /// its conversation may make it wait). Only the answer's `ok`, `error`, `ts` and `channel` are read.
     /// A rate limit pauses every write; an answer of the `Auth` kind signs the client out.
     pub async fn post(&self, call: &PostCall) -> PostOutcome {
-        if let Err(e) = self.still_signed_in() {
-            return PostOutcome::Refused(e);
-        }
-        let Some(team) = self.team() else {
-            return PostOutcome::Refused(SlackError::Offline { why: "a write needs a signed-in workspace" });
+        let method = WriteMethod::ChatPostMessage;
+        let sent = self.once(method, call.channel(), |at, ids| prepare_post(call, at, ids), &|| Ok(()));
+        let outcome = match sent.await {
+            Ok(raw) => outcome(&raw, call),
+            Err(Stopped::Unsent(e)) => PostOutcome::Refused(e),
+            Err(Stopped::Lost(e)) => PostOutcome::Unknown(e),
         };
-        let place = PostPlace { team: &team, conversation: call.channel() };
-        let _slot = match self.governor.admit_write(&self.lane, WriteMethod::ChatPostMessage, Some(place)).await {
-            Ok(slot) => slot,
-            Err(e) => return PostOutcome::Refused(e),
-        };
-        let prepared = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let (session, ids) = &mut *state;
-            let ids: &mut dyn Ids = ids;
-            let (credentials, endpoints) = (&self.credentials, &self.endpoints);
-            let at = At { credentials, session, endpoints, now_ms: now_ms(), os: Os::current() };
-            prepare_post(call, &at, ids)
-        };
-        let prepared = match prepared {
-            Ok(p) => p,
-            Err(e) => return PostOutcome::Refused(e),
-        };
-        // The last look, after the wait for the conversation's turn.
-        if let Err(e) = self.governor.writes_open(WriteMethod::ChatPostMessage).and_then(|()| self.still_signed_in()) {
-            return PostOutcome::Refused(e);
-        }
-        if !self.governor.is_on() {
-            return PostOutcome::Refused(SlackError::Offline { why: "the network was switched off" });
-        }
-        if self.team().as_deref() != Some(team.as_str()) {
-            return PostOutcome::Refused(SlackError::Offline { why: "the workspace changed before sending" });
-        }
-        let raw = tokio::select! {
-            biased;
-            () = self.governor.stopped() => {
-                return PostOutcome::Unknown(SlackError::Offline { why: "the network was switched off while sending" });
-            }
-            raw = crate::http::send(&self.endpoints, &prepared) => raw,
-        };
-        let raw = match raw {
-            Ok(raw) => raw,
-            // Refused by the wire's own rails, or the server not reached: nothing left.
-            Err(e) if e.sent_nothing() => return PostOutcome::Refused(e),
-            Err(e) => return PostOutcome::Unknown(e),
-        };
-        let outcome = outcome(&raw, call);
         match &outcome {
             PostOutcome::Refused(SlackError::RateLimited { retry_after }) => self.governor.pause_writes(*retry_after),
             PostOutcome::Refused(SlackError::Auth { .. }) => self.sign_out(),

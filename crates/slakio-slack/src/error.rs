@@ -41,13 +41,6 @@ pub enum SlackError {
 }
 
 impl SlackError {
-    /// Nothing of the request left this machine (an error of sending it, before it was written):
-    /// refused by the allowlist or the address rules, or the server could not be reached. A write
-    /// that ends so was not sent, so it is refused, never unknown.
-    pub(crate) fn sent_nothing(&self) -> bool {
-        matches!(self, SlackError::NotAllowed { .. } | SlackError::Offline { .. } | SlackError::Unreached { .. })
-    }
-
     /// The core's words for it.
     pub fn kind(&self) -> FailKind {
         match self {

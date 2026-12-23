@@ -305,6 +305,10 @@ impl WriteCall {
     pub(crate) fn method(&self) -> WriteMethod {
         self.method
     }
+
+    pub(crate) fn channel(&self) -> &ConversationId {
+        &self.channel
+    }
 }
 
 impl std::fmt::Debug for WriteCall {
