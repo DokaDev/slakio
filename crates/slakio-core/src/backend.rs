@@ -20,7 +20,7 @@ mod sections;
 mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
 pub use post::{Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked};
-pub use write::{Reacted, UNREAD_CONVERSATION, UNREAD_THREAD, WriteOutcome, refused};
+pub use write::{Reacted, UNREAD_CONVERSATION, UNREAD_THREAD, Write, WriteOutcome, refused};
 
 /// Which request an event answers. The UI bumps it for every new request of the same kind and
 /// drops events of an older one.
@@ -138,31 +138,6 @@ pub enum Command {
     /// Slack (never what was kept of a thread), in the background; it never supersedes nor is
     /// superseded, and nothing keeps its answer.
     Recheck { target: Target, oldest: Option<Ts> },
-}
-
-impl Command {
-    /// The command asks the backend to change something (a read-only backend refuses it). Every
-    /// command is named here, so a new one is classified when it is added.
-    pub fn changes(&self) -> bool {
-        match self {
-            Command::Boot
-            | Command::History { .. }
-            | Command::Catchup { .. }
-            | Command::Around { .. }
-            | Command::Dated { .. }
-            | Command::Search { .. }
-            | Command::Activity { .. }
-            | Command::Download { .. }
-            | Command::Cancel { .. }
-            | Command::Image { .. }
-            | Command::Emoji
-            | Command::Groups
-            | Command::Names { .. }
-            | Command::Reread { .. }
-            | Command::Recheck { .. } => false,
-            Command::Save { .. } | Command::React { .. } | Command::Post(_) => true,
-        }
-    }
 }
 
 /// The most people one [`Command::Names`] asks for.
