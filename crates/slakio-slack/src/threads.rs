@@ -13,7 +13,9 @@
 //!
 //! A message deleted or changed since ([`Threads::changed`]) is so in every thread kept, and in one
 //! being read then, once it is read: a page served from what is kept never brings it back. A
-//! thread whose own message is deleted is no longer kept.
+//! thread whose own message is deleted is no longer kept. What happened while live updates were
+//! lost is not known: once they are back every kept thread is forgotten ([`Threads::forget`]), and
+//! read again when it is next asked for, never before.
 //!
 //! A thread longer than [`CALLS`] × [`BATCH`] replies, or one Slack answers with more to come but
 //! no way on, is read only in part ("cut"): its "newest" page is the last one read, not the
@@ -80,6 +82,8 @@ struct Kept {
 #[derive(Debug, Default)]
 struct Readings {
     last: u64,
+    /// Those up to this one began before live updates were lost: what they read is not kept.
+    stale: u64,
     open: Vec<(Generation, String)>,
     changes: HashMap<String, Changes<Message>>,
 }
@@ -176,21 +180,40 @@ impl Threads {
                 Ok(Some((from, old))) => Read::From(from, old, self.begin(&mut kept, channel)),
             }
         };
-        let cached_before = match read_first {
-            Read::Kept => slakio_core::backend::Page::ALL_KEPT,
+        let (cached_before, read) = match read_first {
+            Read::Kept => (slakio_core::backend::Page::ALL_KEPT, None),
             Read::Whole(reading) => {
                 let walked = walk(client, me, channel, thread, None, priority).await?;
                 self.keep(key.clone(), walked, Some(reading.id));
-                None
+                (None, Some(reading.id))
             }
             Read::From(from, old, reading) => {
                 let new = walk(client, me, channel, thread, Some(from), priority).await?;
                 self.keep(key.clone(), merged(old, new, from), Some(reading.id));
-                Some(from)
+                (Some(from), Some(reading.id))
             }
         };
         let (messages, start, bots, cut) = self.slice(&key, before, limit);
+        if let Some(id) = read {
+            self.drop_stale(&key, id);
+        }
         Ok((messages, start, bots, cut, cached_before))
+    }
+
+    /// Live updates came back after they were lost: no thread is kept any more, nor will what is
+    /// being read now be.
+    pub(crate) fn forget(&self) {
+        let mut kept = self.lock();
+        (kept.map, kept.order, kept.bytes) = (HashMap::new(), VecDeque::new(), 0);
+        kept.readings.stale = kept.readings.last;
+    }
+
+    /// Thread `key`, as reading `id` read it, is not kept when live updates were lost meanwhile.
+    fn drop_stale(&self, key: &Key, id: Generation) {
+        let mut kept = self.lock();
+        if id.0 <= kept.readings.stale {
+            Kept::drop(&mut kept, key);
+        }
     }
 
     /// A reading of a thread of `channel` begins.

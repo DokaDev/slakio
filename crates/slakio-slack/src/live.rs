@@ -439,6 +439,7 @@ async fn connection(
             Frame::Hello if hello.is_none() => {
                 hello = Some(Instant::now());
                 if catch_up {
+                    ctx.threads.forget();
                     tokio::spawn(recount(Arc::clone(client), ws.clone(), out.clone()));
                 }
                 Live::Connection { workspace: ws.clone(), state: Connection::Connected { catch_up } }

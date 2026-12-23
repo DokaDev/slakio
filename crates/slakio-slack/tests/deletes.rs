@@ -117,6 +117,46 @@ fn a_deleted_reply_never_returns_from_a_kept_thread() {
     });
 }
 
+/// What was deleted while live updates were lost is learnt by reading again: a long thread kept
+/// from before is not served once they are back, and nothing is read until it is asked for.
+#[test]
+fn a_reply_deleted_while_the_connection_was_lost_never_returns() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let parent = r.target("long-threads");
+        let root = Ts(1_700_000_000_000_000);
+        let thread = Target::Thread {
+            workspace: parent.workspace().clone(),
+            conversation: parent.conversation().clone(),
+            thread: root,
+        };
+        // Slack's answer: `n` replies, but those of `gone`.
+        let slack = |gone: &[u64]| {
+            let one = |i: u64| {
+                json!({"type": "message", "user": "UDEMOA001", "text": format!("reply {i}"),
+                "ts": Ts(root.0 + i * 1_000_000).to_string(), "thread_ts": root.to_string()})
+            };
+            let messages: Vec<Value> = (0..=250).filter(|i| !gone.contains(i)).map(one).collect();
+            Fault::Answer(json!({"ok": true, "has_more": false, "messages": messages}))
+        };
+        let gone = Ts(root.0 + 240_000_000);
+        r.fake.fail_next("conversations.replies", slack(&[]));
+        assert!(r.page(&thread, None).await.messages.iter().any(|m| m.ts == gone));
+        let asked = |r: &Run| r.fake.methods().iter().filter(|m| *m == "conversations.replies").count();
+        let before = asked(&r);
+        r.fake.drop_sockets();
+        let back = |l: &Live| {
+            matches!(l, Live::Connection { state: slakio_core::backend::Connection::Connected { catch_up: true }, .. })
+        };
+        r.live(back).await;
+        assert_eq!(asked(&r), before, "nothing is read for the reconnect itself");
+        r.fake.fail_next("conversations.replies", slack(&[240]));
+        let newest = r.page(&thread, None).await;
+        assert_eq!(newest.cached_before, None, "read again");
+        assert!(newest.messages.iter().all(|m| m.ts != gone), "it came back");
+    });
+}
+
 #[test]
 fn a_deleted_threads_own_message_is_a_placeholder_in_a_page_hidden_or_not() {
     rt().block_on(async {

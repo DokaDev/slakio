@@ -128,3 +128,18 @@ fn what_changes_while_a_thread_is_read_is_so_once_it_is() {
     drop(second);
     assert!(threads.lock().readings.open.is_empty());
 }
+
+#[test]
+fn once_live_updates_are_back_no_thread_is_kept_nor_one_being_read() {
+    let threads = Threads::default();
+    threads.keep(key(0), walked(3, "a"), None);
+    let during = threads.begin(&mut threads.lock(), "C1");
+    threads.forget();
+    assert_eq!(threads.kept(), (Vec::new(), 0));
+    threads.keep(key(1), walked(3, "a"), Some(during.id));
+    threads.drop_stale(&key(1), during.id);
+    let after = threads.begin(&mut threads.lock(), "C1");
+    threads.keep(key(2), walked(3, "a"), Some(after.id));
+    threads.drop_stale(&key(2), after.id);
+    assert_eq!(threads.kept().0, [key(2)]);
+}
