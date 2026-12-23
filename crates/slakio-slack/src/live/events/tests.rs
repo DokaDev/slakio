@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use slakio_core::model::System;
 
 fn me() -> UserId {
     UserId::new("U1")
@@ -103,6 +104,31 @@ fn an_edit_and_a_reply_count_are_new_copies_and_a_deletion_names_its_thread() {
         of(&json!({"type": "message", "subtype": "message_deleted", "channel": "C1", "deleted_ts": "2.000000"})),
         Frame::Deleted { conversation: "C1".into(), thread: None, ts: Ts(2_000_000) }
     );
+}
+
+/// A thread's own message deleted with replies under it comes as a new copy, `hidden` or not; one
+/// with nothing under it is gone.
+#[test]
+fn a_deleted_threads_own_message_is_a_placeholder_hidden_or_not() {
+    let changed = |inner: serde_json::Value| {
+        let mut message = json!({"subtype": "tombstone", "user": "USLACKBOT", "text": "This message was deleted.",
+            "ts": "1.000001"});
+        message.as_object_mut().unwrap().extend(inner.as_object().unwrap().clone());
+        of(&json!({"type": "message", "subtype": "message_changed", "hidden": true, "channel": "C1",
+            "message": message}))
+    };
+    let replies = json!({"reply_count": 2, "latest_reply": "4.000000"});
+    let root = json!({"thread_ts": "1.000001"});
+    for (mut inner, hidden) in [(replies.clone(), true), (replies, false), (root.clone(), true), (root, false)] {
+        inner["hidden"] = json!(hidden);
+        let Frame::Message { changed, thread, message, .. } = changed(inner) else { panic!("a new copy") };
+        assert!(changed && thread.is_none());
+        assert_eq!(message.system.as_deref(), Some(&System::Deleted));
+    }
+    let gone = Frame::Deleted { conversation: "C1".into(), thread: None, ts: Ts(1_000_001) };
+    assert_eq!(changed(json!({"hidden": true})), gone);
+    let reply = Frame::Deleted { conversation: "C1".into(), thread: Some(Ts(500_000)), ts: Ts(1_000_001) };
+    assert_eq!(changed(json!({"hidden": true, "thread_ts": "0.500000"})), reply);
 }
 
 #[test]

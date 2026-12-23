@@ -117,6 +117,12 @@ fn message(v: &Value, me: Option<&UserId>) -> Option<Frame> {
         return None;
     }
     let raw: wire::Message = serde_json::from_value(inner.clone()).ok()?;
+    // Changed into what a deletion leaves behind, with nothing to stand in its place.
+    if changed && crate::messages::deleted(&raw) {
+        let ts = ts_of(inner, "ts")?;
+        let thread = ts_of(inner, "thread_ts").filter(|t| *t != ts);
+        return Some(Frame::Deleted { conversation, thread, ts });
+    }
     let mention = mentions(raw.text.as_deref().unwrap_or_default(), me);
     let (mut messages, bots) = read(vec![raw], me);
     let message = messages.pop()?;

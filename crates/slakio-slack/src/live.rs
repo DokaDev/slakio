@@ -35,6 +35,7 @@ use crate::messages::bot;
 use crate::request::{Ids, RandomIds};
 use events::Frame;
 use slakio_core::backend::{Connection, Envelope, Event, Generation, Live};
+use slakio_core::change::Change;
 use slakio_core::model::{ConversationId, User, UserId, WorkspaceId};
 use socket::{Incoming, Socket};
 use std::collections::HashSet;
@@ -434,7 +435,9 @@ async fn connection(
         };
         let me = ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut who = Vec::new();
-        let live = match events::frame(&text, me.as_ref()) {
+        let frame = events::frame(&text, me.as_ref());
+        changed(ctx, &frame);
+        let live = match frame {
             Frame::Hello if hello.is_none() => {
                 hello = Some(Instant::now());
                 if catch_up {
@@ -481,6 +484,17 @@ async fn connection(
         if out.send((live, who)).await.is_err() {
             return End::Stop;
         }
+    }
+}
+
+/// A message deleted, or a new copy of one, told to the threads kept, before the UI hears of it.
+fn changed(ctx: &Session, frame: &Frame) {
+    match frame {
+        Frame::Deleted { conversation, ts, .. } => ctx.threads.changed(conversation, Change::Gone(*ts)),
+        Frame::Message { conversation, changed: true, message, .. } => {
+            ctx.threads.changed(conversation, Change::Copy(Box::new(message.clone())));
+        }
+        _ => {}
     }
 }
 
