@@ -186,7 +186,7 @@ fn keys_typed_on_after_an_answer_do_nothing_until_a_rest() {
     let channel = s.here().conversation().as_str().to_string();
     s.fake.push(&json!({"type": "message", "subtype": "message_deleted", "hidden": true, "channel": channel,
         "ts": "1900000000.000300", "deleted_ts": ts.to_string()}));
-    s.quiet();
+    s.until_shows("The message is no longer there");
     s.d.now += HELD;
     let panes = s.d.app.open_panes().len();
     s.keys("enter enter e s enter");
@@ -367,8 +367,7 @@ fn a_message_changed_or_gone_while_it_is_asked_about_is_not_deleted_and_that_is_
         s.fake.change_elsewhere(&channel, ts, "at four");
         if live {
             changed(&s, ts, "at four", json!({"edited": {"user": "U1", "ts": "1900000000.000000"}}));
-            s.quiet();
-            assert!(s.d.screen().contains("Not deleted: it changed, look again"), "{}", s.d.screen());
+            s.until_shows("Not deleted: it changed, look again");
             assert!(!s.d.screen().contains("[ Delete ]"));
         }
         s.d.now += HELD;
@@ -387,22 +386,32 @@ fn a_message_changed_or_gone_while_it_is_asked_about_is_not_deleted_and_that_is_
     }
     // A link's preview is no change of the message: asked on, the pause anew.
     let (mut s, ts) = asked();
+    s.d.now += HELD;
+    s.keys("tab");
+    let read = s.logged("conversations.history").len();
     changed(
         &s,
         ts,
         TEXT,
         json!({"attachments": [{"title": "A page", "text": "about it", "from_url": "https://x.example"}]}),
     );
+    s.until_asked("conversations.history", read);
     s.quiet();
     assert!(s.d.screen().contains("[ Delete ]"), "{}", s.d.screen());
     s.press('y');
     untouched(&mut s, "held again");
+    // The focus is on "Keep it" again, wherever it was.
+    s.d.now += HELD;
+    s.keys("enter");
+    s.quiet();
+    assert_eq!((s.deletions(), s.d.app.question()), (0, None));
+    s.ask(ts);
     // Deleted by another client: said, and a `y` typed at that moment copies nothing.
     let channel = s.here().conversation().as_str().to_string();
     assert!(s.fake.delete_elsewhere(&channel, ts));
     s.fake.push(&json!({"type": "message", "subtype": "message_deleted", "hidden": true, "channel": channel,
         "ts": "1900000000.000300", "deleted_ts": ts.to_string()}));
-    s.quiet();
+    s.until_shows("The message is no longer there");
     assert!(s.d.screen().contains("The message is no longer there"), "{}", s.d.screen());
     copied(&mut s);
     s.d.now += HELD;

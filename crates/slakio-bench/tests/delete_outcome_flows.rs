@@ -236,6 +236,7 @@ fn a_read_that_fails_leaves_it_unknown_until_m_l_and_a_later_frame_settles_it() 
     // The bytes of a lost request may still arrive: Slack's word of it counts.
     s.fake.push(&json!({"type": "message", "subtype": "message_deleted", "hidden": true,
         "channel": here.conversation().as_str(), "ts": "1900000000.000300", "deleted_ts": ts.to_string()}));
+    s.until("the frame", |a| a.deletion(&here, ts).is_none());
     s.quiet();
     assert_eq!((s.has(ts), s.d.app.deletion(&here, ts), s.deletions()), (false, None, 1));
 }
@@ -273,8 +274,7 @@ fn an_unknown_delete_of_a_root_with_replies_is_known_as_done() {
                 s.select(root);
                 s.keys("m d");
                 assert_eq!(s.d.app.question(), None, "{what}");
-                s.keys("enter");
-                s.quiet();
+                s.open_thread(root);
                 assert!(s.has(reply), "{what}");
             }
         }
@@ -291,9 +291,7 @@ fn a_reply_goes_from_its_thread_and_its_count_and_from_the_conversation_it_was_a
             let reply = s.post_as(&thread, "two", also);
             s.fake.set_change_echo(echo);
             let conversation = s.here();
-            s.select(root);
-            s.keys("enter");
-            s.quiet();
+            s.open_thread(root);
             // Asked in the conversation where it shows there, else in its thread.
             if also {
                 s.keys("esc esc");
@@ -326,9 +324,7 @@ fn a_reply_goes_from_its_thread_and_its_count_and_from_the_conversation_it_was_a
 #[test]
 fn no_pane_closes_and_the_thread_of_a_message_gone_says_so() {
     let (mut s, root) = posted();
-    s.select(root);
-    s.keys("enter");
-    s.quiet();
+    s.open_thread(root);
     s.keys("i");
     s.d.type_text("half a reply");
     let thread = s.here();

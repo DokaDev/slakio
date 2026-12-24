@@ -6,7 +6,7 @@
 
 use crate::demo::Demo;
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
-use slakio_core::backend::{BackendHandle, Command, Event, Generation, Post, Request};
+use slakio_core::backend::{BackendHandle, Command, Envelope, Event, Generation, Post, Request};
 use slakio_core::i18n::Lang;
 use slakio_core::model::{ClientMsgId, Target, Ts, WorkspaceId};
 use slakio_core::outgoing::{Broadcast, OutgoingText, Typed};
@@ -20,12 +20,15 @@ use slakio_tui::demo::DemoBackend;
 use slakio_tui::keymap::parse_keys;
 use slakio_tui::theme::Theme;
 use slakio_world::World;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Past the hold of a question.
 pub const HELD: Duration = Duration::from_millis(750);
-/// How long a test watches that nothing more is asked.
+/// The longest a test waits for what it expects.
+const LIMIT: Duration = Duration::from_secs(30);
+/// How long a test watches that nothing more is asked, once all it expects is there.
 const QUIET: Duration = Duration::from_millis(120);
 
 pub struct SlackApp {
@@ -36,6 +39,8 @@ pub struct SlackApp {
     pub governor: Arc<Governor>,
     pub clock: FakeClock,
     pub ws: WorkspaceId,
+    /// The deletions and the reads of one message asked for and not answered yet.
+    open: HashSet<Generation>,
 }
 
 impl SlackApp {
@@ -58,7 +63,7 @@ impl SlackApp {
         app.resize(w, h);
         app.connect(handle.capabilities);
         let d = Demo { app, backend: DemoBackend::new(World::demo()), now: Instant::now() };
-        let mut s = Self { rt, d, fake, handle, governor, clock, ws };
+        let mut s = Self { rt, d, fake, handle, governor, clock, ws, open: HashSet::new() };
         s.until("booted", |a| !a.model.workspaces().is_empty() && !a.showing_cached());
         let ids: Vec<_> = s.d.app.model.workspaces().iter().map(|w| (w.id.clone(), w.me.clone())).collect();
         for (ws, me) in ids {
@@ -81,15 +86,23 @@ impl SlackApp {
         let requests = self.d.app.take_commands(self.d.now);
         let mut busy = !requests.is_empty();
         for r in requests {
+            if matches!(r.command, Command::Change(_) | Command::Original(_)) {
+                self.open.insert(r.id);
+            }
             if let Err(failed) = self.handle.send(r) {
                 self.d.app.on_backend(failed, self.d.now);
             }
         }
         while let Ok(e) = self.handle.rx.try_recv() {
             busy = true;
-            self.d.app.on_backend(e, self.d.now);
+            self.take(e);
         }
         busy
+    }
+
+    fn take(&mut self, e: Envelope) {
+        self.open.remove(&e.generation);
+        self.d.app.on_backend(e, self.d.now);
     }
 
     /// Let the backend and the fake run for a moment.
@@ -99,7 +112,7 @@ impl SlackApp {
 
     /// Let the backend work until the fake got one more `method` than `before`.
     pub fn until_asked(&mut self, method: &str, before: usize) {
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + LIMIT;
         while self.logged(method).len() <= before {
             assert!(Instant::now() < end, "{method} was not asked");
             self.turn();
@@ -109,7 +122,7 @@ impl SlackApp {
 
     /// Let the backend work until `done`.
     pub fn until(&mut self, what: &str, done: impl Fn(&App) -> bool) {
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + LIMIT;
         loop {
             self.turn();
             if done(&self.d.app) {
@@ -120,8 +133,20 @@ impl SlackApp {
         }
     }
 
-    /// Let the backend work until nothing came for a moment, then a frame.
+    /// Let the backend work until every deletion and every read of one message asked for is
+    /// answered, those an answer asked for too, then a frame.
+    pub fn settle(&mut self) {
+        let end = Instant::now() + LIMIT;
+        while self.turn() || !self.open.is_empty() {
+            assert!(Instant::now() < end, "not answered:\n{}", self.d.screen());
+            self.work();
+        }
+        self.d.screen();
+    }
+
+    /// [`SlackApp::settle`], then watch for a moment that nothing more is asked.
     pub fn quiet(&mut self) {
+        self.settle();
         let mut last = Instant::now();
         while last.elapsed() < QUIET {
             if self.turn() {
@@ -130,6 +155,25 @@ impl SlackApp {
             self.work();
         }
         self.d.screen();
+    }
+
+    /// Let the backend work until the screen has `words`.
+    pub fn until_shows(&mut self, words: &str) {
+        let end = Instant::now() + LIMIT;
+        while !self.d.screen().contains(words) {
+            assert!(Instant::now() < end, "no {words:?}:\n{}", self.d.screen());
+            self.turn();
+            self.work();
+        }
+    }
+
+    /// The thread of `root` open from the selected message, its messages in.
+    pub fn open_thread(&mut self, root: Ts) {
+        self.select(root);
+        let thread = self.thread(root);
+        self.keys("enter");
+        let there = |p: slakio_tui::app::PaneRef<'_>| *p.target() == thread && !p.messages().is_empty();
+        self.until("the thread", |a| a.focused_pane().is_some_and(there));
     }
 
     /// Time passes for the app.
@@ -199,7 +243,11 @@ impl SlackApp {
         let post = Post { target: target.clone(), text, client: ClientMsgId::random(), also_channel };
         let Event::Posted(p) = self.ask_apart(Command::Post(Box::new(post))) else { panic!("not posted") };
         let ts = p.ts.unwrap_or_else(|| panic!("{p:?}"));
-        self.quiet();
+        // Its own frame: the message, or its place in its thread's count.
+        let here = |p: slakio_tui::app::PaneRef<'_>| {
+            p.messages().iter().any(|m| m.ts == ts || m.thread.is_some_and(|t| t.last_reply == ts))
+        };
+        self.until("the message in place", |a| a.open_panes().into_iter().any(here));
         ts
     }
 
@@ -207,14 +255,14 @@ impl SlackApp {
     fn ask_apart(&mut self, command: Command) -> Event {
         let id = Generation(u64::MAX - self.fake.log().len() as u64);
         self.handle.send(Request { id, workspace: Some(self.ws.clone()), command }).unwrap();
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + LIMIT;
         loop {
             assert!(Instant::now() < end, "no answer");
             while let Ok(e) = self.handle.rx.try_recv() {
                 if e.generation == id {
                     return e.event;
                 }
-                self.d.app.on_backend(e, self.d.now);
+                self.take(e);
             }
             self.work();
         }
@@ -246,7 +294,7 @@ impl SlackApp {
     /// Let the backend work until the question's message was read, or could not be.
     pub fn read(&mut self) {
         let reading = self.d.app.i18n.label(slakio_core::i18n::Label::DialogDeleteReading).to_string();
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + LIMIT;
         self.until("the question", |a| a.question().is_some());
         while self.d.screen().contains(&reading) {
             assert!(Instant::now() < end, "not read");
