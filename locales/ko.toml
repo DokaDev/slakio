@@ -599,7 +599,7 @@
 "signin.step2" = "2. 개발자 도구(Cmd+Option+I)를 열어 Network 탭을 고르고 페이지를 새로 고치세요."
 "signin.step3" = "3. 주소에 /api/가 들어간 요청 아무거나 오른쪽 클릭해 Copy > Copy as cURL을 고르세요."
 "signin.step4" = "4. 여기에 붙여 넣으세요(Cmd+V)."
-"signin.note" = "토큰과 쿠키는 macOS 키체인에만 저장됩니다. slakio는 읽기만 합니다: 메시지를 보내거나 읽음 표시를 하지 않습니다."
+"signin.note" = "토큰과 쿠키는 macOS 키체인에만 저장됩니다. slakio는 직접 하실 때만 메시지를 보내거나 삭제하고 반응을 달며, 읽음 표시는 하지 않습니다."
 "signin.checking" = "Slack에 로그인 정보를 확인하는 중…"
 "signin.waiting" = "붙여 넣기를 기다리는 중…"
 "hint.paste" = "붙여 넣기"

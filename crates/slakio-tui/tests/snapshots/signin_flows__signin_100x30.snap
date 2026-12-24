@@ -18,7 +18,7 @@ expression: "screen(&app, 100, 30, now)"
             4. Paste it here (Cmd+V).
 
             The token and the cookies go to the macOS Keychain and nowhere else. slakio
-            only reads: it sends no message and marks nothing as read.
+            sends, deletes or reacts only when you do it, and marks nothing as read.
 
             Waiting for the paste…
 

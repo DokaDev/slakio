@@ -647,7 +647,7 @@
 "signin.step2" = "2. Open the developer tools (Cmd+Option+I), choose the Network tab and reload the page."
 "signin.step3" = "3. Right-click any request whose address has /api/ and choose Copy > Copy as cURL."
 "signin.step4" = "4. Paste it here (Cmd+V)."
-"signin.note" = "The token and the cookies go to the macOS Keychain and nowhere else. slakio only reads: it sends no message and marks nothing as read."
+"signin.note" = "The token and the cookies go to the macOS Keychain and nowhere else. slakio sends, deletes or reacts only when you do it, and marks nothing as read."
 "signin.checking" = "Checking the sign-in with Slack…"
 "signin.waiting" = "Waiting for the paste…"
 "hint.paste" = "paste"
