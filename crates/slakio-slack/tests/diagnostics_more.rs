@@ -87,10 +87,11 @@ fn has(text: &str, line: &str) {
 #[test]
 fn a_host_that_cannot_be_reached_is_the_network() {
     rt().block_on(async {
-        // An address nothing listens on: the connection is refused.
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let to = closed.local_addr().unwrap();
-        drop(closed);
+        // An address nothing listens on: the connection is refused. It is held to the end, or the
+        // fake started next might be given it and answer.
+        let held = tokio::net::TcpSocket::new_v4().unwrap();
+        held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let to = held.local_addr().unwrap();
         let mut r = Run::new("network", Some(to)).await;
         assert!(matches!(r.ask(Command::Emoji).await, Event::Failed { .. }));
         let text = r.text();
