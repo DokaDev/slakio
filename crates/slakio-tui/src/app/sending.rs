@@ -184,8 +184,9 @@ impl App {
         if again.is_none() {
             self.work.drafts.take(&target);
         }
-        // A click ignored before is made up for.
-        self.status.forget(now, |m| matches!(m, Msg::Label(Label::WritePastedClick | Label::SendTooSoon)));
+        // A click ignored before is made up for, and that nothing was sent is no longer so.
+        let stale = [Label::WritePastedClick, Label::SendTooSoon, Label::SendTypedOn];
+        self.status.forget(now, |m| matches!(m, Msg::Label(l) if stale.contains(l)));
         self.mention_words_over(now);
         let (anchor, at) = (self.anchor(&target), self.now_ts());
         let post = Post { target: target.clone(), text: text.clone(), client, also_channel };

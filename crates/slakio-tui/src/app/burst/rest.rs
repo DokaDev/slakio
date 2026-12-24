@@ -77,11 +77,13 @@ impl App {
         }
     }
 
-    /// An `Enter` at `now` that would send at once belongs to them: nothing is sent, and that is
-    /// said.
+    /// An `Enter` (or a click on Send) at `now` that would send at once belongs to them: nothing is
+    /// sent, and that is said. That `Enter` held on sends nothing once the rest is over either.
     pub(in crate::app) fn send_rests(&mut self, now: Instant) -> bool {
-        let rests = self.burst.rest.is_some_and(|r| r.typed && now.saturating_duration_since(r.since) < REST_MAX);
+        let since = |at: Instant| now.saturating_duration_since(at);
+        let rests = self.burst.rest.is_some_and(|r| r.typed && since(r.at) < HELD_KEY && since(r.since) < REST_MAX);
         if rests {
+            self.key_wrote(now);
             self.warn(Msg::Label(Label::SendTypedOn), now);
         }
         rests

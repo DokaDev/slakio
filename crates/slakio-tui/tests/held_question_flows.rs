@@ -358,3 +358,57 @@ fn keys_after_an_answer_on_a_row_run_nothing_until_a_rest() {
         assert!(s.d.app.typing_text(), "a key after a rest works");
     }
 }
+
+/// The question whether to notify everyone, closed by a letter typed on: the text notifies no one now.
+fn typed_on() -> Scripted {
+    let mut s = composer();
+    s.d.now += LATER;
+    s.burst(vec![key(S)]);
+    assert_eq!((s.d.app.question(), writes(&s)), (None, 0));
+    s
+}
+
+const KEPT_WRITING: &str = "You kept writing: nothing was sent";
+
+#[test]
+fn that_nothing_was_sent_is_said_no_more_once_the_text_was() {
+    let mut s = typed_on();
+    s.d.now += Duration::from_millis(100);
+    s.burst(vec![key(ENTER)]);
+    assert!(writes(&s) == 0 && s.d.status_line().contains(KEPT_WRITING), "{}", s.d.status_line());
+    s.d.now += LATER;
+    s.burst(vec![key(ENTER)]);
+    assert_eq!(sent_texts(&s), ["all @channels"]);
+    assert!(!s.d.status_line().contains(KEPT_WRITING), "{}", s.d.status_line());
+}
+
+#[test]
+fn a_click_on_send_after_a_rest_sends() {
+    for (rest, sent) in [(300, 0), (900, 1)] {
+        let mut s = typed_on();
+        s.d.screen();
+        s.d.now += Duration::from_millis(rest);
+        s.d.screen();
+        let b = s.d.app.send_button(s.d.app.focused_pane().unwrap().handle()).expect("a Send button");
+        for kind in
+            [MouseEventKind::Moved, MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left)]
+        {
+            let (column, row, modifiers) = (b.x + 1, b.y, KeyModifiers::NONE);
+            s.burst(vec![Term::Mouse(MouseEvent { kind, column, row, modifiers })]);
+        }
+        assert_eq!(writes(&s), sent, "{rest} ms after the letter");
+    }
+}
+
+#[test]
+fn an_enter_held_down_after_typing_on_never_sends() {
+    let mut s = typed_on();
+    for i in 0..180 {
+        s.d.now += Duration::from_millis([100, 500].get(i).copied().unwrap_or(30));
+        s.burst(vec![key(ENTER)]);
+    }
+    assert_eq!(writes(&s), 0, "held for over five seconds");
+    s.d.now += LATER;
+    s.burst(vec![key(ENTER)]);
+    assert_eq!(writes(&s), 1, "pressed again");
+}
