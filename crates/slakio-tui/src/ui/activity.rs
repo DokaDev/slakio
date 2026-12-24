@@ -128,6 +128,7 @@ pub(super) fn meta(f: &mut Frame, app: &App, i: usize, area: Rect) {
     }
     let (text, style): (String, Style) = match &n.text {
         Some(text) => (flat(app, ws, text), if n.unread { t.text() } else { t.muted() }),
+        None if app.model.notices.is_deleted(i) => (app.i18n.label(Label::SystemDeleted).to_string(), t.faint()),
         None => (app.i18n.label(Label::ActivityNoText).to_string(), t.faint()),
     };
     spans.push(Span::styled(clip(text.trim(), left), style));

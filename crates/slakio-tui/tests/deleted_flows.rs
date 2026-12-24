@@ -240,6 +240,11 @@ fn activity_drops_the_text_of_a_deleted_message_a_late_page_too() {
     assert!(notices(&s, &new_at, new.ts).iter().all(|t| t.as_deref() == Some(FIXED)));
     delete(&mut s, &new_at, new.ts);
     assert!(notices(&s, &new_at, new.ts).iter().all(Option::is_none));
+    // Both say so, and neither that it was not loaded.
+    let i18n = I18n::new(Lang::En);
+    let said = |l: Label| s.d.screen().matches(i18n.label(l).split('.').next().unwrap()).count();
+    assert!(said(Label::SystemDeleted) >= 2, "{}", s.d.screen());
+    assert_eq!(said(Label::ActivityNoText), 0, "{}", s.d.screen());
 }
 
 #[test]

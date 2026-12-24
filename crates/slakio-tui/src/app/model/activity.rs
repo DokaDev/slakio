@@ -8,6 +8,7 @@ use super::{Model, Row};
 use slakio_core::backend::{Notice, NoticeKind};
 use slakio_core::change::Change;
 use slakio_core::model::{ConversationId, Message, Ts, WorkspaceId};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// The most notices kept across workspaces: the oldest go first. They are the oldest of every
@@ -25,11 +26,20 @@ pub const LIVE_KEEP: Duration = Duration::from_secs(10 * 60);
 #[derive(Clone, Debug, Default)]
 pub struct Notices {
     all: Vec<(WorkspaceId, Notice)>,
+    /// The messages of notices listed that were deleted since: a page brings them without a text, as
+    /// it does one not loaded.
+    deleted: HashSet<(WorkspaceId, ConversationId, Ts)>,
 }
 
 impl Notices {
     pub fn get(&self, i: usize) -> Option<&(WorkspaceId, Notice)> {
         self.all.get(i)
+    }
+
+    /// The message notice `i` is about was deleted while it was listed.
+    pub fn is_deleted(&self, i: usize) -> bool {
+        let about = |(ws, n): &(WorkspaceId, Notice)| (ws.clone(), n.conversation.clone(), n.ts);
+        !self.deleted.is_empty() && self.get(i).is_some_and(|n| self.deleted.contains(&about(n)))
     }
 
     pub fn len(&self) -> usize {
@@ -117,9 +127,14 @@ impl Notices {
             Change::Copy(m) if !change.deletes() => Some(m.summary()),
             _ => None,
         };
+        let mut listed = false;
         for (_, n) in self.all.iter_mut().filter(|(w, n)| about(w, n)) {
+            listed = true;
             changed |= n.text != text;
             n.text.clone_from(&text);
+        }
+        if listed && change.deletes() {
+            changed |= self.deleted.insert((ws.clone(), conversation.clone(), change.ts()));
         }
         changed
     }
@@ -127,11 +142,13 @@ impl Notices {
     /// Forget every notice of `ws`.
     pub fn forget(&mut self, ws: &WorkspaceId) {
         self.all.retain(|(w, _)| w != ws);
+        self.deleted.retain(|(w, ..)| w != ws);
     }
 
     /// Keep only the workspaces `keep` lets through.
     pub fn retain(&mut self, keep: impl Fn(&WorkspaceId) -> bool) {
         self.all.retain(|(w, _)| keep(w));
+        self.deleted.retain(|(w, ..)| keep(w));
     }
 
     fn order(&mut self) {
