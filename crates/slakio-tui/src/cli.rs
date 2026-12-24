@@ -43,7 +43,8 @@ together count as typing). The first Enter asks once per account in each
 workspace; @here, @channel or @everyone ask first; more than 4,000 characters
 as sent (&, < and > count as more than one) are not sent.
 `:set messages=off` (or messages = \"off\" in the config file) stops sending at
-once; a sent message cannot be taken back from slakio yet.
+once, and deleting too. `m d` on a message of your own deletes it in Slack,
+after a question; Slack cannot bring a deleted message back.
 
 reactions: they are sent as your own account, as the Slack web client would.
 Click a reaction chip to add yours (or remove it when it is yours);
