@@ -3,7 +3,7 @@
 //!
 //! | Outcome | The message | Says |
 //! |---|---|---|
-//! | applied | goes, by the update told before the answer; with replies, one read brings the placeholder | nothing |
+//! | applied | goes, by the update told before the answer; for all but a reply one read brings the placeholder, if replies are left | nothing |
 //! | refused | as before; read once where Slack said it is not there | why |
 //! | unknown | not known, read once 5 s later | not sure |
 //!
@@ -36,9 +36,10 @@ impl App {
         match &c.outcome {
             WriteOutcome::Applied => {
                 self.deleting.marks.remove(&k);
-                if sent.replies {
+                // It may have got its first reply since it was asked about.
+                if sent.at.thread().is_none_or(|root| root == sent.at.ts()) {
                     let id = self.read_original(&sent.at);
-                    self.deleting.after.insert(id, sent.at);
+                    self.deleting.after.insert(id, sent);
                 }
             }
             WriteOutcome::Refused { kind, detail } => {
@@ -112,7 +113,11 @@ impl App {
             // Told already, as a deletion made elsewhere is.
             return self.deletion_told(&k.0, &k.1, k.2, now);
         };
-        if after.is_some() {
+        if let Some(sent) = after {
+            // One without replies leaves nothing: a list that still has it is only behind.
+            if !sent.replies {
+                return false;
+            }
             // Slack said it was deleted, and it is there: back where it was, and nothing claimed.
             let (thread, broadcast) = (None, false);
             let at = Place { workspace: &k.0, conversation: &k.1, thread, broadcast };
@@ -135,8 +140,8 @@ impl App {
         if self.delete_question_failed(id, kind, now) {
             return asked.map(|ws| (ws, true));
         }
-        if let Some(at) = self.deleting.after.remove(&id) {
-            return Some((at.seen().workspace().clone(), false));
+        if let Some(sent) = self.deleting.after.remove(&id) {
+            return Some((sent.at.seen().workspace().clone(), false));
         }
         let m = self.deleting.marks.values_mut().find(|m| m.state == State::Unsure(Check::Asked(id)))?;
         m.state = State::Unsure(Check::Idle);

@@ -65,7 +65,8 @@ struct Mark {
     lost: bool,
 }
 
-/// A deletion sent and not answered yet: its message, and whether it had replies.
+/// A deletion sent and not answered yet: its message, and whether it had replies when it was asked
+/// about.
 #[derive(Clone, Debug)]
 struct Sent {
     at: MessageAt,
@@ -80,8 +81,8 @@ pub(crate) struct Deleting {
     marks: HashMap<Key, Mark>,
     /// The deletions on their way, by request.
     sent: HashMap<Generation, Sent>,
-    /// The reads that bring the placeholder of a deleted message with replies, by request.
-    after: HashMap<Generation, MessageAt>,
+    /// The reads that bring the placeholder of a deleted message that has replies, by request.
+    after: HashMap<Generation, Sent>,
 }
 
 impl App {
@@ -131,7 +132,7 @@ impl App {
         let d = &mut self.deleting;
         d.marks.retain(|(w, ..), _| w != ws);
         d.sent.retain(|_, s| s.at.seen().workspace() != ws);
-        d.after.retain(|_, at| at.seen().workspace() != ws);
+        d.after.retain(|_, s| s.at.seen().workspace() != ws);
         self.asked_as_another(ws, now);
     }
 }
