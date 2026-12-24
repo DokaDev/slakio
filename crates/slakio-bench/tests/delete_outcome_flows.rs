@@ -2,7 +2,7 @@
 //! status line say, that nothing is ever asked of Slack twice, and what stays of a thread. Every
 //! test counts the requests the fake received.
 
-#[path = "support/demo.rs"]
+#[path = "../../slakio-tui/tests/support/demo.rs"]
 mod demo;
 #[path = "support/slack_app.rs"]
 mod slack_app;
@@ -84,6 +84,35 @@ fn each_refusal_says_why_leaves_the_message_and_is_never_sent_again() {
         s.quiet();
         assert_eq!(s.deletions(), 0, "{words}");
     }
+}
+
+/// The status line knows the backend's switches and ceilings by their words.
+#[test]
+fn the_backends_words_for_its_switches_are_the_ones_the_status_line_reads() {
+    use slakio_slack::governor::{DELETE_RUN_REACHED, MESSAGES_OFF, WRITE_RUN_REACHED, WRITES_LOCKED};
+    let words = [MESSAGES_OFF.detail(), WRITES_LOCKED.detail(), DELETE_RUN_REACHED.into(), WRITE_RUN_REACHED.into()];
+    let known = [
+        "sending messages is switched off",
+        "writes are switched off for this run",
+        "the deletion cap of this run is reached",
+        "the write cap of this run is reached",
+    ];
+    assert_eq!(words, known, "app/deleting/words.rs has them too");
+}
+
+#[test]
+fn a_message_that_got_its_first_reply_while_it_was_asked_about_leaves_its_placeholder() {
+    let (mut s, root) = posted();
+    s.fake.set_change_echo(Echo::Never);
+    s.ask(root);
+    let thread = s.thread(root);
+    s.post(&thread, "wait, see this");
+    s.d.now += HELD;
+    s.press('y');
+    s.quiet();
+    let p = s.d.app.focused_pane().unwrap();
+    let m = p.messages().iter().find(|m| m.ts == root).expect("a way to its reply");
+    assert_eq!((m.system.as_ref(), s.deletions()), (Some(&System::Deleted), 1));
 }
 
 #[test]
@@ -269,7 +298,12 @@ fn a_reply_goes_from_its_thread_and_its_count_and_from_the_conversation_it_was_a
             if also {
                 s.keys("esc esc");
                 assert_eq!(s.here(), conversation);
+                let before = s.logged("conversations.replies").len();
                 s.ask(reply);
+                // Looked for in its thread, as it says itself.
+                let asked = s.logged("conversations.replies");
+                assert_eq!(asked.len(), before + 1);
+                assert!(asked[before].fields().contains(&("ts", &*root.to_string())), "{}", asked[before].body);
                 assert!(s.d.screen().contains("It is also shown in #general."), "{}", s.d.screen());
             } else {
                 assert_eq!(s.here(), thread);

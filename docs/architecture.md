@@ -35,6 +35,8 @@ tui -> core <- slack, auth, store, world
 - The concrete adapter types appear in one wiring file of `slakio-tui` (`src/main.rs`, checked:
   no other file of the crate names `slakio_slack`); the UI reaches a backend only through the
   core's protocol and `Capabilities`.
+- Tests of the app over the Slack backend itself, in one process, are in `slakio-bench/tests`, which
+  is above both crates (dev-dependencies only).
 - `slakio-fake` is only ever a dev-dependency, and depends on `slakio-core` and `slakio-world`
   only.
 

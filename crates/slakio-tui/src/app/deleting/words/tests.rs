@@ -1,7 +1,6 @@
 use super::*;
 use crate::text::width;
 use slakio_core::i18n::{I18n, Lang};
-use slakio_slack::governor;
 
 fn api(code: &str) -> FailKind {
     FailKind::Api { code: code.to_string() }
@@ -9,16 +8,15 @@ fn api(code: &str) -> FailKind {
 
 #[test]
 fn each_refusal_has_words_of_its_own_that_fit_the_status_line() {
-    let detail = |e: &slakio_slack::SlackError| e.detail();
     let slow = |after| FailKind::RateLimited { retry_after: after };
     let waits = |secs: &str| Msg::DeleteSlowDown { secs: secs.to_string() };
     let label = Msg::Label;
     let cases = [
-        // The backend's own words for its switches and ceilings, so that neither changes alone.
-        (FailKind::Offline, detail(&governor::MESSAGES_OFF), label(Label::DeleteOffSetting)),
-        (FailKind::Offline, detail(&governor::WRITES_LOCKED), label(Label::DeleteWritesOff)),
-        (FailKind::CapReached, governor::DELETE_RUN_REACHED.to_string(), label(Label::DeleteRunOff)),
-        (FailKind::CapReached, governor::WRITE_RUN_REACHED.to_string(), label(Label::DeleteWritesOff)),
+        // The backend's own words (`delete_outcome_flows.rs` tells when they change there).
+        (FailKind::Offline, MESSAGES_OFF.into(), label(Label::DeleteOffSetting)),
+        (FailKind::Offline, LOCKED.into(), label(Label::DeleteWritesOff)),
+        (FailKind::CapReached, DELETIONS_REACHED.into(), label(Label::DeleteRunOff)),
+        (FailKind::CapReached, WRITES_REACHED.into(), label(Label::DeleteWritesOff)),
         (FailKind::Offline, "the network is switched off".into(), label(Label::DeleteNetOff)),
         (FailKind::CapReached, "the per-minute deletion cap is reached".into(), label(Label::DeleteCap)),
         (slow(Some(std::time::Duration::from_secs(12))), String::new(), waits("12")),

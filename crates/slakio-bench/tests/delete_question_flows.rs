@@ -2,7 +2,7 @@
 //! a yes meant for it deletes, once, and the message it showed. Every test counts the deletions the
 //! fake was asked for.
 
-#[path = "support/demo.rs"]
+#[path = "../../slakio-tui/tests/support/demo.rs"]
 mod demo;
 #[path = "support/slack_app.rs"]
 mod slack_app;
@@ -380,6 +380,17 @@ fn until_the_message_is_read_and_when_it_cannot_be_only_the_safe_answer_is_there
     s.until("read", |a| a.question().is_some());
     std::thread::sleep(ms(450));
     untouched(&mut s, "keys from before it showed");
+    s.keys("esc");
+    // Read slowly, no key pressed: the pause is from when the message shows, not from the question.
+    s.fake.fail_next("conversations.history", Fault::Late(ms(100)));
+    s.keys("m d");
+    s.d.now += Duration::from_secs(5);
+    s.quiet();
+    std::thread::sleep(ms(100));
+    s.quiet();
+    assert!(s.d.screen().contains("[ Delete ]"), "{}", s.d.screen());
+    s.press('y');
+    untouched(&mut s, "right as it showed");
     s.keys("esc");
     s.fake.fail_next("conversations.history", Fault::Malformed);
     s.keys("m d");
