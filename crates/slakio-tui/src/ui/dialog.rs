@@ -8,6 +8,7 @@
 //! ╰────────────────────── Enter Stay · y Quit ─╯
 //! ```
 
+mod delete;
 mod send;
 
 use super::modal;
@@ -30,7 +31,14 @@ const GAP: &str = "   ";
 pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     let t = &app.theme;
     let Some(d) = app.dialog else { return };
+    if d.question == Question::Delete {
+        return delete::draw(f, app, area, now);
+    }
     let (title, text, no, yes) = match d.question {
+        // Nothing is waiting to be sent, but a deletion is on its way.
+        Question::Quit if !app.unsent() => {
+            (Label::DialogQuitTitle, Label::DialogQuitDeleting, Label::DialogQuitNo, Label::DialogQuitYes)
+        }
         Question::Quit => (Label::DialogQuitTitle, Label::DialogQuitText, Label::DialogQuitNo, Label::DialogQuitYes),
         Question::QuitConfirm => {
             (Label::DialogQuitTitle, Label::DialogQuitConfirmText, Label::DialogQuitNo, Label::DialogQuitYes)

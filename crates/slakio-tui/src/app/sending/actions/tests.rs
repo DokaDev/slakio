@@ -32,7 +32,7 @@ fn every_echo_action_runs_under_m_only_and_k_is_none_of_them() {
     }
     for single in ["s", "d"] {
         assert_ne!(runs(&km, single), Some(Action::Pane(PaneAction::SendAgain)), "{single}");
-        assert_ne!(runs(&km, single), Some(Action::Pane(PaneAction::DiscardUnsent)), "{single}");
+        assert_ne!(runs(&km, single), Some(Action::Pane(PaneAction::Delete)), "{single}");
     }
 }
 

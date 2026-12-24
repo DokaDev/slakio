@@ -46,6 +46,7 @@ impl App {
                 let mut drawn = self.work.on_live_message(at, changed, &message, &self.model);
                 if changed {
                     drawn |= self.relist(&workspace, &conversation, Change::Copy(Box::new(message.clone())));
+                    drawn |= self.deletion_copy(&workspace, &conversation, &message, now);
                 }
                 // A message sent from here: its own copy settles it (its echo goes).
                 let (ws, conversation_id) = (workspace.clone(), conversation.clone());
@@ -70,7 +71,9 @@ impl App {
             }
             Live::Deleted { workspace, conversation, thread, ts } => {
                 let at = Place { workspace: &workspace, conversation: &conversation, thread, broadcast: false };
-                self.work.on_live_deleted(at, ts) | self.relist(&workspace, &conversation, Change::Gone(ts))
+                let drawn =
+                    self.work.on_live_deleted(at, ts) | self.relist(&workspace, &conversation, Change::Gone(ts));
+                self.deletion_told(&workspace, &conversation, ts, now) | drawn
             }
             // Wherever the message is loaded; the user's own by whether they reacted already.
             Live::Reaction { workspace, conversation, ts, name, user, added } => {

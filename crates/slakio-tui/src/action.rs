@@ -210,10 +210,11 @@ pub enum PaneAction {
     /// The selected message sent from here and not in Slack (or not known to be): its text back
     /// in the composer.
     EditUnsent,
-    /// The selected message sent from here and not in Slack: drop it.
-    DiscardUnsent,
-    /// The selected message sent from here whose end or place is not known: read again whether
-    /// Slack has it.
+    /// Delete the selected message in Slack, once asked; one sent from here and not in Slack is
+    /// only dropped here.
+    Delete,
+    /// The selected message, sent from here or deleted, whose end (or place) is not known: read
+    /// again whether Slack has it.
     CheckAgain,
     /// One step out: VISUAL, the selection, the thread panel, the main pane.
     Escape,

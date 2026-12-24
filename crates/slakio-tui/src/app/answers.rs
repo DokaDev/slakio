@@ -208,6 +208,9 @@ impl App {
                     // A message sent from here that a page taken holds is settled (its echo
                     // goes); one no timeline took shows nothing, so it settles nothing.
                     let settled = took && self.settle_page(id, &page);
+                    if took {
+                        self.deletion_page(&page);
+                    }
                     took | self.settled_by_read(id, &page, took) | settled
                 }
             }
@@ -223,8 +226,8 @@ impl App {
             Event::Reacted(r) => self.on_reacted(&r, now),
             Event::Posted(p) => self.on_posted(&p, now),
             Event::Rechecked(r) => self.on_rechecked(id, &r, now),
-            // Nothing here asks to delete a message, nor to read one for it.
-            Event::Original(_) | Event::Changed(_) => false,
+            Event::Original(read) => self.on_original(id, &read, now),
+            Event::Changed(c) => self.on_changed(&c, now),
             // A workspace's own emoji: its text is drawn again with them.
             Event::Emoji { emoji, truncated } => {
                 let came = self.images.customs.answered(id, emoji, truncated);
@@ -327,10 +330,11 @@ impl App {
     /// Request `id` failed: whatever waited for it stops waiting, the status line says why and
     /// the error log gets the backend's detail.
     fn on_failed(&mut self, id: Generation, mut kind: FailKind, detail: &str, now: Instant) -> bool {
-        // A read asked to settle a message sent or a reaction: what it was to settle stays so,
-        // nothing said (drawn again, no longer checking); refused for the sign-in, its workspace
+        // A read asked to settle a message sent, a reaction or a deletion, or before one: what it
+        // was to settle stays so (drawn again, no longer checking); refused for the sign-in, its workspace
         // is signed out as for any other request.
-        if let Some((ws, changed)) = self.recheck_failed(id, now).or_else(|| self.reread_failed(id)) {
+        let read = self.recheck_failed(id, now).or_else(|| self.reread_failed(id));
+        if let Some((ws, changed)) = read.or_else(|| self.original_failed(id, &kind, now)) {
             if kind == FailKind::Auth && self.model.is_fresh(&ws) {
                 let fault = Fault::other(format!("{kind:?}: {}", log_safe(detail)));
                 self.effects.push(Effect::Record { context: "backend", fault });

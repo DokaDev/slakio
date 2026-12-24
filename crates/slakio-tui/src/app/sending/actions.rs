@@ -87,7 +87,7 @@ fn settled(c: &ActionCtx) -> bool {
 pub const ECHO_ACTIONS: &[MessageAction] = &[
     MessageAction::read(PaneAction::SendAgain, "s", None).writes().when(not_in_slack),
     MessageAction::read(PaneAction::EditUnsent, "i", None).when(editable),
-    MessageAction::read(PaneAction::DiscardUnsent, "d", None).when(not_in_slack),
+    MessageAction::read(PaneAction::Delete, "d", None).when(not_in_slack),
     MessageAction::read(PaneAction::CheckAgain, "l", None).when(checkable),
     MessageAction::read(PaneAction::Copy, "y", Some("y")).when(settled),
     MessageAction::read(PaneAction::MessageMenu, "m", None).when(settled),
@@ -114,7 +114,7 @@ impl App {
         match a {
             PaneAction::SendAgain => self.send_again(client, now),
             PaneAction::EditUnsent => self.edit_unsent(client, now),
-            PaneAction::DiscardUnsent => {
+            PaneAction::Delete => {
                 self.sending.echoes.remove(client);
             }
             PaneAction::CheckAgain => self.check_again(client, now),

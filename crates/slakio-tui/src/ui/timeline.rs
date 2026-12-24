@@ -14,6 +14,7 @@
 pub mod body;
 pub mod chips;
 pub mod custom;
+mod deleting;
 pub mod files;
 pub mod message;
 pub mod strip;

@@ -325,9 +325,11 @@ impl App {
                 Item::ThemeAuthor => self.theme_cmd_row(),
                 Item::Avatars(i) => self.avatars_row(i),
                 Item::Images(i) => self.images_row(i),
-                Item::Action(i) => {
-                    Row { name: String::new(), label: label(REGISTRY[i].label), keys: keys_of(REGISTRY[i].action) }
-                }
+                Item::Action(i) => Row {
+                    name: String::new(),
+                    label: label(self.action_label(REGISTRY[i].action)),
+                    keys: keys_of(REGISTRY[i].action),
+                },
                 Item::Icons(i) => {
                     let on = ICON_VALUES[i] == "on";
                     Row {

@@ -391,7 +391,7 @@ impl App {
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
     /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
-    /// question whose yes sends is asked (a click ends no hold there), or in a composer, where
+    /// question that is held is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
         if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
@@ -434,6 +434,12 @@ impl App {
     fn may_stray(&self) -> bool {
         let b = &self.burst;
         b.strayed || if b.key.is_some() { b.held } else { b.input_pasted }
+    }
+
+    /// The event running may not be meant for what cannot be undone: [`App::drops_write`] would drop
+    /// it, or other keys were read with it (a short word pasted, or keys a stalled loop queued).
+    pub(super) fn write_may_stray(&self) -> bool {
+        self.may_stray() || self.burst.keys > 1
     }
 
     /// The event running may be pasted, or the keyboard may have moved just before it

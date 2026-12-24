@@ -228,6 +228,7 @@ impl App {
             return;
         }
         self.forget_live(&ws, now);
+        self.deletions_signed_out(&ws, now);
         self.say_signed_out(&ws, now);
     }
 
@@ -293,6 +294,7 @@ impl App {
             if other {
                 self.work.forget_workspace(&s.id);
                 self.sending.echoes.forget_workspace(&s.id);
+                self.forget_deletions(&s.id, now);
                 // Their own first-send answer counts from now (read from their flag): the
                 // other user's yes is not theirs.
                 self.first_send.want(&s.id, &UserId::new(s.user.as_str()));

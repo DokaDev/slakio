@@ -8,7 +8,7 @@ impl App {
     /// When the screen changes next by itself, if ever (the loop sleeps until then): a notice
     /// goes away, the which-key popup shows, a tip shows, a moving picture's next frame is due,
     /// a failed list of user groups may be asked again, the read that tells about a message sent
-    /// is due, or whom an `Enter` picks has been shown long enough.
+    /// or deleted is due, or whom an `Enter` picks has been shown long enough.
     pub fn deadline(&self) -> Option<Instant> {
         let guide = self.guide.at.filter(|_| !self.guide.shown && !self.keys.pending().is_empty());
         let pictures = self.images.retry_at();
@@ -25,6 +25,7 @@ impl App {
             self.undo_deadline(),
             self.mention_due(),
             self.sending.echoes.due(),
+            self.deletion_due(),
         ];
         soon.into_iter().flatten().min()
     }
@@ -42,6 +43,7 @@ impl App {
         changed |= self.undo_tick(now);
         changed |= self.mention_tick(now);
         changed |= self.rechecks_due(now);
+        changed |= self.deletions_due(now);
         if let Some(at) = self.guide.at
             && !self.guide.shown
             && now >= at

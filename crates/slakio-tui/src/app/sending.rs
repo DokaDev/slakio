@@ -37,6 +37,9 @@ mod recheck;
 mod select;
 mod words;
 
+pub(in crate::app) use answered::RECHECK_AFTER;
+pub(in crate::app) use words::unread;
+
 use super::App;
 use super::dialog::Question;
 use echo::{Echo, EchoState};

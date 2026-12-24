@@ -64,7 +64,7 @@ impl App {
                 // Whoever the key before asked for is picked first, if they were shown long enough.
                 self.mention_tick(now);
                 if self.key_held(key, now) {
-                    // A question whose yes sends is held on, and says an `Enter` was dropped.
+                    // A question that is held is held on, and says an `Enter` was dropped.
                     let asks = self.asks_held();
                     if asks {
                         self.hold_question(key.is_enter(), now);
@@ -89,6 +89,11 @@ impl App {
                         self.work.drafts.entry(&target).append(c.encode_utf8(&mut [0; 4]));
                         return true;
                     }
+                }
+                // So does the one before a deletion; nothing typed over it goes anywhere.
+                if self.asks_held() {
+                    self.delete_question_key(key, now);
+                    return true;
                 }
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
@@ -116,6 +121,10 @@ impl App {
                     Some(target) => self.work.drafts.entry(&target).append(&text),
                     None => self.paste(text),
                 }
+                true
+            }
+            Event::Paste(_) if self.asks_held() => {
+                self.hold_question(false, now);
                 true
             }
             Event::Paste(text) if self.key_context() == Ctx::Search => {

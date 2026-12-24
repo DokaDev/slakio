@@ -69,7 +69,7 @@ impl App {
 
     /// A left click at `at` can post a message, or changes where one goes: a Send button, the row
     /// under a thread's composer, the menu's row that sends a message again, or the yes of a
-    /// question that sends.
+    /// question that sends or deletes.
     pub(super) fn posts_at(&self, at: Position) -> bool {
         if self.asks_held() {
             return self.answer_posts_at(at);
@@ -89,7 +89,7 @@ impl App {
             self.pointer.also = None;
         }
         match self.overlay() {
-            // The settings screen takes keys only, and so do questions but those whose yes sends. A
+            // The settings screen takes keys only, and so do questions but those that are held. A
             // press on a Send button made before a question came up never sends after it.
             Some(Overlay::Dialog(_) | Overlay::Settings) => {
                 self.pointer.send.end();

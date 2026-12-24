@@ -216,6 +216,7 @@ fn text_lines(app: &App, pane: &Pane, tl: &Timeline, i: usize, text_w: usize) ->
             spots.push(Vec::new());
         }
     }
+    super::deleting::mark(app, app.deletion(&pane.target, m.ts), &mut out, &mut spots, text_w);
     ((out, spots), more)
 }
 

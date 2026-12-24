@@ -205,7 +205,7 @@ The keys of *Always* work everywhere, also while typing. Other keys resolve in t
 | `m m` | All actions on the message | `pane.message_menu` |
 | `m s` | Send again | `pane.send_again` |
 | `m i` | Edit | `pane.edit_unsent` |
-| `m d` | Discard | `pane.discard_unsent` |
+| `m d` | Delete message | `pane.delete` |
 | `m l` | Check again | `pane.check_again` |
 | `V` | Select a range of messages (VISUAL) | `pane.visual` |
 | `t` | Open in a new tab (a message: its thread) | `tab.open` |

@@ -47,7 +47,7 @@ impl App {
         }
     }
 
-    /// A press at `at` belongs to such a click. The next question before a send may be where the one
+    /// A press at `at` belongs to such a click. The next question that is held may be where the one
     /// answered was: it has a hold of its own, so there the place does not count, but any press
     /// swallowed starts the time again, and it is said, so that quick clicks never reach its answer.
     pub(super) fn press_spent(&mut self, at: Position, now: Instant) -> bool {

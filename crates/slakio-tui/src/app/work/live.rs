@@ -97,6 +97,16 @@ impl Work {
         drawn
     }
 
+    /// Message `m` of the conversation itself, taken away as deleted, is there after all: back where
+    /// it was, in the conversation and in its own thread.
+    pub fn put_back(&mut self, at: Place<'_>, m: &Message, model: &Model) {
+        for target in [at.conversation(), at.thread(m.ts)] {
+            if let Some(tl) = self.timelines.get_mut(&target) {
+                tl.put_live(shown(model, &target, m));
+            }
+        }
+    }
+
     /// The panes on `targets` where the user chose a message, or moved the view with the wheel,
     /// keep their view while what they show changes: the selected message stays on its row (held
     /// there), whatever comes in below it; until a pane is drawn, its bottom is pinned to the

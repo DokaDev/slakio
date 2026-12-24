@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 /// How long after an answer that leaves a message's place or arrival not known the read that
 /// tells is due.
-pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(5);
+pub(in crate::app) const RECHECK_AFTER: Duration = Duration::from_secs(5);
 
 impl App {
     /// The send `p.request` of a message ended at `now`. An answer to a send not the latest of
@@ -75,7 +75,7 @@ impl App {
     /// signed in (a sign-in again reads again only some of what is open): one message of it is
     /// read again, in the background (a thread's own message for a reply), so that sending it
     /// again goes there. Nothing waits for that read, and nothing is sent by itself.
-    fn read_for_send(&mut self, target: &Target) {
+    pub(in crate::app) fn read_for_send(&mut self, target: &Target) {
         let at = match target {
             Target::Thread { thread, .. } => *thread,
             Target::Conversation { .. } => {

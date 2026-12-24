@@ -1,8 +1,9 @@
 //! A click on an answer of a question whose yes sends (`[ Back to editing ]   [ Send ]`,
-//! [`super::super::dialog`]): a left press and its release on the same answer, with no modifier and
+//! [`super::super::dialog`]) or deletes (`[ Keep it ]   [ Delete ]`, which take the click whichever
+//! has the focus): a left press and its release on the same answer, with no modifier and
 //! nothing else in between, gives that answer. Beside the answers the mouse does nothing.
 //!
-//! Its yes can post a message, so it keeps the rules of a composer's Send button ([`super::send`]):
+//! Its yes can post or delete a message, so it keeps the rules of a composer's Send button ([`super::send`]):
 //! nothing comes of a press or a release in input that is or may be pasted ([`App::posts_at`],
 //! which the status line says) or read together, just after the terminal got the focus back or
 //! while it is away, of the first press after a long idle where the terminal says nothing of the
@@ -18,7 +19,7 @@ use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
-/// Where the answers of a send question were drawn last, since when, and the input that opened the
+/// Where the answers of a held question were drawn last, since when, and the input that opened the
 /// question (which tells one question from the next).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::app) struct Spots {
@@ -39,7 +40,7 @@ pub(in crate::app) struct Press {
 }
 
 impl App {
-    /// The answers of the send question asked are drawn at `no` and `yes` (nothing for any other
+    /// The answers of the held question asked are drawn at `no` and `yes` (nothing for any other
     /// question).
     pub(crate) fn note_answers(&self, no: Rect, yes: Rect, now: Instant) {
         let Some(burst) = self.dialog.and_then(|d| d.guard).map(|g| g.burst) else { return };
@@ -47,7 +48,7 @@ impl App {
         self.pointer.answers.set(Some(was.unwrap_or(Spots { no, yes, since: now, burst })));
     }
 
-    /// The answers of the send question asked, as drawn last; none while the screen is too small
+    /// The answers of the held question asked, as drawn last; none while the screen is too small
     /// for the question.
     fn answers(&self) -> Option<Spots> {
         let burst = self.dialog.and_then(|d| d.guard)?.burst;
@@ -60,12 +61,12 @@ impl App {
         [(false, s.no), (true, s.yes)].into_iter().find(|(_, spot)| spot.contains(at))
     }
 
-    /// A click at `at` answers the send question asked with yes.
+    /// A click at `at` answers the held question asked with yes.
     pub(super) fn answer_posts_at(&self, at: Position) -> bool {
         self.answer_at(at).is_some_and(|(yes, _)| yes)
     }
 
-    /// The answer of a send question under the pointer (`true`: the one that sends).
+    /// The answer of a held question under the pointer (`true`: the one that sends).
     pub(crate) fn hovered_answer(&self) -> Option<bool> {
         self.answer_at(self.pointer.at?).map(|(yes, _)| yes)
     }

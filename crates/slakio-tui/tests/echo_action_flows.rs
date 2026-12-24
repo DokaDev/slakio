@@ -1140,8 +1140,8 @@ fn echo_rows_in_both_densities() {
 fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     use slakio_core::i18n::{I18n, Lang};
     use slakio_tui::keymap::Ctx;
-    let echo = [PaneAction::SendAgain, PaneAction::EditUnsent, PaneAction::DiscardUnsent, PaneAction::CheckAgain]
-        .map(Action::Pane);
+    let echo =
+        [PaneAction::SendAgain, PaneAction::EditUnsent, PaneAction::Delete, PaneAction::CheckAgain].map(Action::Pane);
     let words = |s: &Scripted| -> Vec<String> {
         let rows = s.d.app.help_rows();
         rows.into_iter()
@@ -1155,7 +1155,7 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     let sends = "Enter and Shift+Enter send here; Ctrl+J adds a new line; a paste never sends.";
     let picks = "@ and a name lists people: only someone picked from the list is mentioned.";
     let emoji = ": and two letters list emoji for the text; a whole :name: needs no pick.";
-    let stays = "A sent message cannot be taken back from slakio yet.";
+    let stays = "A sent message can be deleted (m d); Slack cannot bring it back.";
     for off in [false, true] {
         let mut s = Scripted::posting();
         if off {

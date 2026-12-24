@@ -311,7 +311,7 @@ pub const DEFAULTS: &[Binding] = &[
     // On a message sent from here not settled yet, under `m` only: a stray key sends nothing.
     pane(Ctx::PaneNormal, "m s", PaneAction::SendAgain),
     pane(Ctx::PaneNormal, "m i", PaneAction::EditUnsent),
-    pane(Ctx::PaneNormal, "m d", PaneAction::DiscardUnsent),
+    pane(Ctx::PaneNormal, "m d", PaneAction::Delete),
     pane(Ctx::PaneNormal, "m l", PaneAction::CheckAgain),
     pane(Ctx::PaneNormal, "V", PaneAction::Visual),
     tab(Ctx::PaneNormal, "t", TabAction::Open),
