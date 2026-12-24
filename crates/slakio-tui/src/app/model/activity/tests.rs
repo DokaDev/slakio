@@ -102,3 +102,39 @@ fn only_so_many_are_kept() {
     assert_eq!(all.len(), NOTICES_MAX);
     assert_eq!(all.get(NOTICES_MAX - 1).unwrap().1.at, Ts(10), "the oldest went");
 }
+
+#[test]
+fn a_caption_removed_leaves_the_files_name_and_no_word_of_it() {
+    let (a, c) = (WorkspaceId::new("TA"), ConversationId::new("C1"));
+    let mut all = Notices::default();
+    let told = Notice { text: Some(Remote::new("the old caption")), ..n("a1", 10) };
+    all.put(&a, true, vec![told], NOW);
+    let file = slakio_core::model::File {
+        id: slakio_core::model::FileId::new("F1"),
+        name: Remote::new("plan.pdf"),
+        kind: Remote::new("PDF"),
+        size: None,
+        download: None,
+        thumb: None,
+    };
+    let edited = |files| Message {
+        ts: Ts(10),
+        user: UserId::new("U1"),
+        text: Remote::new(""),
+        thread: None,
+        reactions: Vec::new(),
+        edited: true,
+        files,
+        emoji_pictures: Vec::new(),
+        system: None,
+        client_msg_id: None,
+        parent: None,
+    };
+    let text = |all: &Notices| all.get(0).unwrap().1.text.as_ref().map(|t| t.unsanitized().to_string());
+    let with_file = Change::Copy(Box::new(edited(vec![file])));
+    assert!(all.changed(&a, &c, &with_file));
+    assert_eq!(text(&all).as_deref(), Some("\u{1F4CE} plan.pdf"), "as Activity tells a file without words");
+    assert!(!all.changed(&a, &c, &with_file), "the same copy again changes nothing");
+    assert!(all.changed(&a, &c, &Change::Copy(Box::new(edited(Vec::new())))));
+    assert_eq!(text(&all).as_deref(), Some(""));
+}
