@@ -109,6 +109,13 @@ impl DemoBackend {
         let conversation = target.conversation();
         let known = self.world.snapshot().conversations.iter();
         known.into_iter().find(|c| c.id == *conversation && c.workspace == *target.workspace())?;
+        // A thread's own message was posted to the conversation.
+        let kept_in = match target {
+            Target::Thread { workspace, thread, .. } if *thread == ts => {
+                Target::Conversation { workspace: workspace.clone(), conversation: conversation.clone() }
+            }
+            _ => target.clone(),
+        };
         let of_world = match target {
             Target::Thread { thread, .. } => {
                 let (all, _) = self.world.thread(conversation, *thread, None, usize::MAX).unwrap_or_default();
@@ -120,7 +127,7 @@ impl DemoBackend {
                 self.world.index_of(conversation, ts).and_then(|i| self.world.message(conversation, i))
             }
         };
-        let mut m = of_world.or_else(|| self.kept.find(target, ts))?;
+        let mut m = of_world.or_else(|| self.kept.find(&kept_in, ts))?;
         self.kept.count_replies(conversation, &mut m);
         Some(m)
     }

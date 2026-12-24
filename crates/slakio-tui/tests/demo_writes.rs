@@ -313,6 +313,9 @@ fn deleting_in_demo_takes_the_users_own_messages_only_and_every_read_after_shows
     let root = own(&mut demo, &channel, 1);
     let thread = Target::Thread { workspace: ws.clone(), conversation: c, thread: root };
     let (one, two) = (own(&mut demo, &thread, 2), own(&mut demo, &thread, 3));
+    // A thread's own message is there in its thread as in its conversation.
+    let (live, read) = original(&mut demo, &thread, root);
+    assert!(matches!(read.is, Is::Found(_)) && live.is_empty(), "{live:?}");
     let (live, ended) = delete(&mut demo, &thread, one);
     assert_eq!((ended.outcome, ended.why), (WriteOutcome::Applied, None));
     assert!(matches!(live[..], [Live::Deleted { thread: Some(t), ts, .. }] if (t, ts) == (root, one)));
