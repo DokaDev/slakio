@@ -3,7 +3,8 @@
 //! people's is the look taken here, right before the write: the message is read again, and it must
 //! be the signed-in user's own (by user id), of a kind a person writes, and as it was when the user
 //! decided. Then the deletion waits for its turn like any write, and just before its first byte
-//! leaves that look must still hold: read at most [`CHECK_AGE_MAX`] ago, the same user signed in, to the same workspace. Otherwise nothing is sent, and nothing asks again by itself.
+//! leaves that look must still hold: read at most [`CHECK_AGE_MAX`] ago and asked for at most
+//! [`ASKED_AGE_MAX`] ago (time asleep counts), the same user signed in, to the same workspace. Otherwise nothing is sent, and nothing asks again by itself.
 //!
 //! The message is never read while the write holds a request slot: every slot could be held by a
 //! write that waits for one.
@@ -14,6 +15,7 @@ use super::Session;
 use super::original::{me, original, tell, tell_gone};
 use crate::client::{Client, WriteOutcome as Sent};
 use crate::error::SlackError;
+use crate::governor::Moment;
 use crate::method::WriteMethod;
 use crate::request::DeleteCall;
 use slakio_core::backend::{
@@ -27,6 +29,10 @@ use tokio::task::JoinSet;
 /// The longest ago a message may have been read when the write on it leaves: since Slack's answer
 /// came.
 const CHECK_AGE_MAX: Duration = Duration::from_secs(2);
+
+/// And since it was asked for: a slow answer may say how the message was before it came. Longer, so
+/// that a slow connection still deletes.
+const ASKED_AGE_MAX: Duration = Duration::from_secs(5);
 
 /// Why a write is refused whose look at the message no longer holds.
 const STALE: SlackError = SlackError::Offline { why: "the message was not looked at just before" };
@@ -66,11 +72,12 @@ async fn carry_out(
         return refused(&e, None);
     }
     let user = me(ctx);
+    let asked = client.governor().moment();
     let read = match original(client, ctx, at).await {
         Ok(read) => read,
         Err(e) => return refused(&e, Some(NotChanged::NotChecked)),
     };
-    let answered = client.governor().now();
+    let answered = client.governor().moment();
     tell_gone(ctx, tx, &read).await;
     let allowed = match &read.is {
         Is::Found(current) => current.allows(*what, *basis).map(|()| current),
@@ -85,7 +92,9 @@ async fn carry_out(
     };
     let holds = || {
         let same = me(ctx) == user && client.team().as_deref() == Some(target.workspace().as_str());
-        let fresh = client.governor().now().saturating_sub(answered) <= CHECK_AGE_MAX;
+        let now = client.governor().moment();
+        let within = |since: Moment, most: Duration| now.since(since).is_some_and(|age| age <= most);
+        let fresh = within(answered, CHECK_AGE_MAX) && within(asked, ASKED_AGE_MAX);
         if same && fresh { Ok(()) } else { Err(STALE) }
     };
     let sent = match what {

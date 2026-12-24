@@ -321,10 +321,11 @@ around it:
 8. **Deleting** (`adapter/change.rs`, the only caller of `Client::delete`). Slack lets an admin's
    session delete anyone's message, so the backend looks first: it reads the one message
    (`adapter/original.rs`, strictly: an answer it cannot read whole is a failed read, never
-   "gone") and refuses unless the signed-in user wrote it (by user id), it is a message a person
+   "gone"; a reply is looked for in its thread, `MessageAt`) and refuses unless the signed-in user wrote it (by user id), it is a message a person
    writes, and it is as it was when the user decided (`Basis`). The read holds no request slot of
-   the write. Just before the first byte that look must be at most 2 seconds old, by the same user
-   in the same workspace. A deletion whose end is unknown is settled by one more read
+   the write. Just before the first byte that look must have been answered at most 2 seconds and
+   asked for at most 5 seconds ago, time asleep included (`governor::Clock` has the run's clock
+   and the time of day), by the same user in the same workspace. A deletion whose end is unknown is settled by one more read
    (`Command::Original`): gone, or a placeholder over its replies, is deleted. A message found
    gone, or deleted from here, is told to the threads kept, the cache and the screen as Slack's
    own event would. Which commands write is decided in one place (`Command::write`).

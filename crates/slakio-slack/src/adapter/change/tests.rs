@@ -526,6 +526,55 @@ fn one_gesture_is_one_request_whatever_the_failure() {
     });
 }
 
+/// A look taken before the machine slept is old, though the clock that counts the run stood still;
+/// and when the time of day was set back, how old it is is not known.
+#[test]
+fn a_look_from_before_the_machine_slept_is_too_old() {
+    rt().block_on(async {
+        // Asleep for so long, or the time of day set back; and whether it still goes.
+        for (n, (asleep, goes)) in
+            [(Some(2000), true), (Some(2001), false), (Some(8 * 3_600_000), false), (None, false)]
+                .into_iter()
+                .enumerate()
+        {
+            let mut r = Run::new().await;
+            let ts = r.own(r.at()).await;
+            let id = r.waiting(ts).await;
+            match asleep {
+                Some(ms) => r.clock.sleep(Duration::from_millis(ms)),
+                None => r.clock.set_back(Duration::from_millis(1)),
+            }
+            let ended = r.ended(id).await;
+            assert_eq!(r.deletions(), usize::from(goes), "{n}: {ended:?}");
+            assert!(goes || refused(&ended, NotChanged::NotChecked), "{n}: {ended:?}");
+            // Not worded as a network that is off.
+            assert!(goes || matches!(ended.0, WriteOutcome::Refused { kind: FailKind::Busy, .. }), "{n}: {ended:?}");
+        }
+    });
+}
+
+/// Slack may have made a slow answer long before it came: the message can be another by then.
+#[test]
+fn a_look_whose_answer_took_long_is_too_old() {
+    rt().block_on(async {
+        for (took, goes) in [(5000, true), (5001, false)] {
+            let mut r = Run::new().await;
+            let ts = r.own(r.at()).await;
+            let basis = r.current(r.at(), ts).await.basis;
+            let asked = r.sent("conversations.history").len();
+            r.fake.fail_next("conversations.history", Fault::Late(Duration::from_millis(500)));
+            let id = r.send(delete(r.at(), ts, basis));
+            while r.sent("conversations.history").len() == asked {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            r.clock.advance(Duration::from_millis(took));
+            let ended = r.ended(id).await;
+            assert_eq!(r.deletions(), usize::from(goes), "{took}: {ended:?}");
+            assert!(goes || refused(&ended, NotChanged::NotChecked), "{took}: {ended:?}");
+        }
+    });
+}
+
 /// A conversation lists none of its threads' replies: one is looked for in its thread wherever it
 /// is seen.
 #[test]

@@ -46,6 +46,7 @@ mod limits;
 mod write;
 
 pub use cdn::{CDN_RUN_REACHED, CdnLimits, CdnSlot, HOST_PAUSE, HOST_PAUSE_MAX};
+pub(crate) use clock::Moment;
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use env::{NETWORK_ENV, WRITES_ENV, network_on, switches, writes_on};
 pub use limits::Limits;

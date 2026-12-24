@@ -35,6 +35,10 @@ impl crate::governor::Clock for Ticking {
     fn now(&self) -> Duration {
         self.0.elapsed()
     }
+
+    fn wall(&self) -> Duration {
+        self.0.elapsed()
+    }
 }
 
 /// A governor on the runtime's time ([`Ticking`]).
