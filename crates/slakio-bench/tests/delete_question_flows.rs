@@ -206,7 +206,7 @@ fn selected(s: &SlackApp) -> Option<Ts> {
     p.selected().map(|i| p.messages()[i].ts)
 }
 
-/// Whoever reads on after an answer moves at once, however fast; nothing is dead after two seconds;
+/// Whoever reads on after an answer moves at once, however fast; nothing is dead after a rest of 0.7 seconds;
 /// quitting works all the while.
 #[test]
 fn keys_that_move_or_quit_work_right_after_an_answer() {
@@ -241,15 +241,15 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
         s.d.now += HELD;
         s.press(answer);
         s.settle();
-        // Keys that would do something, on and on: held back for two seconds, then none is.
-        for i in 0..6 {
+        // Keys that would do something are held back as long as they come, and work after a rest.
+        for i in 0..12 {
             s.d.now += ms(300);
             s.burst(vec![key(KeyCode::Char('e'))]);
             assert_eq!(s.d.app.overlay(), None, "{answer} number {i}");
         }
-        s.d.now += ms(300);
+        s.d.now += ms(700);
         s.burst(vec![key(KeyCode::Char('e'))]);
-        assert!(s.d.app.overlay().is_some(), "{answer}: not dead after two seconds");
+        assert!(s.d.app.overlay().is_some(), "{answer}: not dead after a rest");
 
         let (mut s, _) = asked();
         s.d.now += HELD;
@@ -259,6 +259,31 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
         assert!(s.d.status_line().contains("quit"), "{}", s.d.status_line());
         s.keys("ctrl+q");
         assert!(s.d.app.quit, "{answer}: Ctrl+Q");
+    }
+}
+
+/// A sentence typed at the question, some of its letters keys that move: whatever its speed, nothing
+/// of it runs.
+#[test]
+fn a_sentence_typed_at_the_question_only_answers_it() {
+    for (words, deleted) in [("yes please", 1), ("yes delete it", 1), ("no thanks", 0)] {
+        for gap in [120, 200, 300, 450, 650] {
+            let (mut s, _) = asked();
+            s.d.now += HELD;
+            let panes = s.d.app.open_panes().len();
+            copied(&mut s);
+            for c in words.chars().map(KeyCode::Char).chain([KeyCode::Enter]) {
+                s.d.now += ms(gap);
+                s.burst(vec![key(c)]);
+                let what = format!("{words:?} at {gap} ms, {c:?}");
+                assert!(!s.d.app.typing_text() && s.d.app.overlay().is_none(), "{what}: {:?}", s.d.app.overlay());
+                assert!(s.d.app.message_menu().is_none() && !copied(&mut s), "{what}");
+            }
+            s.quiet();
+            let others = s.logged("reactions.add").len() + s.logged("chat.postMessage").len();
+            let what = format!("{words:?} at {gap} ms");
+            assert_eq!((s.deletions(), others, s.d.app.open_panes().len()), (deleted, 1, panes), "{what}");
+        }
     }
 }
 

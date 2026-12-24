@@ -767,8 +767,8 @@ in that conversation's pages too).
   A live copy with other words is read again, and the `Basis` decides whether it changed.
 - **After an answer.** The keys typed on with the one that closed a held question (the rest of a `yes`,
   an `Enter`) run nothing: outside text input every key but those that quit is dropped until 0.7 s
-  passed without one, for 2 s at most (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs
-  at once, and nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
+  passed without one (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs at once, and
+  lengthens the rest only once another was dropped (a word may hold such a letter). Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
   into the composer as before, but an `Enter` sends only after such a rest.
 - **The row** keeps its confirmed copy. What is known of the deletion is a mark over it
   (`State::UnderWay`, `Unsure`, `Still`), by workspace, conversation and time. The message goes only by
