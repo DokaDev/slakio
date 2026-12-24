@@ -50,7 +50,9 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 rustls = { version = "0.23.45", default-features = false, features = ["std", "tls12", "ring"] }
 rustls-platform-verifier = "0.7.1"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
-# The tests' certificates for a TLS server on this machine, made when they run.
+# The tests' TLS server on this machine: HTTP/2 as hyper's own client speaks it, and its
+# certificates, made when they run.
+h2 = "0.4"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # SHA-256 of the pictures kept on disk (the key of each file): the same ring the TLS uses.
 ring = { version = "0.17.14", default-features = false }

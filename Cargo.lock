@@ -2487,6 +2487,7 @@ name = "slakio-slack"
 version = "0.0.50"
 dependencies = [
  "bytes",
+ "h2",
  "http-body-util",
  "hyper",
  "hyper-util",
