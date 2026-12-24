@@ -156,7 +156,7 @@ fn keys_typed_on_after_an_answer_do_nothing_until_a_rest() {
         (&['y', 'e', 's', '\r'], 1),
         (&['y', '\r'], 1),
         (&['n', 'o', '\r'], 0),
-        (&['\r'; 9], 0),
+        (&['\r'; 4], 0),
         (&['y', 'u', 'm', '1'], 1),
     ];
     for (keys, deleted) in typed {
@@ -198,6 +198,89 @@ fn keys_typed_on_after_an_answer_do_nothing_until_a_rest() {
     s.d.mouse(MouseEventKind::Up(MouseButton::Left), 60, 20);
     s.keys("m m");
     assert!(s.d.app.message_menu().is_some(), "after a click by hand");
+}
+
+/// The selected message of the focused pane.
+fn selected(s: &SlackApp) -> Option<Ts> {
+    let p = s.d.app.focused_pane()?;
+    p.selected().map(|i| p.messages()[i].ts)
+}
+
+/// Whoever reads on after an answer moves at once, however fast; nothing is dead after two seconds;
+/// quitting works all the while.
+#[test]
+fn keys_that_move_or_quit_work_right_after_an_answer() {
+    let (enter, up) = (key(KeyCode::Enter), key(KeyCode::Up));
+    for answer in [key(KeyCode::Char('y')), key(KeyCode::Char('n')), enter.clone(), key(KeyCode::Esc)] {
+        for moves in [key(KeyCode::Char('k')), up.clone(), key(KeyCode::Char('\u{314F}'))] {
+            let (mut s, _) = asked();
+            s.d.now += HELD;
+            s.burst(vec![answer.clone()]);
+            s.settle();
+            for i in 0..10 {
+                let before = selected(&s);
+                s.d.now += ms(300);
+                s.burst(vec![moves.clone()]);
+                assert!(selected(&s) < before, "{answer:?}, {moves:?} number {i}");
+            }
+        }
+        // Moving in between makes the rest no longer: 0.7 s after the answer an `Enter` is meant.
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        s.burst(vec![answer.clone()]);
+        s.settle();
+        s.d.now += ms(400);
+        s.keys("k");
+        let panes = s.d.app.open_panes().len();
+        s.d.now += ms(300);
+        s.burst(vec![enter.clone()]);
+        assert_eq!(s.d.app.open_panes().len(), panes + 1, "{answer:?}");
+    }
+    for answer in ['y', 'n'] {
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        s.press(answer);
+        s.settle();
+        // Keys that would do something, on and on: held back for two seconds, then none is.
+        for i in 0..6 {
+            s.d.now += ms(300);
+            s.burst(vec![key(KeyCode::Char('e'))]);
+            assert_eq!(s.d.app.overlay(), None, "{answer} number {i}");
+        }
+        s.d.now += ms(300);
+        s.burst(vec![key(KeyCode::Char('e'))]);
+        assert!(s.d.app.overlay().is_some(), "{answer}: not dead after two seconds");
+
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        s.press(answer);
+        s.settle();
+        s.keys("ctrl+c");
+        assert!(s.d.status_line().contains("quit"), "{}", s.d.status_line());
+        s.keys("ctrl+q");
+        assert!(s.d.app.quit, "{answer}: Ctrl+Q");
+    }
+}
+
+#[test]
+fn the_key_that_answered_held_on_and_on_does_nothing_behind_it() {
+    for (first, held) in [("", KeyCode::Char('y')), ("tab", KeyCode::Enter), ("", KeyCode::Enter), ("", KeyCode::Esc)] {
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        if !first.is_empty() {
+            s.keys(first);
+        }
+        let (panes, before) = (s.d.app.open_panes().len(), selected(&s));
+        copied(&mut s);
+        for i in 0..180 {
+            s.d.now += [ms(100), ms(500)].get(i).copied().unwrap_or(ms(30));
+            s.burst(vec![key(held)]);
+        }
+        s.quiet();
+        assert!(!copied(&mut s) && s.d.app.question().is_none(), "{held:?}");
+        assert_eq!(s.d.app.open_panes().len(), panes, "{held:?} for over five seconds");
+        assert!(held != KeyCode::Esc || selected(&s) == before, "Esc closed the question only");
+    }
 }
 
 #[test]

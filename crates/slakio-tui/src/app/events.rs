@@ -10,6 +10,18 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
 use slakio_core::i18n::Msg;
 use std::time::Instant;
 
+/// `key`, or the QWERTY key at its place when it types a jamo (one of a Korean input source): a
+/// syllable stands for several keys, and stays as it is.
+pub(super) fn on_qwerty(key: KeyChord) -> KeyChord {
+    match key.code {
+        KeyCode::Char(c) if key.mods.is_empty() => match hangul::keys(c).as_deref() {
+            Some([one]) => KeyChord::char(*one),
+            _ => key,
+        },
+        _ => key,
+    }
+}
+
 impl App {
     /// Handle a terminal event at `now`: a burst of one ([`App::handle_events`]). `true` when the
     /// screen may have changed.
@@ -36,8 +48,8 @@ impl App {
         };
         let asked = key.is_some() && self.asks_held();
         let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle(ev, now);
-        if asked && !self.asks_held() {
-            self.key_closed_question(now);
+        if let Some(key) = key.filter(|_| asked && !self.asks_held()) {
+            self.key_closed_question(key, now);
         }
         self.mention_follow(now);
         if input {

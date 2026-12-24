@@ -10,7 +10,7 @@
 //!
 //! `Enter` waits for the same pause on either answer, so one held since the menu closes nothing; `n`,
 //! `Esc` and `Ctrl+C` keep the message at once. Any other key does nothing, and is typed nowhere.
-//! The key that answered does nothing more while it is held ([`App::key_wrote`]).
+//! The key that answered does nothing more while it is held ([`App::key_closed_question`]).
 //!
 //! The question never goes away by itself, so that no key meant for it reaches what is behind:
 //! when the message goes, changes, or its workspace is signed out, it says so and can only be
@@ -24,9 +24,8 @@ use super::{Mark, Sent, State, key, words};
 use crate::action::{Action, DialogAction};
 use crate::app::App;
 use crate::app::dialog::{Dialog, Question};
-use crate::input::hangul;
+use crate::app::events::on_qwerty;
 use crate::keymap::{Ctx, KeyChord};
-use ratatui::crossterm::event::KeyCode;
 use slakio_core::backend::{
     Basis, Command, Current, FailKind, Generation, Is, MessageAt, MessageChange, Original, What,
 };
@@ -120,20 +119,11 @@ impl App {
     /// `key` at `now` while the question is asked: a key of the question's own in the key map (a
     /// jamo as the key at its place) answers, any other holds it on.
     pub(in crate::app) fn delete_question_key(&mut self, pressed: KeyChord, now: Instant) {
-        let key = match pressed.code {
-            KeyCode::Char(c) if pressed.mods.is_empty() => match hangul::keys(c).as_deref() {
-                Some([one]) => KeyChord::char(*one),
-                _ => pressed,
-            },
-            _ => pressed,
-        };
+        let key = on_qwerty(pressed);
         let bound = self.keymap.bindings(Ctx::Dialog).find(|(k, _)| *k == [key]).map(|(_, a)| a);
         match bound {
             Some(Action::Dialog(a)) => self.answer(a, now),
             _ => self.hold_question(false, now),
-        }
-        if self.dialog.is_none() {
-            self.key_wrote(now);
         }
     }
 

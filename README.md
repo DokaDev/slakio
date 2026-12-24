@@ -324,7 +324,8 @@ images, and settings. This README only lists what works; it will grow with each 
     Slack has it now and always asks, showing where and when it was written and its words;
     "Keep it" has the focus. `y`, a click on "Delete", or `Tab` and `Enter` deletes, once the
     question has shown the message for 0.7 seconds; text pasted at once and a key held down never
-    do, and what is typed right after an answer does nothing until a short rest.
+    do, and what is typed right after an answer does nothing for a moment, two seconds at most (keys
+    that only move, and those that quit, work at once).
     When the message changed or went meanwhile, nothing is deleted and the question says so. The row says
     `Deleting…` until Slack answers. When slakio cannot tell whether Slack did it, the row says so,
     and slakio looks once, five seconds later; it never asks Slack to delete again by itself.

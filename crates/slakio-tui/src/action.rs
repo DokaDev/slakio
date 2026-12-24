@@ -33,6 +33,52 @@ impl Action {
         matches!(self, Action::Shell(ShellAction::TodoToggle | ShellAction::TodoMove | ShellAction::TodoClear))
     }
 
+    /// The action only moves: a cursor, the view with it, or the keyboard to another panel. It opens,
+    /// folds, writes and closes nothing.
+    pub fn moves(self) -> bool {
+        use {PaneAction as P, ShellAction as S};
+        match self {
+            Action::Shell(a) => matches!(
+                a,
+                S::FocusLeft
+                    | S::FocusRight
+                    | S::FocusUp
+                    | S::FocusDown
+                    | S::FocusNext
+                    | S::FocusPrev
+                    | S::FocusNav
+                    | S::NavNext
+                    | S::NavPrev
+                    | S::NavFirst
+                    | S::NavLast
+                    | S::ListNext
+                    | S::ListPrev
+                    | S::ListFirst
+                    | S::ListLast
+                    | S::ListHalfDown
+                    | S::ListHalfUp
+                    | S::ListPageDown
+                    | S::ListPageUp
+                    | S::ListSectionPrev
+                    | S::ListSectionNext
+            ),
+            Action::Pane(a) => matches!(
+                a,
+                P::Next
+                    | P::Prev
+                    | P::First
+                    | P::Last
+                    | P::HalfDown
+                    | P::HalfUp
+                    | P::PageDown
+                    | P::PageUp
+                    | P::Left
+                    | P::Right
+            ),
+            _ => false,
+        }
+    }
+
     /// The action writes a message to send: writing in a composer, or sending what it holds.
     /// Offered only where a message can be written.
     pub fn composes(self) -> bool {

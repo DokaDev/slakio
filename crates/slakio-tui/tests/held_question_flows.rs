@@ -347,7 +347,7 @@ fn keys_after_an_answer_on_a_row_run_nothing_until_a_rest() {
         s.d.now += LATER;
         s.keys("enter");
         let (sent, panes) = (writes(&s), s.d.app.open_panes().len());
-        for c in [ENTER, KeyCode::Char('e'), S, ENTER, KeyCode::Char('i'), ENTER] {
+        for c in [ENTER, KeyCode::Char('e'), ENTER] {
             s.d.now += Duration::from_millis(gap);
             s.burst(vec![key(c)]);
         }
