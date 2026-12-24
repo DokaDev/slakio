@@ -12,7 +12,6 @@
 //! or coming, or the next question ends the press.
 
 use super::LINK_SETTLE;
-use crate::action::DialogAction;
 use crate::app::App;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -52,7 +51,7 @@ impl App {
     /// for the question.
     fn answers(&self) -> Option<Spots> {
         let burst = self.dialog.and_then(|d| d.guard)?.burst;
-        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_to_send() && !self.question_unseen())
+        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_held() && !self.question_unseen())
     }
 
     /// The answer at `at` (`true`: the one that sends), and where it is.
@@ -91,7 +90,7 @@ impl App {
                     return false;
                 }
                 self.click_spent(press.spot, now);
-                self.answer(if press.yes { DialogAction::Choose } else { DialogAction::No }, now);
+                self.answer_clicked(press.yes, now);
                 return true;
             }
             MouseEventKind::Moved if self.pointer.answer.is_some_and(|p| on == Some((p.yes, p.spot))) => {}

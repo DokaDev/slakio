@@ -65,9 +65,9 @@ impl App {
                 self.mention_tick(now);
                 if self.key_held(key, now) {
                     // A question whose yes sends is held on, and says an `Enter` was dropped.
-                    let asks = self.asks_to_send();
+                    let asks = self.asks_held();
                     if asks {
-                        self.hold_send_question(key.is_enter(), now);
+                        self.hold_question(key.is_enter(), now);
                     }
                     // Held in the composer it was the list of people that took it: said there.
                     let writing = key.is_enter() && self.key_context() == Ctx::ComposerInsert;

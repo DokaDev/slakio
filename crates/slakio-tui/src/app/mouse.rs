@@ -71,7 +71,7 @@ impl App {
     /// under a thread's composer, the menu's row that sends a message again, or the yes of a
     /// question that sends.
     pub(super) fn posts_at(&self, at: Position) -> bool {
-        if self.asks_to_send() {
+        if self.asks_held() {
             return self.answer_posts_at(at);
         }
         if self.message_menu().is_some() {

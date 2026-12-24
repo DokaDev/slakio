@@ -154,10 +154,15 @@ impl App {
         self.dialog.map(|d| d.question)
     }
 
-    /// A question whose yes sends is asked: it takes the keys, not the key map
-    /// ([`App::send_question_key`]).
-    pub(super) fn asks_to_send(&self) -> bool {
+    /// A question that is held against keys and clicks meant for what came before it is asked. It
+    /// takes the keys, not the key map.
+    pub(super) fn asks_held(&self) -> bool {
         self.key_context() == crate::keymap::Ctx::Dialog && self.dialog.is_some_and(|d| d.guard.is_some())
+    }
+
+    /// A question whose yes sends is asked ([`App::send_question_key`]).
+    pub(super) fn asks_to_send(&self) -> bool {
+        self.asks_held() && self.dialog.is_some_and(|d| d.question.sends())
     }
 
     /// `key`, which types no character ([`typed`]), at `now` while a question whose yes sends is
@@ -168,7 +173,7 @@ impl App {
             (KeyCode::Enter, KeyModifiers::NONE) => DialogAction::Choose,
             (KeyCode::Esc, KeyModifiers::NONE) => DialogAction::No,
             (KeyCode::Char('c'), KeyModifiers::CONTROL) => DialogAction::No,
-            _ => return self.hold_send_question(false, now),
+            _ => return self.hold_question(false, now),
         };
         self.answer(a, now);
     }
@@ -176,7 +181,7 @@ impl App {
     /// Something that answers nothing came at `now` while a question whose yes sends is asked (a
     /// key it does not take; `enter`: an `Enter` still held): its yes is held for [`HELD_KEY`]
     /// more.
-    pub(super) fn hold_send_question(&mut self, enter: bool, now: Instant) {
+    pub(super) fn hold_question(&mut self, enter: bool, now: Instant) {
         if let Some(d) = self.dialog.as_mut() {
             d.hold(enter, now);
         }
@@ -225,7 +230,7 @@ impl App {
         let unseen = self.question_unseen();
         self.resize(w, h);
         if unseen && !self.question_unseen() {
-            self.hold_send_question(false, now);
+            self.hold_question(false, now);
             self.pointer.answer = None;
         }
     }
@@ -233,8 +238,8 @@ impl App {
     /// An answer to the question asked (`Tab` moves the focus between the answers).
     pub(super) fn answer(&mut self, a: DialogAction, now: Instant) {
         let Some(mut d) = self.dialog else { return };
-        if d.question.sends() && a != DialogAction::No && self.question_unseen() {
-            return self.hold_send_question(false, now);
+        if d.guard.is_some() && a != DialogAction::No && self.question_unseen() {
+            return self.hold_question(false, now);
         }
         if !d.takes(a, self.burst.id, self.burst.paste, now) {
             self.dialog = Some(d);
@@ -267,6 +272,14 @@ impl App {
             }
             Question::FirstSend | Question::Broadcast | Question::SendAgain => self.answer_send(d.question, yes, now),
         }
+    }
+
+    /// The answer clicked (`yes`: that one), whichever has the focus.
+    pub(super) fn answer_clicked(&mut self, yes: bool, now: Instant) {
+        if let Some(d) = self.dialog.as_mut().filter(|_| yes) {
+            d.yes = true;
+        }
+        self.answer(if yes { DialogAction::Choose } else { DialogAction::No }, now);
     }
 }
 

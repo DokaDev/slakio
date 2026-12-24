@@ -394,7 +394,7 @@ impl App {
     /// question whose yes sends is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() && !self.work.insert() {
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
             self.burst.wrote = None;
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
@@ -421,14 +421,19 @@ impl App {
     /// open for the key typed again. The last reaction's undo stays with `u`: its words give way
     /// to these.
     pub(super) fn drops_write(&mut self, now: Instant) -> bool {
-        let b = &self.burst;
-        let drops = b.strayed || if b.key.is_some() { b.held } else { b.input_pasted };
+        let drops = self.may_stray();
         if drops {
             let shown = self.status.notice(now).map(|n| n.msg.clone());
             self.info(Msg::Label(Label::WritePasted), now);
             self.undo_reworded(shown.as_ref(), Msg::Label(Label::WritePasted));
         }
         drops
+    }
+
+    /// The rule of [`App::drops_write`].
+    fn may_stray(&self) -> bool {
+        let b = &self.burst;
+        b.strayed || if b.key.is_some() { b.held } else { b.input_pasted }
     }
 
     /// The event running may be pasted, or the keyboard may have moved just before it
