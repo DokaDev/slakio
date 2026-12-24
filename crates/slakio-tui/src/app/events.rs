@@ -10,6 +10,18 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
 use slakio_core::i18n::Msg;
 use std::time::Instant;
 
+/// `key`, or the QWERTY key at its place when it types a jamo (one of a Korean input source): a
+/// syllable stands for several keys, and stays as it is.
+pub(super) fn on_qwerty(key: KeyChord) -> KeyChord {
+    match key.code {
+        KeyCode::Char(c) if key.mods.is_empty() => match hangul::keys(c).as_deref() {
+            Some([one]) => KeyChord::char(*one),
+            _ => key,
+        },
+        _ => key,
+    }
+}
+
 impl App {
     /// Handle a terminal event at `now`: a burst of one ([`App::handle_events`]). `true` when the
     /// screen may have changed.
@@ -30,7 +42,15 @@ impl App {
             self.mention_end();
         }
         let notices = self.status.changes();
-        let changed = self.handle(ev, now);
+        let key = match &ev {
+            Event::Key(k) if k.kind == KeyEventKind::Press => Some(KeyChord::from_event(k)),
+            _ => None,
+        };
+        let asked = key.is_some() && self.asks_held();
+        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle(ev, now);
+        if let Some(key) = key.filter(|_| asked && !self.asks_held()) {
+            self.key_closed_question(key, now);
+        }
         self.mention_follow(now);
         if input {
             self.input_seen(mouse, now);
@@ -64,10 +84,10 @@ impl App {
                 // Whoever the key before asked for is picked first, if they were shown long enough.
                 self.mention_tick(now);
                 if self.key_held(key, now) {
-                    // A question whose yes sends is held on, and says an `Enter` was dropped.
-                    let asks = self.asks_to_send();
+                    // A question that is held is held on, and says an `Enter` was dropped.
+                    let asks = self.asks_held();
                     if asks {
-                        self.hold_send_question(key.is_enter(), now);
+                        self.hold_question(key.is_enter(), now);
                     }
                     // Held in the composer it was the list of people that took it: said there.
                     let writing = key.is_enter() && self.key_context() == Ctx::ComposerInsert;
@@ -89,6 +109,11 @@ impl App {
                         self.work.drafts.entry(&target).append(c.encode_utf8(&mut [0; 4]));
                         return true;
                     }
+                }
+                // So does the one before a deletion; nothing typed over it goes anywhere.
+                if self.asks_held() {
+                    self.delete_question_key(key, now);
+                    return true;
                 }
                 // Outside text input, Hangul typed with a Korean input source means the QWERTY
                 // keys at the same places (`j` arrives as the jamo on that key); a syllable is
@@ -116,6 +141,10 @@ impl App {
                     Some(target) => self.work.drafts.entry(&target).append(&text),
                     None => self.paste(text),
                 }
+                true
+            }
+            Event::Paste(_) if self.asks_held() => {
+                self.hold_question(false, now);
                 true
             }
             Event::Paste(text) if self.key_context() == Ctx::Search => {

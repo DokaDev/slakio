@@ -161,7 +161,7 @@ impl App {
                             // A workspace's own: its name once.
                             None => format!(":{name}:"),
                         }),
-                    a => self.i18n.label(crate::action::spec(a).label).to_string(),
+                    a => self.i18n.label(super::label_on(a, matches!(m.on, MenuOn::Echo(_)))).to_string(),
                 };
                 (key, label)
             })

@@ -35,6 +35,8 @@ tui -> core <- slack, auth, store, world
 - The concrete adapter types appear in one wiring file of `slakio-tui` (`src/main.rs`, checked:
   no other file of the crate names `slakio_slack`); the UI reaches a backend only through the
   core's protocol and `Capabilities`.
+- Tests of the app over the Slack backend itself, in one process, are in `slakio-bench/tests`, which
+  is above both crates (dev-dependencies only).
 - `slakio-fake` is only ever a dev-dependency, and depends on `slakio-core` and `slakio-world`
   only.
 
@@ -243,8 +245,8 @@ send, by `slakio_core::outgoing` ([Posting](#posting)).
 
 `slakio-slack` is the only crate that may talk to Slack. It reads, and sends only four writes:
 a reaction added (`reactions.add`) or removed (`reactions.remove`), a message or thread reply
-posted (`chat.postMessage`, [Posting](#posting)), each when the user asks for it, and a message
-deleted (`chat.delete`), which nothing on screen asks for yet. Every rail sits in the transport, below the backend, so no caller can go
+posted (`chat.postMessage`, [Posting](#posting)), and a message of the user's own
+deleted (`chat.delete`, [Deleting](#deleting)), each when the user asks for it. Every rail sits in the transport, below the backend, so no caller can go
 around it:
 
 1. **Allowlist.** A read is built from a `Method`, an enum of read-only methods
@@ -747,6 +749,36 @@ reply goes there, never under the copy. A thread panel keeps the message it was 
 thread's own message.
 The demo answers a post in memory and sends nothing (a reply also sent to its conversation shows
 in that conversation's pages too).
+
+### Deleting
+
+`m d`, the message's menu and the palette ask (`app/deleting/ask.rs`); only a yes to that question sends a
+`Command::Change`. The parts of `app/deleting.rs`:
+
+- **Which message.** A `MessageAt` made at the key from the selected row: where it is seen, its exact
+  time and the row's own `Shown.parent`. The question's read, the deletion and the read after it use
+  the same one, whatever is selected meanwhile.
+- **The question** (`Question::Delete`, `Dialog::careful`) opens at once and reads the message
+  (`Command::Original`). It shares the hold, the paste rules and the clicks of the send questions
+  (`App::asks_held`, `mouse/answer.rs`, `mouse/spent.rs`), with the focus on no and the key map's
+  dialog keys; what is typed or pasted over it goes nowhere, and a yes also needs a key read alone
+  (`App::write_may_stray`). It never closes by itself: when the message goes, changes or its workspace is
+  signed out it says so and has one answer, so that no key meant for it reaches the pane behind.
+  A live copy with other words is read again, and the `Basis` decides whether it changed.
+- **After an answer.** The keys typed on with the one that closed a held question (the rest of a `yes`,
+  an `Enter`) run nothing: outside text input every key but those that quit is dropped until 0.7 s
+  passed without one (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs at once, and
+  lengthens the rest only once another was dropped (a word may hold such a letter). Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
+  into the composer as before, but an `Enter` sends only after such a rest.
+- **The row** keeps its confirmed copy. What is known of the deletion is a mark over it
+  (`State::UnderWay`, `Unsure`, `Still`), by workspace, conversation and time. The message goes only by
+  the update the backend tells before its answer, as for a deletion made elsewhere.
+- **The end** (`app/deleting/settle.rs`). A refusal is worded by the look that refused it, then by
+  its kind. An unknown end is read once, 5 s later; `m l` reads again; nothing sends it again. After the deletion of a
+  message with replies one read brings its placeholder. A sign-in again ends it as unknown (the
+  router's answer), a sign-in as someone else forgets it. Quitting asks while one is on its way.
+- **Its thread.** No pane closes by itself: a thread with nothing left says that its message was
+  deleted (`Timeline::gone`).
 
 ## The local cache
 

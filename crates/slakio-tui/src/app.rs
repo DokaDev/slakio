@@ -33,6 +33,7 @@ mod burst;
 mod changed;
 pub mod cmdline;
 pub mod composer;
+pub mod deleting;
 pub mod dialog;
 pub(crate) mod drafts;
 mod effects;
@@ -205,6 +206,8 @@ pub struct App {
     reacting: reacting::Reacting,
     /// The messages sent and not settled yet ([`sending`]).
     pub(crate) sending: sending::Sending,
+    /// The messages being deleted ([`deleting`]).
+    deleting: deleting::Deleting,
     /// The emoji the user reacts with most, per workspace (the binary keeps their files).
     pub emoji_use: crate::emoji_use::EmojiUse,
     /// Whether the user said yes, per workspace, to `Enter` sending to Slack (the binary keeps
@@ -271,6 +274,7 @@ impl App {
             mentions: mention::Mentions::default(),
             reacting: reacting::Reacting::default(),
             sending: sending::Sending::default(),
+            deleting: deleting::Deleting::default(),
             emoji_use: crate::emoji_use::EmojiUse::default(),
             first_send: crate::first_send::FirstSend::default(),
             tips: tips::Tips::default(),
@@ -378,7 +382,7 @@ impl App {
             AppAction::Quit => match self.dialog {
                 // Asked already: the question stays until it is answered.
                 Some(d) if d.question == Question::Quit => {}
-                _ if self.unsent() => self.confirm_quit(),
+                _ if self.unsent() || self.deletes() => self.confirm_quit(),
                 _ => self.quit = true,
             },
             AppAction::Interrupt => {
@@ -413,10 +417,10 @@ impl App {
     }
 
     /// Ask before quitting: about the text not sent (a draft, or a message not known to be in
-    /// Slack), else only whether to quit (a click is easy).
+    /// Slack) or a deletion not answered yet, else only whether to quit (a click is easy).
     fn confirm_quit(&mut self) {
         self.help = None;
-        let q = if self.unsent() { Question::Quit } else { Question::QuitConfirm };
+        let q = if self.unsent() || self.deletes() { Question::Quit } else { Question::QuitConfirm };
         self.dialog = Some(Dialog::new(q));
     }
 
@@ -486,8 +490,8 @@ impl App {
             PaneAction::Escape => self.escape(main_target),
             // On the row of a message sent from here: that row's.
             PaneAction::Copy | PaneAction::MessageMenu if self.echo_action(a, now) => {}
-            PaneAction::SendAgain | PaneAction::EditUnsent | PaneAction::DiscardUnsent | PaneAction::CheckAgain => {
-                self.echo_action(a, now);
+            PaneAction::SendAgain | PaneAction::EditUnsent | PaneAction::Delete | PaneAction::CheckAgain => {
+                self.row_action(a, now);
             }
             PaneAction::Copy => self.copy(now),
             PaneAction::OpenLink => self.open_link(now),

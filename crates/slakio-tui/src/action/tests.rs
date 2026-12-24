@@ -99,7 +99,7 @@ fn every_action_is_registered() {
             MessageMenu,
             SendAgain,
             EditUnsent,
-            DiscardUnsent,
+            Delete,
             CheckAgain,
             SplitRight,
             SplitBelow,

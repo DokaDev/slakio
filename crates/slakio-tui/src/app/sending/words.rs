@@ -85,7 +85,7 @@ pub(super) fn refused_as_sent(kind: &FailKind, detail: &str, env: bool, also: bo
 
 /// A refusal's `detail` says the backend has not read the conversation, or the thread, since it
 /// signed in (a sign-in again starts afresh): once read, the message may be sent there.
-pub(super) fn unread(detail: &str) -> bool {
+pub(in crate::app) fn unread(detail: &str) -> bool {
     detail == UNREAD_CONVERSATION || detail == UNREAD_THREAD
 }
 

@@ -141,7 +141,7 @@ pub const REGISTRY: &[ActionSpec] = &[
     pane(PaneAction::MessageMenu, "pane.message_menu", Label::ActionPaneMessageMenu, &[]),
     pane(PaneAction::SendAgain, "pane.send_again", Label::ActionPaneSendAgain, &[]),
     pane(PaneAction::EditUnsent, "pane.edit_unsent", Label::ActionPaneEditUnsent, &[]),
-    pane(PaneAction::DiscardUnsent, "pane.discard_unsent", Label::ActionPaneDiscardUnsent, &[]),
+    pane(PaneAction::Delete, "pane.delete", Label::ActionPaneDelete, &[]),
     pane(PaneAction::CheckAgain, "pane.check_again", Label::ActionPaneCheckAgain, &[]),
     pane(PaneAction::Escape, "pane.escape", Label::ActionPaneEscape, &[]),
     pane(PaneAction::Left, "pane.left", Label::ActionPaneLeft, &[]),

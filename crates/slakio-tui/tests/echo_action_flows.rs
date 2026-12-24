@@ -271,6 +271,7 @@ fn unknown_never_offers_send_again_until_absent_and_absent_asks_first() {
     s.keys("esc");
     assert_eq!((s.d.app.question(), posts(&s).len()), (None, 1), "kept");
     assert_eq!(state_of(&s, &target, client), Some(EchoState::Absent));
+    s.d.now += HOLD;
     s.keys("m s");
     s.d.now += HOLD;
     s.keys("enter");
@@ -336,6 +337,7 @@ fn send_again_of_a_confirmed_broadcast_asks_the_broadcast_question_again() {
     assert!(matches!(state_of(&s, &target, client), Some(EchoState::Failed { .. })), "kept as it was");
     assert_eq!(s.d.app.selected_echo(), Some(client));
     // Its yes sends it again, notifying, under its id.
+    s.d.now += HOLD;
     s.keys("m s");
     s.d.now += HOLD;
     s.keys("enter");
@@ -566,9 +568,9 @@ fn korean_typed_on_over_the_send_again_question_keeps_every_syllable_and_sends_n
     assert_eq!(posts(&s).len(), 1, "nothing more sent");
     assert_eq!(composer(&s), format!("R4 take back{syllables}"));
     assert!(s.d.status_line().contains("You kept writing: nothing was sent"), "{}", s.d.status_line());
-    // 300 ms later, an Enter and the input method's last syllable (U+B2E4) read together: the
+    // After a rest, an Enter and the input method's last syllable (U+B2E4) read together: the
     // whole text goes, once (it is no longer the text taken back: not asked).
-    s.d.now += Duration::from_millis(300);
+    s.d.now += HOLD;
     s.burst(vec![key(KeyCode::Enter), ch('\u{B2E4}')]);
     assert_eq!(s.d.app.question(), None);
     assert_eq!(sent_texts(&s), ["R4 take back".to_string(), format!("R4 take back{syllables}\u{B2E4}")]);
@@ -1140,8 +1142,8 @@ fn echo_rows_in_both_densities() {
 fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     use slakio_core::i18n::{I18n, Lang};
     use slakio_tui::keymap::Ctx;
-    let echo = [PaneAction::SendAgain, PaneAction::EditUnsent, PaneAction::DiscardUnsent, PaneAction::CheckAgain]
-        .map(Action::Pane);
+    let echo =
+        [PaneAction::SendAgain, PaneAction::EditUnsent, PaneAction::Delete, PaneAction::CheckAgain].map(Action::Pane);
     let words = |s: &Scripted| -> Vec<String> {
         let rows = s.d.app.help_rows();
         rows.into_iter()
@@ -1155,7 +1157,7 @@ fn help_lists_the_send_keys_the_echo_actions_and_that_a_sent_message_stays() {
     let sends = "Enter and Shift+Enter send here; Ctrl+J adds a new line; a paste never sends.";
     let picks = "@ and a name lists people: only someone picked from the list is mentioned.";
     let emoji = ": and two letters list emoji for the text; a whole :name: needs no pick.";
-    let stays = "A sent message cannot be taken back from slakio yet.";
+    let stays = "A sent message can be deleted (m d); Slack cannot bring it back.";
     for off in [false, true] {
         let mut s = Scripted::posting();
         if off {

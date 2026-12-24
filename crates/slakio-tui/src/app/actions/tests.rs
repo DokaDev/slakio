@@ -1,5 +1,6 @@
 use super::*;
 use crate::action::spec;
+use crate::app::sending::echo::Check;
 use crate::keymap::{Ctx, DEFAULTS, KeyState, Keymap, Resolved, parse_keys};
 use slakio_core::i18n::{I18n, Lang};
 
@@ -78,6 +79,8 @@ fn a_write_is_offered_only_while_writes_are_allowed_and_each_action_only_where_i
         notice: false,
         echo: None,
         post: true,
+        own: true,
+        deletion: Some(State::Still),
     };
     assert_eq!(offered(all).count(), MESSAGE_ACTIONS.len(), "everything applies");
     let notice: Vec<Action> = offered(ActionCtx { notice: true, ..all }).map(|a| a.action).collect();
@@ -108,4 +111,31 @@ fn reply_in_thread_is_offered_only_on_a_main_pane_message_a_reply_could_be_sent_
     let row = message_action(reply).expect("a message action");
     assert!(!row.write && !row.strip, "it sends nothing, and the strip keeps its thread item alone");
     assert_eq!(crate::app::palette::react::gate(reply), Some(crate::app::palette::react::Gate::Messages));
+}
+
+#[test]
+fn delete_is_offered_on_ones_own_message_where_one_may_be_sent_and_check_only_after_a_deletion() {
+    let (delete, check) = (Action::Pane(PaneAction::Delete), Action::Pane(PaneAction::CheckAgain));
+    let own = ActionCtx { own: true, post: true, ..ActionCtx::default() };
+    let offers = |c: ActionCtx, what: Action| offered(c).any(|a| a.action == what);
+    assert!(offers(own, delete) && offers(ActionCtx { thread_pane: true, ..own }, delete));
+    assert!(!offers(ActionCtx { own: false, ..own }, delete), "someone else's");
+    assert!(!offers(ActionCtx { post: false, ..own }, delete), "nothing may be sent there");
+    assert!(!offers(ActionCtx { notice: true, ..own }, delete), "one of Slack's notices");
+    let states = [
+        (None, true, false),
+        (Some(State::UnderWay), false, false),
+        (Some(State::Unsure(Check::Asked(Default::default()))), true, false),
+        (Some(State::Unsure(Check::Idle)), true, true),
+        (Some(State::Still), true, true),
+    ];
+    for (deletion, deletes, checks) in states {
+        let c = ActionCtx { deletion, ..own };
+        assert_eq!((offers(c, delete), offers(c, check)), (deletes, checks), "{deletion:?}");
+    }
+    let row = message_action(delete).expect("a message action");
+    assert!(!row.write && !row.strip && row.direct.is_none(), "it asks first, under `m` only");
+    // On the row of one not sent it only drops the row, and says so.
+    assert_eq!(label_on(delete, true), Label::ActionPaneDiscardUnsent);
+    assert_eq!(label_on(delete, false), Label::ActionPaneDelete);
 }

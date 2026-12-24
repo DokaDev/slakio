@@ -47,12 +47,12 @@ impl App {
         }
     }
 
-    /// A press at `at` belongs to such a click. The next question before a send may be where the one
+    /// A press at `at` belongs to such a click. The next question that is held may be where the one
     /// answered was: it has a hold of its own, so there the place does not count, but any press
     /// swallowed starts the time again, and it is said, so that quick clicks never reach its answer.
     pub(super) fn press_spent(&mut self, at: Position, now: Instant) -> bool {
         let Some(s) = self.pointer.spent else { return false };
-        let (here, asks, since) = (s.place.contains(at), self.asks_to_send(), now.duration_since(s.at));
+        let (here, asks, since) = (s.place.contains(at), self.asks_held(), now.duration_since(s.at));
         let spent = since < SPENT_FOR || (here && !asks && since < PLACE_FOR);
         self.pointer.spent = match spent {
             true if here || asks => Some(Spent { at: now, down: true, ..s }),

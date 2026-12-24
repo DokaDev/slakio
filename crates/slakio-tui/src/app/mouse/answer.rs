@@ -1,8 +1,9 @@
 //! A click on an answer of a question whose yes sends (`[ Back to editing ]   [ Send ]`,
-//! [`super::super::dialog`]): a left press and its release on the same answer, with no modifier and
+//! [`super::super::dialog`]) or deletes (`[ Keep it ]   [ Delete ]`, which take the click whichever
+//! has the focus): a left press and its release on the same answer, with no modifier and
 //! nothing else in between, gives that answer. Beside the answers the mouse does nothing.
 //!
-//! Its yes can post a message, so it keeps the rules of a composer's Send button ([`super::send`]):
+//! Its yes can post or delete a message, so it keeps the rules of a composer's Send button ([`super::send`]):
 //! nothing comes of a press or a release in input that is or may be pasted ([`App::posts_at`],
 //! which the status line says) or read together, just after the terminal got the focus back or
 //! while it is away, of the first press after a long idle where the terminal says nothing of the
@@ -12,14 +13,13 @@
 //! or coming, or the next question ends the press.
 
 use super::LINK_SETTLE;
-use crate::action::DialogAction;
 use crate::app::App;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use slakio_core::i18n::{Label, Msg};
 use std::time::Instant;
 
-/// Where the answers of a send question were drawn last, since when, and the input that opened the
+/// Where the answers of a held question were drawn last, since when, and the input that opened the
 /// question (which tells one question from the next).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::app) struct Spots {
@@ -40,7 +40,7 @@ pub(in crate::app) struct Press {
 }
 
 impl App {
-    /// The answers of the send question asked are drawn at `no` and `yes` (nothing for any other
+    /// The answers of the held question asked are drawn at `no` and `yes` (nothing for any other
     /// question).
     pub(crate) fn note_answers(&self, no: Rect, yes: Rect, now: Instant) {
         let Some(burst) = self.dialog.and_then(|d| d.guard).map(|g| g.burst) else { return };
@@ -48,11 +48,11 @@ impl App {
         self.pointer.answers.set(Some(was.unwrap_or(Spots { no, yes, since: now, burst })));
     }
 
-    /// The answers of the send question asked, as drawn last; none while the screen is too small
+    /// The answers of the held question asked, as drawn last; none while the screen is too small
     /// for the question.
     fn answers(&self) -> Option<Spots> {
         let burst = self.dialog.and_then(|d| d.guard)?.burst;
-        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_to_send() && !self.question_unseen())
+        self.pointer.answers.get().filter(|s| s.burst == burst && self.asks_held() && !self.question_unseen())
     }
 
     /// The answer at `at` (`true`: the one that sends), and where it is.
@@ -61,12 +61,12 @@ impl App {
         [(false, s.no), (true, s.yes)].into_iter().find(|(_, spot)| spot.contains(at))
     }
 
-    /// A click at `at` answers the send question asked with yes.
+    /// A click at `at` answers the held question asked with yes.
     pub(super) fn answer_posts_at(&self, at: Position) -> bool {
         self.answer_at(at).is_some_and(|(yes, _)| yes)
     }
 
-    /// The answer of a send question under the pointer (`true`: the one that sends).
+    /// The answer of a held question under the pointer (`true`: the one that sends).
     pub(crate) fn hovered_answer(&self) -> Option<bool> {
         self.answer_at(self.pointer.at?).map(|(yes, _)| yes)
     }
@@ -77,7 +77,7 @@ impl App {
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let armed = on.is_some_and(|(yes, _)| self.may_answer(yes, now)) && self.pointer.clicks.fresh(now);
-                if on.is_some_and(|(yes, _)| yes) && self.question_held(now) {
+                if on.is_some_and(|(yes, _)| (yes && self.question_held(now)) || !self.answers_settled(now)) {
                     self.info(Msg::Label(Label::SendTooSoon), now);
                 }
                 let burst = self.burst.id;
@@ -91,7 +91,7 @@ impl App {
                     return false;
                 }
                 self.click_spent(press.spot, now);
-                self.answer(if press.yes { DialogAction::Choose } else { DialogAction::No }, now);
+                self.answer_clicked(press.yes, now);
                 return true;
             }
             MouseEventKind::Moved if self.pointer.answer.is_some_and(|p| on == Some((p.yes, p.spot))) => {}
@@ -105,8 +105,12 @@ impl App {
     /// focus, and for a yes the question is held no more. One that a paste may have brought never gets
     /// here ([`App::drops_button`]).
     fn may_answer(&self, yes: bool, now: Instant) -> bool {
-        let settled = self.answers().is_some_and(|s| now.duration_since(s.since) >= LINK_SETTLE);
-        settled && self.pointer.clicks.focused(now) && !(yes && self.question_held(now))
+        self.answers_settled(now) && self.pointer.clicks.focused(now) && !(yes && self.question_held(now))
+    }
+
+    /// The answers stayed where they are for [`LINK_SETTLE`].
+    fn answers_settled(&self, now: Instant) -> bool {
+        self.answers().is_some_and(|s| now.duration_since(s.since) >= LINK_SETTLE)
     }
 
     /// The question is held at `now`: nothing answers it with yes yet.

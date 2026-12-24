@@ -2450,7 +2450,14 @@ dependencies = [
 name = "slakio-bench"
 version = "0.0.51"
 dependencies = [
+ "ratatui",
  "serde_json",
+ "slakio-core",
+ "slakio-fake",
+ "slakio-slack",
+ "slakio-tui",
+ "slakio-world",
+ "tokio",
  "toml",
 ]
 

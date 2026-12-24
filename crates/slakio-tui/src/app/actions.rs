@@ -16,6 +16,7 @@
 //! ([`super::sending::actions::ECHO_ACTIONS`]), by the same rules (its sending one only while
 //! messages may be sent).
 
+use super::deleting::State;
 use super::sending::actions::{ECHO_ACTIONS, EchoKind};
 use super::{App, Effect};
 use crate::action::{Action, PaneAction};
@@ -61,6 +62,10 @@ pub struct ActionCtx {
     pub echo: Option<EchoKind>,
     /// A message may be sent to its conversation now ([`App::may_send`]): a reply could be.
     pub post: bool,
+    /// The user wrote it.
+    pub own: bool,
+    /// It was asked to be deleted: what is known of that.
+    pub deletion: Option<State>,
 }
 
 /// One action on a message.
@@ -142,6 +147,17 @@ fn replyable(c: &ActionCtx) -> bool {
     c.post && !c.notice && !c.thread_pane
 }
 
+/// It may be deleted: the user's own, no notice, where a message may be sent now, and no deletion
+/// of it is on its way.
+fn deletable(c: &ActionCtx) -> bool {
+    c.own && c.post && !c.notice && c.deletion != Some(State::UnderWay)
+}
+
+/// Whether it was deleted is not known, or it was still there, and no read of it is on its way.
+fn deletion_checkable(c: &ActionCtx) -> bool {
+    c.deletion.is_some_and(State::idle)
+}
+
 /// The menu itself (`m m`).
 pub const MENU: Action = Action::Pane(PaneAction::MessageMenu);
 
@@ -159,6 +175,9 @@ pub const MESSAGE_ACTIONS: &[MessageAction] = &[
     MessageAction::read(PaneAction::OpenLink, "o", Some("o")).when(has_links),
     MessageAction::read(PaneAction::Files, "f", Some("f")).when(has_files),
     MessageAction::read(PaneAction::UndoReaction, "u", Some("u")).writes().when(can_undo),
+    // It only asks, so it is no write of its own; never on the strip, where one click runs.
+    MessageAction::read(PaneAction::Delete, "d", None).when(deletable),
+    MessageAction::read(PaneAction::CheckAgain, "l", None).when(deletion_checkable),
     MessageAction::read(PaneAction::MessageMenu, "m", None).strip("\u{22EF}", "..."),
 ];
 
@@ -166,6 +185,15 @@ pub const MESSAGE_ACTIONS: &[MessageAction] = &[
 /// from here).
 pub fn message_action(action: Action) -> Option<&'static MessageAction> {
     MESSAGE_ACTIONS.iter().chain(ECHO_ACTIONS).find(|m| m.action == action)
+}
+
+/// What `action` is called on a message, or on the row of one sent from here (`echo`), where
+/// deleting only drops the row.
+pub(crate) fn label_on(action: Action, echo: bool) -> Label {
+    match action {
+        Action::Pane(PaneAction::Delete) if echo => Label::ActionPaneDiscardUnsent,
+        a => crate::action::spec(a).label,
+    }
 }
 
 /// The actions a message with `ctx` offers (the row of one sent from here: its own), in the
@@ -204,6 +232,8 @@ impl App {
             notice: m.system.is_some(),
             echo: None,
             post: self.may_send(&p.target).is_ok(),
+            own: m.own,
+            deletion: self.deletion(&p.target, m.ts),
         })
     }
 
@@ -225,9 +255,13 @@ impl App {
 
     /// The palette and the help offer `action`: one that writes only while writes of its kind
     /// are allowed ([`App::write_open`]), the undo only while there is one, copy link only where
-    /// the address of the active pane's workspace is known, reply in thread only where the
-    /// selected message offers it.
+    /// the address of the active pane's workspace is known, reply in thread and delete only where
+    /// the selected message (or row) offers it.
     pub(crate) fn action_offered(&self, action: Action) -> bool {
+        // Dropping a row sends nothing: offered whatever may be sent.
+        if action == Action::Pane(PaneAction::Delete) {
+            return self.selected_offers(action);
+        }
         if !self.write_open(action) {
             return false;
         }
@@ -237,15 +271,19 @@ impl App {
                 let ws = self.work.active().and_then(|id| self.work.pane(id)).map(|p| p.target.workspace());
                 ws.is_some_and(|ws| self.host_of(ws).is_some())
             }
-            Action::Pane(PaneAction::ReplyInThread) => self.reply_offered(),
+            Action::Pane(PaneAction::ReplyInThread) => self.selected_offers(action),
             _ => true,
         }
     }
 
-    /// The selected message of the active pane offers reply in thread ([`offered`]).
-    fn reply_offered(&self) -> bool {
-        let reply = Action::Pane(PaneAction::ReplyInThread);
-        self.action_ctx().is_some_and(|c| offered(c).any(|a| a.action == reply))
+    /// The selected message (or row) of the active pane offers `action` ([`offered`]).
+    fn selected_offers(&self, action: Action) -> bool {
+        self.action_ctx().is_some_and(|c| offered(c).any(|a| a.action == action))
+    }
+
+    /// What `action` is called on what is selected ([`label_on`]).
+    pub(crate) fn action_label(&self, action: Action) -> Label {
+        label_on(action, self.echo_selected().is_some())
     }
 
     /// `m r`: the selected message's thread opened, or the pane that shows it focused (in any
@@ -253,7 +291,7 @@ impl App {
     /// nothing: on the row of a message not settled yet, writing would take the main pane's
     /// composer.
     pub(in crate::app) fn reply_in_thread(&mut self, now: Instant) {
-        if !self.reply_offered() {
+        if !self.selected_offers(Action::Pane(PaneAction::ReplyInThread)) {
             return;
         }
         if let Some(id) = self.work.open_thread() {

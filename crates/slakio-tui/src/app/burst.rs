@@ -44,6 +44,8 @@
 //! burst was read: should anything move the keyboard to another pane between its turns, it is a
 //! new line there, and nothing is sent.
 
+mod rest;
+
 use super::App;
 use super::composer::Composer;
 use crate::keymap::{Ctx, KeyChord};
@@ -156,6 +158,8 @@ pub(crate) struct Burst {
     key: Option<KeyChord>,
     /// The key that wrote last ([`App::key_held`]).
     wrote: Option<Wrote>,
+    /// A key closed a question a moment ago ([`rest`]).
+    rest: Option<rest::Rest>,
     /// What is left of it to run.
     left: Left,
 }
@@ -391,11 +395,11 @@ impl App {
     /// The button at `at` (`left`: the left one) is ignored: it is pasted input, or may be and
     /// could post a message there ([`App::posts_at`]), which the status line says. One that
     /// cannot be pasted lets the key that wrote write again ([`App::key_held`]), but while a
-    /// question whose yes sends is asked (a click ends no hold there), or in a composer, where
+    /// question that is held is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_to_send() && !self.work.insert() {
-            self.burst.wrote = None;
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
+            (self.burst.wrote, self.burst.rest) = (None, None);
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {
@@ -421,14 +425,25 @@ impl App {
     /// open for the key typed again. The last reaction's undo stays with `u`: its words give way
     /// to these.
     pub(super) fn drops_write(&mut self, now: Instant) -> bool {
-        let b = &self.burst;
-        let drops = b.strayed || if b.key.is_some() { b.held } else { b.input_pasted };
+        let drops = self.may_stray();
         if drops {
             let shown = self.status.notice(now).map(|n| n.msg.clone());
             self.info(Msg::Label(Label::WritePasted), now);
             self.undo_reworded(shown.as_ref(), Msg::Label(Label::WritePasted));
         }
         drops
+    }
+
+    /// The rule of [`App::drops_write`].
+    fn may_stray(&self) -> bool {
+        let b = &self.burst;
+        b.strayed || if b.key.is_some() { b.held } else { b.input_pasted }
+    }
+
+    /// The event running may not be meant for what cannot be undone: [`App::drops_write`] would drop
+    /// it, or other keys were read with it (a short word pasted, or keys a stalled loop queued).
+    pub(super) fn write_may_stray(&self) -> bool {
+        self.may_stray() || self.burst.keys > 1
     }
 
     /// The event running may be pasted, or the keyboard may have moved just before it

@@ -38,6 +38,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect) {
             let label = match n.what {
                 // The quick reactions are their emoji.
                 guide::What::QuickReactions => app.quick_reactions_drawn().join(" "),
+                guide::What::Action(a) => app.i18n.label(app.action_label(a)).to_string(),
                 _ => app.i18n.label(guide::label(n)).to_string(),
             };
             let group = matches!(n.what, guide::What::Group(_));

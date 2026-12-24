@@ -37,6 +37,9 @@ mod recheck;
 mod select;
 mod words;
 
+pub(in crate::app) use answered::RECHECK_AFTER;
+pub(in crate::app) use words::unread;
+
 use super::App;
 use super::dialog::Question;
 use echo::{Echo, EchoState};
@@ -137,6 +140,10 @@ impl App {
         if from_unknown {
             next.push(Question::SendAgain);
         }
+        // The rest of what was typed at a question just closed; one more question holds it itself.
+        if next.is_empty() && self.send_rests(now) {
+            return;
+        }
         // To the conversation too, as the thread's composer says now: what the questions ask
         // about is what goes.
         let also_channel = self.work.drafts.also_channel(&target);
@@ -177,8 +184,9 @@ impl App {
         if again.is_none() {
             self.work.drafts.take(&target);
         }
-        // A click ignored before is made up for.
-        self.status.forget(now, |m| matches!(m, Msg::Label(Label::WritePastedClick | Label::SendTooSoon)));
+        // A click ignored before is made up for, and that nothing was sent is no longer so.
+        let stale = [Label::WritePastedClick, Label::SendTooSoon, Label::SendTypedOn];
+        self.status.forget(now, |m| matches!(m, Msg::Label(l) if stale.contains(l)));
         self.mention_words_over(now);
         let (anchor, at) = (self.anchor(&target), self.now_ts());
         let post = Post { target: target.clone(), text: text.clone(), client, also_channel };

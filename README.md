@@ -22,7 +22,8 @@ show as text, and a bot's or app's message is marked `app`. A channel shared wit
 organization starts with `⌗` (a share icon with icons on) in place of `#`, and people and bots
 from it are marked `ext`,
 and people in do not disturb `◐` (the status line shows it when it is you). It marks
-nothing as read, and sends a message, a thread reply or a reaction only when you ask for one
+nothing as read, and sends a message, a thread reply or a reaction, or deletes a message of yours,
+only when you ask for it
 ([What works](#what-works)). Messages posted,
 edited and deleted show as they happen in the conversations and threads open, and the unread
 counts follow (live updates, over one connection per workspace that only receives; the status
@@ -156,8 +157,8 @@ images, and settings. This README only lists what works; it will grow with each 
     messages may not be sent or where you cannot post), `m c` copies a link to the message
     when slakio knows the workspace's address (`c` alone too), `m y` copies the message,
     `m w` lists who reacted when it has reactions (`w`
-    alone does what `K` does), `m o` opens its link, `m f` downloads its file and `m u` undoes the last
-    reaction, each offered only where it applies; `m m`, or a right-click on a message (which
+    alone does what `K` does), `m o` opens its link, `m f` downloads its file, `m u` undoes the last
+    reaction and `m d` deletes the message (its own item, further down), each offered only where it applies; `m m`, or a right-click on a message (which
     also selects it and never reacts), opens a small menu of the same actions at the message
     (`j` / `k` move, `Enter` or an action's key runs one, `Esc` or `q` closes it). The message
     under the mouse, or else the selected one, shows a strip of those actions in the blank end
@@ -314,11 +315,25 @@ images, and settings. This README only lists what works; it will grow with each 
     composer (sending that text asks first while Slack may have it, whenever what `Enter` would
     send is that text, or the whole draft as it was right after: changed, it is a message of its
     own; changed back, it asks again), `m d` discards it and `m l`
-    checks again. A sent message cannot be taken back
-    from slakio yet. With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
+    checks again. A sent message can be deleted (`m d`). With `:set messages=off`, `SLAKIO_WRITES=off` or the network off the
     composer still takes text, and `Enter` keeps it and says why; a conversation you are not
     in, or one shown from the cache before Slack has answered, takes no text and says why.
     `Esc` goes back to Normal mode;
+  - `m d` deletes the selected message in Slack, for everyone: only your own, where you may post,
+    also as an admin. **Slack cannot bring a deleted message back.** slakio reads the message as
+    Slack has it now and always asks, showing where and when it was written and its words;
+    "Keep it" has the focus. `y`, a click on "Delete", or `Tab` and `Enter` deletes, once the
+    question has shown the message for 0.7 seconds; text pasted at once and a key held down never
+    do, and what is typed right after an answer does nothing until 0.7 seconds passed without a key
+    (keys that only move, and those that quit, work at once).
+    When the message changed or went meanwhile, nothing is deleted and the question says so. The row says
+    `Deleting…` until Slack answers. When slakio cannot tell whether Slack did it, the row says so,
+    and slakio looks once, five seconds later; it never asks Slack to delete again by itself.
+    `m l` looks again. The replies under a deleted message stay, under "This message was
+    deleted."; a reply also sent to its channel goes from both. Slack may delete the message's files
+    with it. At most 5 a minute, 40 an hour and 100 a run are deleted.
+    `:set messages=off` (or `messages = "off"`), `SLAKIO_WRITES=off` and the network off switch
+    deleting off; the `reactions` setting does not;
   - `Esc` steps out one level at a time (VISUAL, the selection, the thread panel, the main
     pane) and never closes anything;
   - with a Korean input source, Normal-mode keys still work (`j` typed as its jamo moves);
@@ -733,10 +748,10 @@ switch for the Slack connection: with any of them set, slakio sends nothing at a
 live updates connection. While it runs, `:net off` does the same until `:net on` (the status
 line shows `Offline` meanwhile); a run started with the network off stays off. Every request also goes through a request cap and an allowlist of
 read-only methods, the two reaction writes (`reactions.add`, `reactions.remove`),
-`chat.postMessage` and `chat.delete` (nothing in slakio deletes a message yet); the writes have small budgets of their own (a message: at most 10 a
-minute, 150 an hour and 400 a run, at least 1.1 seconds apart in one conversation), and each opening of the
+`chat.postMessage` and `chat.delete` (your own messages only, each after a question); the writes have small budgets of their own (a message: at most 10 a
+minute, 150 an hour and 400 a run, at least 1.1 seconds apart in one conversation; a deletion: 5, 40 and 100), and each opening of the
 live updates connection counts against the cap. `SLAKIO_WRITES=off` in the environment keeps
-every write off for the run, no message and no reaction, whatever the `messages` and
+every write off for the run, no message, no deletion and no reaction, whatever the `messages` and
 `reactions` settings say (a value other than `on` or `off` stops slakio before it starts).
 
 While the live updates connection is open, Slack may show you as active to your coworkers, as

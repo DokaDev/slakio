@@ -45,8 +45,13 @@ impl ScriptedBackend {
             let event = slakio_core::backend::Event::Booted(Box::new(s.clone()));
             return Envelope { generation: request.id, event };
         }
+        let id = request.id;
         self.world.send(request);
-        let answer = self.world.poll().expect("the world answers at once");
+        let mut answer = self.world.poll().expect("the world answers at once");
+        // What it tells before its answer (a message found gone) comes before it here too.
+        while answer.generation != id {
+            self.ready.push_back(std::mem::replace(&mut answer, self.world.poll().expect("its answer")));
+        }
         // What the world pushes after its answer (the live copy of a message posted) is not
         // handed over: a scripted backend's live updates are the test's to push.
         while self.world.poll().is_some() {}

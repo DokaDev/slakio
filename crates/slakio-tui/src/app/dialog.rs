@@ -17,6 +17,10 @@
 //! no key typed is lost. A click on one of its answers gives it, a yes only once the hold ended
 //! ([`super::mouse::answer`]); a click anywhere else does nothing. On a screen
 //! too small to draw it nothing answers it with yes, and it is held anew once it is drawn again.
+//!
+//! The question before a message is deleted ([`Question::Delete`]) is held by the same rules, with the
+//! focus on no and keys of its own ([`super::deleting::ask`]): what is typed or pasted over it goes
+//! nowhere.
 
 use super::burst::HELD_KEY;
 use super::query::Focus;
@@ -58,6 +62,8 @@ pub enum Question {
     Broadcast,
     /// Slack may have the message already: send it again?
     SendAgain,
+    /// Delete a message of the user's own in Slack?
+    Delete,
 }
 
 impl Question {
@@ -72,13 +78,13 @@ pub struct Dialog {
     pub question: Question,
     /// The focus is on "yes".
     pub yes: bool,
-    /// What a question whose yes sends drops ([`Dialog::sending`]).
+    /// What a question whose yes sends or deletes drops ([`Dialog::sending`], [`Dialog::careful`]).
     pub guard: Option<Guard>,
-    /// An `Enter` came while it was held: the question says to let go and press it again.
+    /// A yes (or an `Enter`) came while it was held: the question says to let go and press it again.
     pub dropped: bool,
 }
 
-/// The keys a question whose yes sends drops: those of input `burst` (the one that opened it),
+/// The keys a question whose yes sends or deletes drops: those of input `burst` (the one that opened it),
 /// and an answer that sends before `until` ([`HELD_KEY`] from `last`, when it appeared or the last
 /// key came that it did not take).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,11 +114,20 @@ impl Dialog {
         Self { question, yes: true, guard: Some(guard), dropped: false }
     }
 
+    /// `question`, whose yes cannot be undone, opened by input `burst` at `now`: held as
+    /// [`Dialog::sending`] is, but with the focus on no.
+    pub fn careful(question: Question, burst: u64, now: Instant) -> Self {
+        let guard = Guard { burst, until: now + HELD_KEY, last: now };
+        Self { question, yes: false, guard: Some(guard), dropped: false }
+    }
+
     /// Answer `a`, from input `burst` (`pasted`: read as pasted text) at `now`, is taken. A
     /// question whose yes sends takes nothing from the input that opened it nor from pasted
     /// text, a no at once, and a yes only from `Enter` (the focus stays on it) once the hold
-    /// ended; whatever it does not take holds it for [`HELD_KEY`] more, as a held key repeats.
+    /// ended; one whose yes deletes also a yes of its own and a move of the focus. Whatever it does
+    /// not take holds it for [`HELD_KEY`] more, as a held key repeats.
     fn takes(&mut self, a: DialogAction, burst: u64, pasted: bool, now: Instant) -> bool {
+        let sends = self.question.sends();
         let Some(g) = self.guard.as_mut() else { return true };
         if burst == g.burst {
             return false;
@@ -121,17 +136,18 @@ impl Dialog {
             && match a {
                 DialogAction::No => true,
                 DialogAction::Choose => now >= g.until,
-                DialogAction::Yes | DialogAction::Toggle => false,
+                DialogAction::Yes => !sends && now >= g.until,
+                DialogAction::Toggle => !sends,
             };
         if !takes {
             g.hold(now);
-            self.dropped |= a == DialogAction::Choose;
+            self.dropped |= a == DialogAction::Choose || (a == DialogAction::Yes && !sends);
         }
         takes
     }
 
-    /// A key that answers nothing came at `now` (`enter`: an `Enter` still held): a question whose
-    /// yes sends holds it for [`HELD_KEY`] more.
+    /// A key that answers nothing came at `now` (`enter`: an `Enter` still held): a question that
+    /// is held holds its yes for [`HELD_KEY`] more.
     fn hold(&mut self, enter: bool, now: Instant) {
         if let Some(g) = self.guard.as_mut() {
             g.hold(now);
@@ -140,9 +156,9 @@ impl Dialog {
     }
 
     /// The `Enter` pressed last was let go: its yes is held only for [`SEND_GUARD`] from the last
-    /// key.
+    /// key. One that cannot be undone keeps its whole hold.
     fn let_go(&mut self) {
-        if let Some(g) = self.guard.as_mut() {
+        if let Some(g) = self.guard.as_mut().filter(|_| self.question.sends()) {
             g.until = g.until.min(g.last + SEND_GUARD);
         }
     }
@@ -154,10 +170,15 @@ impl App {
         self.dialog.map(|d| d.question)
     }
 
-    /// A question whose yes sends is asked: it takes the keys, not the key map
-    /// ([`App::send_question_key`]).
-    pub(super) fn asks_to_send(&self) -> bool {
+    /// A question that is held against keys and clicks meant for what came before it is asked: one
+    /// whose yes sends or deletes. It takes the keys, not the key map.
+    pub(super) fn asks_held(&self) -> bool {
         self.key_context() == crate::keymap::Ctx::Dialog && self.dialog.is_some_and(|d| d.guard.is_some())
+    }
+
+    /// A question whose yes sends is asked ([`App::send_question_key`]).
+    pub(super) fn asks_to_send(&self) -> bool {
+        self.asks_held() && self.dialog.is_some_and(|d| d.question.sends())
     }
 
     /// `key`, which types no character ([`typed`]), at `now` while a question whose yes sends is
@@ -168,15 +189,15 @@ impl App {
             (KeyCode::Enter, KeyModifiers::NONE) => DialogAction::Choose,
             (KeyCode::Esc, KeyModifiers::NONE) => DialogAction::No,
             (KeyCode::Char('c'), KeyModifiers::CONTROL) => DialogAction::No,
-            _ => return self.hold_send_question(false, now),
+            _ => return self.hold_question(false, now),
         };
         self.answer(a, now);
     }
 
-    /// Something that answers nothing came at `now` while a question whose yes sends is asked (a
-    /// key it does not take; `enter`: an `Enter` still held): its yes is held for [`HELD_KEY`]
-    /// more.
-    pub(super) fn hold_send_question(&mut self, enter: bool, now: Instant) {
+    /// Something that answers nothing came at `now` while a question that is held is asked (a key
+    /// it does not take; `enter`: an `Enter` still held), or what it asks about just showed: its
+    /// yes is held for [`HELD_KEY`] more.
+    pub(super) fn hold_question(&mut self, enter: bool, now: Instant) {
         if let Some(d) = self.dialog.as_mut() {
             d.hold(enter, now);
         }
@@ -218,14 +239,14 @@ impl App {
         crate::screen::too_small(self.size)
     }
 
-    /// The terminal has a new size, `w`×`h`, at `now`. A question before a send that was not drawn
+    /// The terminal has a new size, `w`×`h`, at `now`. A question that is held and was not drawn
     /// (the screen was too small) and is again is held as if it had just appeared, and a press from
     /// before that is over.
     pub(super) fn resized(&mut self, w: u16, h: u16, now: Instant) {
         let unseen = self.question_unseen();
         self.resize(w, h);
         if unseen && !self.question_unseen() {
-            self.hold_send_question(false, now);
+            self.hold_question(false, now);
             self.pointer.answer = None;
         }
     }
@@ -233,10 +254,19 @@ impl App {
     /// An answer to the question asked (`Tab` moves the focus between the answers).
     pub(super) fn answer(&mut self, a: DialogAction, now: Instant) {
         let Some(mut d) = self.dialog else { return };
-        if d.question.sends() && a != DialogAction::No && self.question_unseen() {
-            return self.hold_send_question(false, now);
+        if d.guard.is_some() && a != DialogAction::No && self.question_unseen() {
+            return self.hold_question(false, now);
         }
-        if !d.takes(a, self.burst.id, self.burst.paste, now) {
+        let mut pasted = self.burst.paste;
+        if d.question == Question::Delete {
+            let yes = a == DialogAction::Yes || (a == DialogAction::Choose && d.yes);
+            if !self.delete_takes(a, yes) {
+                // A yes before the message shows is said to be too soon once it does.
+                return self.hold_question(yes && self.delete_reads(), now);
+            }
+            pasted |= a != DialogAction::No && self.write_may_stray();
+        }
+        if !d.takes(a, self.burst.id, pasted, now) {
             self.dialog = Some(d);
             return;
         }
@@ -266,6 +296,20 @@ impl App {
                 self.effects.push(Effect::Save { key: "icons", value: if yes { "on" } else { "off" }.to_string() });
             }
             Question::FirstSend | Question::Broadcast | Question::SendAgain => self.answer_send(d.question, yes, now),
+            Question::Delete => self.answer_delete(yes, now),
+        }
+    }
+
+    /// The answer clicked (`yes`: that one), whichever has the focus.
+    pub(super) fn answer_clicked(&mut self, yes: bool, now: Instant) {
+        let Some(d) = self.dialog.as_mut() else { return };
+        let was = *d;
+        d.yes |= yes;
+        self.answer(if yes { DialogAction::Choose } else { DialogAction::No }, now);
+        // Not taken: the focus stays where it was, so no `Enter` gives the answer refused.
+        let same = |d: &&mut Dialog| d.guard.map(|g| g.burst) == was.guard.map(|g| g.burst);
+        if let Some(d) = self.dialog.as_mut().filter(same) {
+            d.yes = was.yes;
         }
     }
 }
