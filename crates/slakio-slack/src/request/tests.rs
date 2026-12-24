@@ -492,3 +492,25 @@ fn a_post_is_never_prepared_for_the_edge_cache_or_without_a_team() {
     assert!(p.url().starts_with("https://example.slack.com/api/chat.postMessage?"), "{}", p.url());
     assert!(!p.url().contains(EDGE_HOST) && !p.url().contains("/cache/"), "{}", p.url());
 }
+
+#[test]
+fn a_deletion_has_exactly_token_channel_ts_and_the_envelope_on_the_api_host() {
+    let (creds, session, local) = setup(Some("T0TEST"));
+    let call = DeleteCall::new(&ConversationId::new("C0TEST"), Ts(1_767_603_600_000_100));
+    let build = |session: &Session, endpoints: &Endpoints| {
+        prepare_delete(&call, &At { credentials: &creds, session, endpoints, now_ms: 0, os: Os::Mac }, &mut FixedIds)
+    };
+    let p = build(&session, &local).unwrap();
+    assert!(p.url().starts_with("http://127.0.0.1:9/api/chat.delete?_x_id="), "{}", p.url());
+    let body = format!("token={TOKEN}&channel=C0TEST&ts=1767603600.000100&_x_sonic=true&_x_app_name=client");
+    assert_eq!(p.body(), body);
+    let real = build(&session, &Endpoints::workspace("example.slack.com").unwrap()).unwrap();
+    assert!(real.url().starts_with("https://example.slack.com/api/chat.delete?"), "{}", real.url());
+    let read = Call::form(Method::ConversationsHistory, &[]);
+    let read = prepare(&read, &creds, &session, &local, 0, &mut FixedIds, Os::Mac).unwrap();
+    assert_eq!(header_names(&p), header_names(&read), "a read's headers, in its order");
+    let (_, nobody, _) = setup(None);
+    assert!(matches!(build(&nobody, &local), Err(SlackError::Offline { .. })), "never without a team");
+    let printed = format!("{call:?}");
+    assert!(printed.contains("chat.delete") && !printed.contains("C0TEST") && !printed.contains("17676"), "{printed}");
+}

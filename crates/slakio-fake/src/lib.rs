@@ -18,12 +18,13 @@
 //! It answers the two reaction writes, `reactions.add` and `reactions.remove` ([`reactions`]),
 //! as the public docs describe them: it keeps the change, and pushes its frame to the open
 //! sockets ([`FakeSlack::set_reaction_echo`]). It answers `chat.postMessage` ([`posts`]) the
-//! same way, the worst case where the docs leave the outcome open.
+//! same way, the worst case where the docs leave the outcome open, and `chat.delete` ([`changes`]).
 //!
 //! A session token can be revoked ([`FakeSlack::revoke`]), as when the user signs out of the
 //! workspace elsewhere: every request carrying it is answered `invalid_auth` (and still logged),
 //! a socket opened with it is refused `401`.
 
+pub mod changes;
 pub mod frames;
 pub mod posts;
 pub mod reactions;
@@ -31,6 +32,7 @@ mod shapes;
 mod sidebar;
 mod socket;
 
+pub use changes::Placeholder;
 pub use posts::Broadcast;
 pub use reactions::Echo;
 pub use socket::ClientFrame;
@@ -165,6 +167,8 @@ struct Shared {
     echo: Echo,
     /// The posts kept, and how posts are answered.
     posted: posts::Posted,
+    /// The messages changed and deleted, and how deletions are answered.
+    changes: changes::Changes,
 }
 
 impl Shared {
@@ -419,12 +423,19 @@ fn world_answer(
         written
     } else if let Some(posted) = posts::answer(world, team, logged, shared) {
         posted
+    } else if let Some(deleted) = changes::answer(world, team, logged, shared) {
+        deleted
     } else {
         shapes::answer(world, team, logged)
     };
     {
         let s = shared.lock().unwrap_or_else(PoisonError::into_inner);
         posts::show(&s.posted, logged, &mut answer);
+        changes::show(&s.changes, logged, &mut answer, &|older| {
+            let mut answer = shapes::answer(world, team, older);
+            posts::show(&s.posted, older, &mut answer);
+            answer
+        });
         reactions::show(world, team, &s.written, logged, &mut answer);
     }
     if no_own_photo && let Some(p) = answer.pointer_mut("/self/profile").and_then(|p| p.as_object_mut()) {

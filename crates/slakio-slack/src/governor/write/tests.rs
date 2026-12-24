@@ -7,6 +7,7 @@ use tokio::time::Instant;
 const ADD: WriteMethod = WriteMethod::ReactionsAdd;
 const REMOVE: WriteMethod = WriteMethod::ReactionsRemove;
 const POST: WriteMethod = WriteMethod::ChatPostMessage;
+const DELETE: WriteMethod = WriteMethod::ChatDelete;
 
 /// Limits with no spacing between writes (the fake clock does not move by itself).
 fn quick() -> Limits {
@@ -68,6 +69,7 @@ fn the_defaults_are_a_small_budget() {
     assert_eq!((l.write_per_minute, l.write_per_hour, l.write_per_process), (20, 250, 800));
     assert_eq!((l.reaction_per_minute, l.reaction_per_hour, l.reaction_per_process), (12, 120, 500));
     assert_eq!((l.post_per_minute, l.post_per_hour, l.post_per_process), (10, 150, 400));
+    assert_eq!((l.delete_per_minute, l.delete_per_hour, l.delete_per_process), (5, 40, 100));
     assert_eq!((l.post_conversation_spacing, l.post_conversation_queue), (Duration::from_millis(1100), 3));
     assert_eq!((l.lane_write_in_flight, l.write_spacing), (1, Duration::from_millis(250)));
 }
@@ -568,5 +570,58 @@ fn posts_to_one_conversation_leave_1100ms_apart_even_behind_a_busy_lane() {
         let ((), first, second) = tokio::join!(busy, post(0), post(300));
         assert_eq!(first, Duration::from_secs(3), "the first goes when the lane is free");
         assert!(second >= first + Duration::from_millis(1100), "{first:?} then {second:?}");
+    });
+}
+
+#[test]
+fn deletions_have_their_own_minute_hour_and_run_windows_and_take_no_other_kinds() {
+    rt().block_on(async {
+        let limits = Limits { delete_per_minute: 2, delete_per_hour: 3, delete_per_process: 4, ..quick_posts() };
+        let (g, clock) = governor(limits);
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        let delete = || async { g.admit_write(&lane, DELETE, at("T1", &c)).await };
+        drop(delete().await.unwrap());
+        drop(delete().await.unwrap());
+        assert_eq!(why(delete().await), "the per-minute deletion cap is reached");
+        // The other kinds go on, and none of theirs counted as a deletion.
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        drop(g.admit_write(&lane, ADD, None).await.unwrap());
+        assert_eq!(g.writes_sent(), 4, "one refused is not counted");
+        clock.advance(WINDOW);
+        drop(delete().await.unwrap());
+        assert_eq!(why(delete().await), "the hourly deletion budget is reached");
+        clock.advance(HOUR);
+        drop(delete().await.unwrap());
+        clock.advance(HOUR * 3);
+        assert_eq!(why(delete().await), DELETE_RUN_REACHED, "for the run, whatever the time");
+        assert_eq!(g.writes_open(DELETE), Err(SlackError::CapReached { why: DELETE_RUN_REACHED }));
+        assert!(!g.posts_locked() && !g.writes_locked());
+        assert_eq!((g.writes_open(POST), g.writes_open(ADD)), (Ok(()), Ok(())));
+    });
+}
+
+#[test]
+fn a_deletion_stands_under_the_shared_windows_the_lock_the_messages_switch_and_the_pause() {
+    rt().block_on(async {
+        let (g, clock) = governor(Limits { write_per_minute: 2, ..quick_posts() });
+        let (lane, c) = (g.lane(), ConversationId::new("C1"));
+        let delete = || async { g.admit_write(&lane, DELETE, at("T1", &c)).await.map(drop) };
+        drop(g.admit_write(&lane, POST, at("T1", &c)).await.unwrap());
+        delete().await.unwrap();
+        assert_eq!(delete().await, Err(SlackError::CapReached { why: "the per-minute write cap is reached" }));
+        clock.advance(WINDOW);
+        g.set_reactions(false);
+        assert_eq!(g.writes_open(DELETE), Ok(()), "the reactions switch is not a deletion's");
+        g.set_messages(false);
+        assert_eq!((delete().await, g.writes_open(DELETE)), (Err(MESSAGES_OFF), Err(MESSAGES_OFF)));
+        g.set_messages(true);
+        g.pause_writes(Some(Duration::from_secs(5)));
+        assert!(matches!(delete().await, Err(SlackError::RateLimited { .. })));
+        clock.advance(Duration::from_secs(5));
+        delete().await.unwrap();
+        g.lock_writes();
+        g.set_messages(true);
+        assert_eq!((delete().await, g.writes_open(DELETE)), (Err(WRITES_LOCKED), Err(WRITES_LOCKED)));
+        assert_eq!(g.writes_sent(), 3);
     });
 }

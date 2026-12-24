@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod delete;
+mod once;
 mod post;
 mod write;
 pub use post::{PostOutcome, REFUSED};

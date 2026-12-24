@@ -141,12 +141,19 @@ pub enum WriteMethod {
     ReactionsRemove,
     /// Post a message as the user (a new message or a thread reply).
     ChatPostMessage,
+    /// Delete a message (the user's own: Slack lets an admin's session delete anyone's, so the
+    /// backend looks at who wrote it first).
+    ChatDelete,
 }
 
 impl WriteMethod {
     /// Every write that may be sent.
-    pub const ALL: &[WriteMethod] =
-        &[WriteMethod::ReactionsAdd, WriteMethod::ReactionsRemove, WriteMethod::ChatPostMessage];
+    pub const ALL: &[WriteMethod] = &[
+        WriteMethod::ReactionsAdd,
+        WriteMethod::ReactionsRemove,
+        WriteMethod::ChatPostMessage,
+        WriteMethod::ChatDelete,
+    ];
 
     /// The method's name: the last part of its URL.
     pub fn name(self) -> &'static str {
@@ -154,6 +161,7 @@ impl WriteMethod {
             WriteMethod::ReactionsAdd => "reactions.add",
             WriteMethod::ReactionsRemove => "reactions.remove",
             WriteMethod::ChatPostMessage => "chat.postMessage",
+            WriteMethod::ChatDelete => "chat.delete",
         }
     }
 }

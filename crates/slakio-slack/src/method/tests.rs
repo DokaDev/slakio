@@ -50,9 +50,9 @@ fn a_method_with_a_mode_has_a_reason() {
 }
 
 #[test]
-fn the_writes_are_exactly_these_three_and_chat_post_message_is_refused_by_name() {
+fn the_writes_are_exactly_these_four_and_each_is_refused_by_name() {
     let names: Vec<&str> = WriteMethod::ALL.iter().map(|w| w.name()).collect();
-    assert_eq!(names, ["reactions.add", "reactions.remove", "chat.postMessage"]);
+    assert_eq!(names, ["reactions.add", "reactions.remove", "chat.postMessage", "chat.delete"]);
     for w in WriteMethod::ALL {
         assert!(matches!(Method::parse(w.name()), Err(SlackError::NotAllowed { .. })), "{w:?}");
         assert!(Method::ALL.iter().all(|m| m.name() != w.name()), "{w:?}");

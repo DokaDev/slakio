@@ -1,13 +1,13 @@
-//! A write's one way out ([`Client::write`]), and how it ended ([`WriteOutcome`]): the line
-//! between "nothing was sent" and "the bytes may have left" is drawn here, in the transport,
-//! never by whoever reads a bare error.
+//! A reaction's one way out ([`Client::write`]), and how a write ended ([`WriteOutcome`]): whether
+//! nothing was sent or the bytes may have left is told by the transport ([`Client::once`]), never
+//! by whoever reads a bare error.
 
-use super::{Client, now_ms};
+use super::Client;
+use super::once::Stopped;
 use crate::error::SlackError;
-use crate::request::{At, Ids, Os, WriteCall, prepare_write};
+use crate::request::{WriteCall, prepare_write};
 use crate::response::{NOT_JSON, Raw, api_error, retry_after};
 use serde_json::Value;
-use std::sync::PoisonError;
 
 /// How a write ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,60 +27,29 @@ pub enum WriteOutcome {
 }
 
 impl Client {
-    /// Send write `call`, at most once and never again by itself: past the sign-in, the
-    /// governor's write rails ([`crate::Governor::admit_write`]) and a last look at the write
-    /// lock and pause, the sign-in and the switch just before it is sent. Everything before the send
-    /// starts is [`WriteOutcome::Refused`]; anything after is [`WriteOutcome::Unknown`] unless
-    /// Slack's answer says. Only the answer's `ok` and `error` are read. A 429 or `ratelimited` pauses
-    /// every write; an answer of the `Auth` kind signs the client out, as for a read.
+    /// Send write `call`, at most once and never again by itself ([`Client::once`]). Everything
+    /// before the send starts is [`WriteOutcome::Refused`]; anything after is
+    /// [`WriteOutcome::Unknown`] unless Slack's answer says. Only the answer's `ok` and
+    /// `error` are read.
     pub(crate) async fn write(&self, call: &WriteCall) -> WriteOutcome {
-        if let Err(e) = self.still_signed_in() {
-            return WriteOutcome::Refused(e);
-        }
-        let _slot = match self.governor.admit_write(&self.lane, call.method(), None).await {
-            Ok(slot) => slot,
-            Err(e) => return WriteOutcome::Refused(e),
+        let sent = self.once(call.method(), call.channel(), |at, ids| prepare_write(call, at, ids), &|| Ok(()));
+        let outcome = match sent.await {
+            Ok(raw) => outcome(&raw),
+            Err(Stopped::Unsent(e)) => WriteOutcome::Refused(e),
+            Err(Stopped::Lost(e)) => WriteOutcome::Unknown(e),
         };
-        let prepared = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let (session, ids) = &mut *state;
-            let ids: &mut dyn Ids = ids;
-            let (credentials, endpoints) = (&self.credentials, &self.endpoints);
-            let at = At { credentials, session, endpoints, now_ms: now_ms(), os: Os::current() };
-            prepare_write(call, &at, ids)
-        };
-        let prepared = match prepared {
-            Ok(p) => p,
-            Err(e) => return WriteOutcome::Refused(e),
-        };
-        // The last look before the bytes may leave (another write may have locked or paused
-        // writes, or signed the client out, while this one waited for its turn).
-        if let Err(e) = self.governor.writes_open(call.method()).and_then(|()| self.still_signed_in()) {
-            return WriteOutcome::Refused(e);
-        }
-        if !self.governor.is_on() {
-            return WriteOutcome::Refused(SlackError::Offline { why: "the network was switched off" });
-        }
-        let raw = tokio::select! {
-            biased;
-            () = self.governor.stopped() => {
-                return WriteOutcome::Unknown(SlackError::Offline { why: "the network was switched off while sending" });
-            }
-            raw = crate::http::send(&self.endpoints, &prepared) => raw,
-        };
-        let raw = match raw {
-            Ok(raw) => raw,
-            // Refused by the wire's own rails, or the server not reached: nothing left.
-            Err(e) if e.sent_nothing() => return WriteOutcome::Refused(e),
-            Err(e) => return WriteOutcome::Unknown(e),
-        };
-        let outcome = outcome(&raw);
-        match &outcome {
+        self.told_by_write(&outcome);
+        outcome
+    }
+
+    /// What a write's `outcome` means for what comes after it: a rate limit pauses every write,
+    /// an answer of the `Auth` kind signs the client out.
+    pub(super) fn told_by_write(&self, outcome: &WriteOutcome) {
+        match outcome {
             WriteOutcome::Refused(SlackError::RateLimited { retry_after }) => self.governor.pause_writes(*retry_after),
             WriteOutcome::Refused(SlackError::Auth { .. }) => self.sign_out(),
             _ => {}
         }
-        outcome
     }
 }
 

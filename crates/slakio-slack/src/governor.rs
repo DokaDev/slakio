@@ -50,8 +50,8 @@ pub use clock::{Clock, FakeClock, SystemClock};
 pub use env::{NETWORK_ENV, WRITES_ENV, network_on, switches, writes_on};
 pub use limits::Limits;
 pub use write::{
-    MESSAGES_OFF, POST_RUN_REACHED, PostPlace, REACTION_RUN_REACHED, WRITE_PAUSE_MAX, WRITE_RUN_REACHED, WRITES_LOCKED,
-    WRITES_OFF,
+    DELETE_RUN_REACHED, MESSAGES_OFF, POST_RUN_REACHED, PostPlace, REACTION_RUN_REACHED, WRITE_PAUSE_MAX,
+    WRITE_RUN_REACHED, WRITES_LOCKED, WRITES_OFF,
 };
 
 use crate::error::SlackError;

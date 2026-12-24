@@ -732,8 +732,8 @@ left rail (later the top bar, now the view switcher), is ignored (the status lin
 switch for the Slack connection: with any of them set, slakio sends nothing at all and opens no
 live updates connection. While it runs, `:net off` does the same until `:net on` (the status
 line shows `Offline` meanwhile); a run started with the network off stays off. Every request also goes through a request cap and an allowlist of
-read-only methods, the two reaction writes (`reactions.add`, `reactions.remove`) and
-`chat.postMessage`; the writes have small budgets of their own (a message: at most 10 a
+read-only methods, the two reaction writes (`reactions.add`, `reactions.remove`),
+`chat.postMessage` and `chat.delete` (nothing in slakio deletes a message yet); the writes have small budgets of their own (a message: at most 10 a
 minute, 150 an hour and 400 a run, at least 1.1 seconds apart in one conversation), and each opening of the
 live updates connection counts against the cap. `SLAKIO_WRITES=off` in the environment keeps
 every write off for the run, no message and no reaction, whatever the `messages` and

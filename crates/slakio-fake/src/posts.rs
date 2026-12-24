@@ -11,7 +11,7 @@
 //! A `<!channel>` token is a broadcast whatever `parse` says. Every broadcast is kept
 //! ([`crate::FakeSlack::broadcasts`]).
 
-use crate::reactions::{Echo, push};
+use crate::reactions::{Echo, push_as};
 use crate::shapes::{field, limit, ts_of};
 use crate::{FakeSlack, Logged, Shared};
 use serde_json::{Value, json};
@@ -80,6 +80,11 @@ impl Posted {
         self.kept.iter().filter(move |k| k.conversation == conversation)
     }
 
+    /// The message kept at `ts` of `conversation`.
+    pub(crate) fn message(&self, conversation: &str, ts: Ts) -> Option<&Value> {
+        self.kept.iter().find(|k| k.conversation == conversation && k.ts == ts).map(|k| &k.message)
+    }
+
     /// The replies kept in the thread under `root`, oldest first.
     fn replies<'a>(&'a self, conversation: &'a str, root: Ts) -> Vec<&'a Kept> {
         self.of(conversation).filter(|k| k.thread() == Some(root)).collect()
@@ -113,17 +118,7 @@ pub(crate) fn answer(world: &World, team: usize, request: &Logged, shared: &Arc<
             Err(code) => (json!({"ok": false, "error": code}), Vec::new(), echo),
         }
     };
-    match echo {
-        Echo::First => frames.iter().for_each(|f| push(shared, f)),
-        Echo::After(delay) if !frames.is_empty() => {
-            let shared = Arc::clone(shared);
-            tokio::spawn(async move {
-                tokio::time::sleep(delay).await;
-                frames.iter().for_each(|f| push(&shared, f));
-            });
-        }
-        Echo::After(_) | Echo::Never => {}
-    }
+    push_as(shared, echo, frames);
     Some(answer)
 }
 
@@ -295,7 +290,7 @@ fn root(world: &World, posted: &Posted, channel: &str, ts: Ts) -> Value {
 }
 
 /// When `v` is a thread's root with replies kept, its counts and newest reply include them.
-fn counted(posted: &Posted, channel: &str, v: &mut Value) {
+pub(crate) fn counted(posted: &Posted, channel: &str, v: &mut Value) {
     let Some(ts) = v.get("ts").and_then(Value::as_str).and_then(ts_of) else { return };
     let replies = posted.replies(channel, ts);
     let Some(last) = replies.last() else { return };

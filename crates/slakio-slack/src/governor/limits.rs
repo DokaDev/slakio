@@ -37,9 +37,9 @@ pub struct Limits {
     pub lane_in_flight: usize,
     /// Of the waiting places, the most one workspace's lane takes.
     pub lane_waiting: usize,
-    /// Writes in any [`super::WINDOW`], every workspace together, reactions and messages alike.
+    /// Writes in any [`super::WINDOW`], every workspace together, of every kind.
     pub write_per_minute: u32,
-    /// Writes in any [`super::HOUR`], every workspace together, reactions and messages alike.
+    /// Writes in any [`super::HOUR`], every workspace together, of every kind.
     pub write_per_hour: u32,
     /// Writes for the life of the process: reaching it locks writes until the program starts
     /// again (reads go on).
@@ -59,6 +59,14 @@ pub struct Limits {
     /// Messages posted for the life of the process: reaching it locks posting (only) until the
     /// program starts again; reactions go on.
     pub post_per_process: u32,
+    /// Messages deleted in any [`super::WINDOW`], every workspace together: few, since a deletion
+    /// cannot be undone.
+    pub delete_per_minute: u32,
+    /// Messages deleted in any [`super::HOUR`], every workspace together.
+    pub delete_per_hour: u32,
+    /// Messages deleted for the life of the process: reaching it locks deleting (only) until the
+    /// program starts again; reactions and posts go on.
+    pub delete_per_process: u32,
     /// The least time between two posts to one conversation of one workspace, the first of
     /// the run included: a post asked sooner waits for its turn.
     pub post_conversation_spacing: Duration,
@@ -97,6 +105,9 @@ impl Default for Limits {
             post_per_minute: 10,
             post_per_hour: 150,
             post_per_process: 400,
+            delete_per_minute: 5,
+            delete_per_hour: 40,
+            delete_per_process: 100,
             post_conversation_spacing: Duration::from_millis(1100),
             post_conversation_queue: 3,
             lane_write_in_flight: 1,

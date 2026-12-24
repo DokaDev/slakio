@@ -1,6 +1,6 @@
 //! slakio's Slack transport, reads by construction and writes only by type:
 //!
-//! * [`method`] — the allowlist: the read-only methods that may be called, the two reaction
+//! * [`method`] — the allowlist: the read-only methods that may be called, the few
 //!   writes ([`method::WriteMethod`]), and nothing else;
 //! * [`request`] — requests in the official web client's format (headers, token in the body,
 //!   the `_x_*` parameters in order);

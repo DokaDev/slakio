@@ -241,10 +241,10 @@ send, by `slakio_core::outgoing` ([Posting](#posting)).
 
 ## The Slack transport
 
-`slakio-slack` is the only crate that may talk to Slack. It reads, and sends only three writes,
-each when the user asks for it: a reaction added (`reactions.add`) or removed
-(`reactions.remove`), and a message or thread reply posted (`chat.postMessage`,
-[Posting](#posting)). Every rail sits in the transport, below the backend, so no caller can go
+`slakio-slack` is the only crate that may talk to Slack. It reads, and sends only four writes:
+a reaction added (`reactions.add`) or removed (`reactions.remove`), a message or thread reply
+posted (`chat.postMessage`, [Posting](#posting)), each when the user asks for it, and a message
+deleted (`chat.delete`), which nothing on screen asks for yet. Every rail sits in the transport, below the backend, so no caller can go
 around it:
 
 1. **Allowlist.** A read is built from a `Method`, an enum of read-only methods
@@ -256,10 +256,12 @@ around it:
    (the texts of the messages that page names, by id), and the edge cache's
    `channels/info` and `users/info`). A name that comes in as text is refused
    (`ReadOnly`) before anything is counted or sent. No write, and no directory listing
-   (`users.list`, `conversations.list`), is on it. The three writes are a type of their own
+   (`users.list`, `conversations.list`), is on it. The four writes are a type of their own
    (`WriteMethod`) that no text, key, command, link or setting names, each sent only through
-   the client's typed calls built from typed ids: `Client::write` (`WriteCall`, a reaction) and
-   `Client::post` (`PostCall`, a post).
+   the client's typed calls built from typed ids: `Client::write` (`WriteCall`, a reaction),
+   `Client::post` (`PostCall`, a post) and `Client::delete` (`DeleteCall`, a deletion). All three
+   leave through `Client::once`, which looks at the switches, the sign-in and the workspace one
+   last time once the server is connected, just before the first byte.
 2. **Kill switch.** `SLAKIO_NETWORK=off` or `network = "off"` in the config file: nothing is
    sent. A value of the variable that is not `on` or `off` stops the program (exit code 2).
    `Governor::stop` turns it off while running and ends what is in flight; `Governor::switch`
@@ -319,14 +321,14 @@ around it:
 8. **Writes** (`governor/write.rs`). `Governor::admit_write` is the only way a write is let
    through, past the kill switch, the request cap (as the user's) and the in-flight limit like
    any request. `SLAKIO_WRITES=off` (or a write run ceiling reached) locks every write for the
-   run; the `reactions` and `messages` settings switch each kind off while running
-   (`set_reactions`, `set_messages`). A write is counted when let through, in its kind's own
-   windows (a reaction 12 a minute, 120 an hour, 500 a run; a post 10, 150 and 400, the run
-   ceiling locking posts only) and in the shared ones (every write 20, 250 and 800). Posts to
+   run; the `reactions` and `messages` settings switch their kinds off while running
+   (`set_reactions`; `set_messages` for posts and deletions). A write is counted when let through, in its kind's own
+   windows (a reaction 12 a minute, 120 an hour, 500 a run; a post 10, 150 and 400; a deletion 5,
+   40 and 100; each run ceiling locks its own kind only) and in the shared ones (every write 20, 250 and 800). Posts to
    one conversation of a workspace go at least 1.1 s apart, 3 at most waiting; a lane sends one
    write at a time, 250 ms apart; a write Slack asks to slow down pauses every write, not the
    reads. The locks, the switch of its kind, the pause and the network are looked at again just
-   before it is sent.
+   before it is sent, before connecting and once connected (`Client::once`).
 
 **Pictures** (`picture.rs`, `http/fetch.rs`; the UI's `images`): the UI asks for a picture
 (`Command::Image`) only when it would draw it and the terminal draws pictures. A file's smaller

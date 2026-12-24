@@ -15,9 +15,9 @@
 
 use crate::codec::int;
 use crate::db::Store;
-use crate::messages::{files, reactions, system, thumbs};
+use crate::messages::{files, put_row, reactions, system, thumbs};
 use crate::residue::Went;
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 use slakio_core::change::{Change, Placed};
 use slakio_core::fault::Fault;
 use slakio_core::model::{Message, System};
@@ -36,7 +36,8 @@ const SCRUBBED: &str = "scrubbed";
 impl Store {
     /// `change` came for a message of `conversation` in workspace `ws`: the rows kept of it go, or
     /// have its new copy's words and files (its replies' count, its thread and its reactions stay
-    /// as they are), and so do the items saved of it. The placeholder of a deleted message stays.
+    /// as they are), and so do the items saved of it. The placeholder of a deleted message stays, and
+    /// comes back where the message was when the deletion was told first ([`put_back`]).
     /// `true` when a text that was kept is no longer. The writer only.
     pub fn put_change(&mut self, (ws, conversation): (&str, &str), change: &Change<Message>) -> rusqlite::Result<bool> {
         if self.read_only() {
@@ -70,7 +71,9 @@ impl Store {
                 )?;
                 if m.placeholder() {
                     let sql = format!("UPDATE messages SET reactions = ?4, reaction_users = '' WHERE {ITS_ROWS}");
-                    tx.execute(&sql, params![ws, conversation, ts, reactions(&[])])?;
+                    if tx.execute(&sql, params![ws, conversation, ts, reactions(&[])])? == 0 {
+                        put_back(&tx, (ws, conversation), m)?;
+                    }
                 } else {
                     text = new;
                 }
@@ -134,6 +137,28 @@ impl Store {
         self.set_meta(SCRUBBED, "1")?;
         Ok(true)
     }
+}
+
+/// Keep placeholder `m`, of which no row is left, where its message was: in its conversation when an
+/// older message is kept there, and in its own thread when all its replies are; never over a part
+/// not kept, nor as the only message of a place.
+fn put_back(tx: &Transaction<'_>, (ws, conversation): (&str, &str), m: &Message) -> rusqlite::Result<()> {
+    let count = |place: &str, before: i64| -> rusqlite::Result<i64> {
+        tx.query_row(
+            "SELECT COUNT(*) FROM messages WHERE workspace = ?1 AND conversation = ?2 AND ts < ?3",
+            params![ws, place, before],
+            |r| r.get(0),
+        )
+    };
+    if count(conversation, int(m.ts.0)?)? > 0 {
+        put_row(tx, (ws, conversation), m)?;
+    }
+    let thread = format!("{conversation}:{}", m.ts);
+    let kept = count(&thread, i64::MAX)?;
+    if kept > 0 && m.thread.is_none_or(|t| kept >= i64::from(t.replies)) {
+        put_row(tx, (ws, &thread), m)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

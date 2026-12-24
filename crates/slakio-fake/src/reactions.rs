@@ -56,28 +56,33 @@ pub(crate) fn answer(world: &World, team: usize, request: &Logged, shared: &Arc<
         "reactions.remove" => false,
         _ => return None,
     };
-    let (answer, frame) = {
+    let (answer, frames, echo) = {
         let mut s = shared.lock().unwrap_or_else(PoisonError::into_inner);
         match apply(world, team, request, add, &mut s.written) {
-            Ok(frame) => (json!({"ok": true}), Some((frame, s.echo))),
-            Err(code) => (json!({"ok": false, "error": code}), None),
+            Ok(frame) => (json!({"ok": true}), vec![frame], s.echo),
+            Err(code) => (json!({"ok": false, "error": code}), Vec::new(), s.echo),
         }
     };
-    match frame {
-        Some((frame, Echo::First)) => push(shared, &frame),
-        Some((frame, Echo::After(delay))) => {
-            let shared = Arc::clone(shared);
-            tokio::spawn(async move {
-                tokio::time::sleep(delay).await;
-                push(&shared, &frame);
-            });
-        }
-        Some((_, Echo::Never)) | None => {}
-    }
+    push_as(shared, echo, frames);
     Some(answer)
 }
 
-pub(crate) fn push(shared: &Mutex<Shared>, frame: &Value) {
+/// Push a write's `frames` to the open sockets as `echo` says.
+pub(crate) fn push_as(shared: &Arc<Mutex<Shared>>, echo: Echo, frames: Vec<Value>) {
+    match echo {
+        Echo::First => frames.iter().for_each(|f| push(shared, f)),
+        Echo::After(delay) if !frames.is_empty() => {
+            let shared = Arc::clone(shared);
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                frames.iter().for_each(|f| push(&shared, f));
+            });
+        }
+        Echo::After(_) | Echo::Never => {}
+    }
+}
+
+fn push(shared: &Mutex<Shared>, frame: &Value) {
     let mut s = shared.lock().unwrap_or_else(PoisonError::into_inner);
     s.sockets.retain(|t| t.send(socket::Push::Text(frame.to_string())).is_ok());
 }

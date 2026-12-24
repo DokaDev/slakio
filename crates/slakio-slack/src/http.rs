@@ -32,7 +32,17 @@ const BODY_MAX: usize = 32 * 1024 * 1024;
 /// Send `request` to the server of `endpoints`. Crate-private: only [`crate::Client`] sends,
 /// after the allowlist and the governor.
 pub(crate) async fn send(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, SlackError> {
-    match tokio::time::timeout(TIMEOUT, exchange(endpoints, request)).await {
+    send_if(endpoints, request, &|| Ok(())).await
+}
+
+/// Whether a request may still leave, asked once, when everything it needs is connected and before
+/// anything of it is written.
+pub(crate) type Ready<'a> = &'a (dyn Fn() -> Result<(), SlackError> + Sync);
+
+/// [`send`], written only if `ready` still says so once connected (connecting may take long):
+/// what it says instead is the error, and nothing of the request left.
+pub(crate) async fn send_if(endpoints: &Endpoints, request: &Prepared, ready: Ready<'_>) -> Result<Raw, SlackError> {
+    match tokio::time::timeout(TIMEOUT, exchange(endpoints, request, ready)).await {
         Ok(answer) => answer,
         Err(_) => Err(net("timed out")),
     }
@@ -48,7 +58,7 @@ const UNREACHED: SlackError = SlackError::Unreached { why: "could not connect" }
 const ONLY_LOCAL: SlackError = SlackError::Offline { why: "only a server on this machine can be reached" };
 const ONLY_SLACK: SlackError = SlackError::Offline { why: "only the workspace's Slack hosts can be reached" };
 
-async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, SlackError> {
+async fn exchange(endpoints: &Endpoints, request: &Prepared, ready: Ready<'_>) -> Result<Raw, SlackError> {
     match &endpoints.server {
         Server::Local(addr) => {
             if !addr.ip().is_loopback() {
@@ -57,7 +67,7 @@ async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, Slac
             let Some(path) = request.url().strip_prefix(&format!("http://{addr}")) else { return Err(ONLY_LOCAL) };
             allowed(path, true, true)?;
             let stream = TcpStream::connect(addr).await.map_err(|_| UNREACHED)?;
-            http1(TokioIo::new(stream), &addr.to_string(), path, request).await
+            http1(TokioIo::new(stream), &addr.to_string(), path, (request, ready)).await
         }
         Server::Slack { api_host } => {
             let (host, path) = split(request.url()).ok_or(ONLY_SLACK)?;
@@ -66,7 +76,7 @@ async fn exchange(endpoints: &Endpoints, request: &Prepared) -> Result<Raw, Slac
             }
             allowed(path, host == api_host, host == EDGE_HOST)?;
             let tcp = TcpStream::connect((host, 443)).await.map_err(|_| UNREACHED)?;
-            over_tls(tcp, host, config()?, path, request).await
+            over_tls(tcp, host, config()?, path, (request, ready)).await
         }
     }
 }
@@ -232,7 +242,7 @@ pub(crate) async fn over_tls(
     host: &str,
     config: Arc<rustls::ClientConfig>,
     path: &str,
-    request: &Prepared,
+    (request, ready): (&Prepared, Ready<'_>),
 ) -> Result<Raw, SlackError> {
     let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|_| ONLY_SLACK)?;
     let tls = tokio_rustls::TlsConnector::from(config)
@@ -240,9 +250,9 @@ pub(crate) async fn over_tls(
         .await
         .map_err(|_| net("the secure connection failed"))?;
     if tls.get_ref().1.alpn_protocol() == Some(b"h2") {
-        http2(TokioIo::new(tls), &format!("https://{host}{path}"), request).await
+        http2(TokioIo::new(tls), &format!("https://{host}{path}"), (request, ready)).await
     } else {
-        http1(TokioIo::new(tls), host, path, request).await
+        http1(TokioIo::new(tls), host, path, (request, ready)).await
     }
 }
 
@@ -261,7 +271,12 @@ fn build(uri: &str, host: Option<&str>, request: &Prepared) -> Result<hyper::Req
     builder.body(Full::new(Bytes::from(request.body().to_string()))).map_err(|_| net("bad request"))
 }
 
-async fn http1<IO>(io: TokioIo<IO>, host: &str, path: &str, request: &Prepared) -> Result<Raw, SlackError>
+async fn http1<IO>(
+    io: TokioIo<IO>,
+    host: &str,
+    path: &str,
+    (request, ready): (&Prepared, Ready<'_>),
+) -> Result<Raw, SlackError>
 where
     IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -269,11 +284,13 @@ where
     // The connection's task ends with this function, however it ends: an error, the timeout,
     // or the kill switch dropping the call.
     let _conn = AbortOnDrop(tokio::spawn(conn));
-    let answer = sender.send_request(build(path, Some(host), request)?).await.map_err(|_| net("no answer"))?;
+    let request = build(path, Some(host), request)?;
+    ready()?;
+    let answer = sender.send_request(request).await.map_err(|_| net("no answer"))?;
     read(answer).await
 }
 
-async fn http2<IO>(io: TokioIo<IO>, uri: &str, request: &Prepared) -> Result<Raw, SlackError>
+async fn http2<IO>(io: TokioIo<IO>, uri: &str, (request, ready): (&Prepared, Ready<'_>)) -> Result<Raw, SlackError>
 where
     IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -281,7 +298,9 @@ where
         hyper::client::conn::http2::handshake(TokioExecutor::new(), io).await.map_err(|_| net("handshake failed"))?;
     let _conn = AbortOnDrop(tokio::spawn(conn));
     // HTTP/2 names the host in the address (`:authority`), not in a header.
-    let answer = sender.send_request(build(uri, None, request)?).await.map_err(|_| net("no answer"))?;
+    let request = build(uri, None, request)?;
+    ready()?;
+    let answer = sender.send_request(request).await.map_err(|_| net("no answer"))?;
     read(answer).await
 }
 
