@@ -155,7 +155,9 @@ fn a_request_over_http2_is_written_only_after_it_is_asked_for() {
             // Each request that comes is given up unanswered: how many came.
             let server = tokio::spawn(async move {
                 let (tcp, _) = listener.accept().await.unwrap();
-                let mut conn = h2::server::handshake(acceptor.accept(tcp).await.unwrap()).await.unwrap();
+                // A client that sends nothing may be gone before the connection is set up.
+                let Ok(tls) = acceptor.accept(tcp).await else { return 0 };
+                let Ok(mut conn) = h2::server::handshake(tls).await else { return 0 };
                 let mut came = 0;
                 while let Some(Ok((_, mut respond))) = conn.accept().await {
                     assert!(asked_first.load(Ordering::SeqCst), "it left before it was asked for");
