@@ -149,6 +149,57 @@ fn a_key_held_down_answers_nothing_and_does_nothing_behind_the_question() {
     }
 }
 
+/// What is typed on after the answer (a whole word, an `Enter` out of habit) runs nothing behind.
+#[test]
+fn keys_typed_on_after_an_answer_do_nothing_until_a_rest() {
+    let typed: [(&[char], usize); 5] = [
+        (&['y', 'e', 's', '\r'], 1),
+        (&['y', '\r'], 1),
+        (&['n', 'o', '\r'], 0),
+        (&['\r'; 9], 0),
+        (&['y', 'u', 'm', '1'], 1),
+    ];
+    for (keys, deleted) in typed {
+        for gap in [90, 300, 600] {
+            let (mut s, _) = asked();
+            s.d.now += HELD;
+            let panes = s.d.app.open_panes().len();
+            copied(&mut s);
+            for c in keys {
+                s.d.now += ms(gap);
+                s.burst(vec![key(if *c == '\r' { KeyCode::Enter } else { KeyCode::Char(*c) })]);
+            }
+            s.quiet();
+            let what = format!("{keys:?} at {gap} ms");
+            assert_eq!((s.deletions(), s.d.app.question(), s.d.app.overlay()), (deleted, None, None), "{what}");
+            let others = s.logged("reactions.add").len() + s.logged("chat.postMessage").len();
+            assert_eq!((others, s.d.app.open_panes().len(), copied(&mut s)), (1, panes, false), "{what}");
+            // A key after a short rest is meant.
+            s.d.now += HELD;
+            s.keys("enter");
+            assert!(s.d.app.open_panes().len() == panes + 1 || s.d.app.typing_text(), "{what}: nothing is stuck");
+        }
+    }
+    // The same where the question could only be closed; `Ctrl+C` is taken all the while, and a click
+    // by hand ends the rest.
+    let (mut s, ts) = asked();
+    let channel = s.here().conversation().as_str().to_string();
+    s.fake.push(&json!({"type": "message", "subtype": "message_deleted", "hidden": true, "channel": channel,
+        "ts": "1900000000.000300", "deleted_ts": ts.to_string()}));
+    s.quiet();
+    s.d.now += HELD;
+    let panes = s.d.app.open_panes().len();
+    s.keys("enter enter e s enter");
+    assert_eq!((s.d.app.question(), s.d.app.overlay(), s.d.app.open_panes().len()), (None, None, panes));
+    s.keys("ctrl+c");
+    assert!(s.d.status_line().contains("quit"), "{}", s.d.status_line());
+    s.d.now += ms(100);
+    s.d.mouse(MouseEventKind::Down(MouseButton::Left), 60, 20);
+    s.d.mouse(MouseEventKind::Up(MouseButton::Left), 60, 20);
+    s.keys("m m");
+    assert!(s.d.app.message_menu().is_some(), "after a click by hand");
+}
+
 #[test]
 fn a_paste_never_answers_the_delete_question() {
     let chars = |t: &str| t.chars().map(|c| key(if c == '\r' { KeyCode::Enter } else { KeyCode::Char(c) })).collect();
@@ -377,21 +428,20 @@ fn until_the_message_is_read_and_when_it_cannot_be_only_the_safe_answer_is_there
     s.keys("tab enter");
     assert_eq!(s.d.app.question(), Some(Question::Delete), "nothing is answered with yes");
     assert!(!s.d.screen().contains("[ Delete ]"));
-    s.until("read", |a| a.question().is_some());
-    std::thread::sleep(ms(450));
+    s.read();
     untouched(&mut s, "keys from before it showed");
     s.keys("esc");
+    s.d.now += HELD;
     // Read slowly, no key pressed: the pause is from when the message shows, not from the question.
     s.fake.fail_next("conversations.history", Fault::Late(ms(100)));
     s.keys("m d");
     s.d.now += Duration::from_secs(5);
-    s.quiet();
-    std::thread::sleep(ms(100));
-    s.quiet();
+    s.read();
     assert!(s.d.screen().contains("[ Delete ]"), "{}", s.d.screen());
     s.press('y');
     untouched(&mut s, "right as it showed");
     s.keys("esc");
+    s.d.now += HELD;
     s.fake.fail_next("conversations.history", Fault::Malformed);
     s.keys("m d");
     s.quiet();

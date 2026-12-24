@@ -304,7 +304,7 @@ fn a_reply_goes_from_its_thread_and_its_count_and_from_the_conversation_it_was_a
                 let asked = s.logged("conversations.replies");
                 assert_eq!(asked.len(), before + 1);
                 assert!(asked[before].fields().contains(&("ts", &*root.to_string())), "{}", asked[before].body);
-                assert!(s.d.screen().contains("It is also shown in #general."), "{}", s.d.screen());
+                assert!(s.d.screen().contains("It goes from its thread and from #general."), "{}", s.d.screen());
             } else {
                 assert_eq!(s.here(), thread);
                 s.ask(reply);
@@ -359,6 +359,7 @@ fn drafts_insert_mode_unread_marks_and_the_selection_stay_as_they_were() {
     s.d.now += HELD;
     s.press('y');
     // Writing when the answer comes.
+    s.d.now += HELD;
     s.keys("i");
     s.d.type_text(" on");
     s.quiet();
@@ -401,6 +402,7 @@ fn quitting_asks_while_a_message_is_being_deleted() {
     s.press('y');
     assert_eq!(s.d.app.deletion(&s.here(), ts), Some(State::UnderWay));
     // It is not asked about again meanwhile.
+    s.d.now += HELD;
     s.keys("m d");
     assert_eq!(s.d.app.question(), None);
     s.keys(":");

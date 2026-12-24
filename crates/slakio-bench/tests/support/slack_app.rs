@@ -222,6 +222,8 @@ impl SlackApp {
 
     /// Message `ts` selected in the focused pane.
     pub fn select(&mut self, ts: Ts) {
+        // The keys after an answer do nothing until a rest.
+        self.d.now += HELD;
         self.keys("G");
         for _ in 0..300 {
             let p = self.d.app.focused_pane().expect("a pane");
@@ -237,8 +239,20 @@ impl SlackApp {
     pub fn ask(&mut self, ts: Ts) {
         self.select(ts);
         self.keys("m d");
-        self.until("the question", |a| a.question().is_some());
+        self.read();
         self.quiet();
+    }
+
+    /// Let the backend work until the question's message was read, or could not be.
+    pub fn read(&mut self) {
+        let reading = self.d.app.i18n.label(slakio_core::i18n::Label::DialogDeleteReading).to_string();
+        let end = Instant::now() + Duration::from_secs(20);
+        self.until("the question", |a| a.question().is_some());
+        while self.d.screen().contains(&reading) {
+            assert!(Instant::now() < end, "not read");
+            self.turn();
+            self.work();
+        }
     }
 
     /// The question about `ts` answered yes, past its hold.

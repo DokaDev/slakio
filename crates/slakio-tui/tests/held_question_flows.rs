@@ -302,3 +302,59 @@ fn an_enter_the_terminal_says_was_let_go_answers_after_300_ms() {
     s.burst(vec![release]);
     assert!(posts(&s).is_empty());
 }
+
+/// The requests that change something in Slack.
+fn writes(s: &Scripted) -> usize {
+    use slakio_core::backend::Command;
+    let write = |c: &Command| matches!(c, Command::Post(_) | Command::React { .. } | Command::Change(_));
+    s.b.log.iter().chain(&s.b.held).filter(|r| write(&r.command)).count()
+}
+
+/// Whoever types a word at the question, and `Enter`, sends nothing and runs nothing: the letters
+/// show in the composer, and the next `Enter` after a rest is meant.
+#[test]
+fn a_word_typed_at_a_send_question_and_enter_sends_nothing() {
+    let asked: [fn() -> Scripted; 4] = [composer, first_send, second_question, send_again_by_key];
+    for (i, asked) in asked.into_iter().enumerate() {
+        for word in ["yes", "y", "no"] {
+            for gap in [90, 300, 600] {
+                let what = format!("way {i}, {word}, {gap} ms");
+                let mut s = asked();
+                s.d.now += LATER;
+                let (before, panes) = (writes(&s), s.d.app.open_panes().len());
+                for c in word.chars() {
+                    s.d.now += Duration::from_millis(gap);
+                    s.burst(vec![key(KeyCode::Char(c))]);
+                }
+                s.d.now += Duration::from_millis(gap);
+                s.burst(vec![key(ENTER)]);
+                assert_eq!((writes(&s), s.d.app.open_panes().len()), (before, panes), "{what}");
+                let text = s.d.app.focused_pane().unwrap().composer_text().to_string();
+                assert!(text.ends_with(word), "{what}: {text}");
+                // After a rest it goes, or is asked about, as ever.
+                s.d.now += LATER;
+                s.keys("enter");
+                assert!(writes(&s) == before + 1 || s.d.app.question().is_some(), "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_after_an_answer_on_a_row_run_nothing_until_a_rest() {
+    for gap in [90, 300, 600] {
+        let mut s = send_again_by_key();
+        s.d.now += LATER;
+        s.keys("enter");
+        let (sent, panes) = (writes(&s), s.d.app.open_panes().len());
+        for c in [ENTER, KeyCode::Char('e'), S, ENTER, KeyCode::Char('i'), ENTER] {
+            s.d.now += Duration::from_millis(gap);
+            s.burst(vec![key(c)]);
+        }
+        assert_eq!((writes(&s), s.d.app.open_panes().len()), (sent, panes), "{gap} ms");
+        assert!(!s.d.app.typing_text() && s.d.app.overlay().is_none(), "{gap} ms");
+        s.d.now += LATER;
+        s.keys("i");
+        assert!(s.d.app.typing_text(), "a key after a rest works");
+    }
+}

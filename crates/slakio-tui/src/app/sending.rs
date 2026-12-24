@@ -140,6 +140,10 @@ impl App {
         if from_unknown {
             next.push(Question::SendAgain);
         }
+        // The rest of what was typed at a question just closed; one more question holds it itself.
+        if next.is_empty() && self.send_rests(now) {
+            return;
+        }
         // To the conversation too, as the thread's composer says now: what the questions ask
         // about is what goes.
         let also_channel = self.work.drafts.also_channel(&target);

@@ -44,6 +44,8 @@
 //! burst was read: should anything move the keyboard to another pane between its turns, it is a
 //! new line there, and nothing is sent.
 
+mod rest;
+
 use super::App;
 use super::composer::Composer;
 use crate::keymap::{Ctx, KeyChord};
@@ -156,6 +158,8 @@ pub(crate) struct Burst {
     key: Option<KeyChord>,
     /// The key that wrote last ([`App::key_held`]).
     wrote: Option<Wrote>,
+    /// A key closed a question a moment ago ([`rest`]).
+    rest: Option<rest::Rest>,
     /// What is left of it to run.
     left: Left,
 }
@@ -395,7 +399,7 @@ impl App {
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
         if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
-            self.burst.wrote = None;
+            (self.burst.wrote, self.burst.rest) = (None, None);
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {

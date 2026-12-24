@@ -765,6 +765,10 @@ in that conversation's pages too).
   (`App::write_may_stray`). It never closes by itself: when the message goes, changes or its workspace is
   signed out it says so and has one answer, so that no key meant for it reaches the pane behind.
   A live copy with other words is read again, and the `Basis` decides whether it changed.
+- **After an answer.** The keys typed on with the one that closed a held question (the rest of a `yes`,
+  an `Enter`) run nothing: outside text input every key but those that quit is dropped until 0.7 s
+  passed without one (`app/burst/rest.rs`). Where typing closed a send question, the letters go into the
+  composer as before, but for 3 s at most an `Enter` sends only after such a rest.
 - **The row** keeps its confirmed copy. What is known of the deletion is a mark over it
   (`State::UnderWay`, `Unsure`, `Still`), by workspace, conversation and time. The message goes only by
   the update the backend tells before its answer, as for a deletion made elsewhere.

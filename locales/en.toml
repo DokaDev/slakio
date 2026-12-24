@@ -1027,7 +1027,7 @@
 "dialog.delete_reading" = "Reading the message…"
 "dialog.delete_always" = "This cannot be undone."
 "dialog.delete_replies" = { one = "Its {count} reply stays.", other = "Its {count} replies stay." }
-"dialog.delete_also" = "It is also shown in {name}."
+"dialog.delete_also" = "It goes from its thread and from {name}."
 "dialog.delete_file" = "File: {file}. It may be deleted too."
 "dialog.delete_files" = { one = "Files: {file} (+{count}). They may be deleted too.", other = "Files: {file} (+{count}). They may be deleted too." }
 "dialog.delete_held" = "Too soon: wait a second, then press again"

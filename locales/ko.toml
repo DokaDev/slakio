@@ -975,7 +975,7 @@
 "dialog.delete_reading" = "메시지를 읽는 중…"
 "dialog.delete_always" = "되돌릴 수 없습니다."
 "dialog.delete_replies" = "답글 {count}개는 남습니다."
-"dialog.delete_also" = "{name}에도 보이는 메시지입니다."
+"dialog.delete_also" = "스레드와 {name}에서 모두 사라집니다."
 "dialog.delete_file" = "파일: {file}. 파일도 삭제될 수 있습니다."
 "dialog.delete_files" = "파일: {file} (+{count}). 파일도 삭제될 수 있습니다."
 "dialog.delete_held" = "너무 빠릅니다: 1초 뒤 다시 누르세요"

@@ -169,7 +169,8 @@ images, and settings. This README only lists what works; it will grow with each 
     also as an admin. **Slack cannot bring a deleted message back.** slakio reads the message as
     Slack has it now and always asks, showing where and when it was written and its words;
     "Keep it" has the focus. `y`, a click on "Delete", or `Tab` and `Enter` deletes, once the
-    question has shown the message for 0.7 seconds; pasted keys and a key held down never do.
+    question has shown the message for 0.7 seconds; pasted keys and a key held down never do,
+    and what is typed right after an answer does nothing until a short rest.
     When the message changed or went meanwhile, nothing is deleted and the question says so. The row says
     `Deleting…` until Slack answers. When slakio cannot tell whether Slack did it, the row says so,
     and slakio looks once, five seconds later; it never asks Slack to delete again by itself.

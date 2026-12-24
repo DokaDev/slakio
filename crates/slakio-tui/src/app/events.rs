@@ -30,7 +30,15 @@ impl App {
             self.mention_end();
         }
         let notices = self.status.changes();
-        let changed = self.handle(ev, now);
+        let key = match &ev {
+            Event::Key(k) if k.kind == KeyEventKind::Press => Some(KeyChord::from_event(k)),
+            _ => None,
+        };
+        let asked = key.is_some() && self.asks_held();
+        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle(ev, now);
+        if asked && !self.asks_held() {
+            self.key_closed_question(now);
+        }
         self.mention_follow(now);
         if input {
             self.input_seen(mouse, now);
