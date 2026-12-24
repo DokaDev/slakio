@@ -56,7 +56,7 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
             lines.extend(words(app, asking, current, inner_w, rows).into_iter().map(|l| Line::styled(l, t.text())));
             blank(&mut lines);
             let said = wrap(&consequences(app, asking, current), inner_w, 3).0;
-            let file = file(app, current, inner_w);
+            let file = file(app, current, inner_w, roomy);
             lines.extend(file.into_iter().chain(said).map(|l| Line::styled(l, t.muted())));
             (Label::DialogDeleteNo, Some(app.i18n.label(Label::DialogDeleteYes).to_string()))
         }
@@ -141,17 +141,20 @@ fn words(app: &App, asking: &Asking, current: &Current, w: usize, rows: usize) -
     lines
 }
 
-/// The first of the message's files and how many more there are, in `w` cells a row.
-fn file(app: &App, current: &Current, w: usize) -> Vec<String> {
+/// The first of the message's files and how many more there are, in `w` cells a row: two rows at
+/// most, one where there is little room (`roomy` not), so that the answers always show.
+fn file(app: &App, current: &Current, w: usize, roomy: bool) -> Vec<String> {
     let files = &current.message.files;
     let Some(first) = files.first() else { return Vec::new() };
     // The words around the name take a row of their own at most.
-    let name = clip_name(first.name.line().as_str(), w.saturating_sub(16).max(8));
+    let around = if roomy { 16 } else { 33 };
+    let name = clip_name(first.name.line().as_str(), w.saturating_sub(around).max(8));
     let msg = match files.len() - 1 {
         0 => Msg::DialogDeleteFile { file: name },
         more => Msg::DialogDeleteFiles { file: name, count: more as u64 },
     };
-    wrap(&app.i18n.msg(&msg), w, 2).0
+    let said = app.i18n.msg(&msg).to_string();
+    if roomy { wrap(&said, w, 2).0 } else { vec![clip(&said, w)] }
 }
 
 /// What stays, where else it shows, and that it cannot be undone.
