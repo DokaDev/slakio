@@ -40,7 +40,7 @@ mod posts;
 
 pub use posts::PostPlace;
 
-use super::{Admitted, Clock, DEFAULT_PAUSE, Governor, HOUR, Kept, Lane, Limits, Priority, WINDOW};
+use super::{Admitted, Clock, DEFAULT_PAUSE, Governor, HOUR, Kept, Lane, Limits, Moment, Priority, WINDOW};
 use crate::error::SlackError;
 use crate::method::WriteMethod;
 use std::collections::VecDeque;
@@ -297,6 +297,11 @@ impl Governor {
             return Err(SlackError::RateLimited { retry_after: Some(w.paused_until - now) });
         }
         Ok(())
+    }
+
+    /// Now, to tell how old a look at a message is by.
+    pub(crate) fn moment(&self) -> Moment {
+        Moment::of(self.clock.as_ref())
     }
 
     /// Writes let through in the run.

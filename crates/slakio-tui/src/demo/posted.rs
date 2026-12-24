@@ -139,8 +139,13 @@ impl Kept {
         }
     }
 
+    /// The message kept at `ts` that is read in `target`.
+    pub(super) fn find(&self, target: &Target, ts: Ts) -> Option<Message> {
+        self.messages.iter().find(|(t, m, also)| m.ts == ts && shows(t, *also, target)).map(|(_, m, _)| m.clone())
+    }
+
     /// The replies kept under `m` (of `conversation`) counted on its thread.
-    fn count_replies(&self, conversation: &ConversationId, m: &mut Message) {
+    pub(super) fn count_replies(&self, conversation: &ConversationId, m: &mut Message) {
         let under = |t: &Target| match t {
             Target::Thread { conversation: c, thread, .. } => c == conversation && *thread == m.ts,
             Target::Conversation { .. } => false,

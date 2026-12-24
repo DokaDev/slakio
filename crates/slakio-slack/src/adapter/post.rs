@@ -13,29 +13,33 @@ use super::Session;
 use crate::client::{Client, PostOutcome};
 use crate::request::PostCall;
 use slakio_core::backend::{
-    Command, Envelope, Event, Generation, Post, Posted, Request, UNREAD_CONVERSATION, UNREAD_THREAD, WriteOutcome,
+    Envelope, Event, Generation, Post, Posted, Request, UNREAD_CONVERSATION, UNREAD_THREAD, WriteOutcome,
 };
 use slakio_core::model::{Target, Ts};
 use std::sync::{Arc, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
-/// Why post `request` must not be sent by this backend (for the error log), if it must not: the
-/// client is not signed in to a workspace (yet), the request or the post's place is for another
-/// workspace than the client's, the conversation was not read this session, or a reply's thread
-/// was not. `None` for any other command.
-pub(super) fn unsendable(client: &Client, session: &Session, request: &Request) -> Option<&'static str> {
-    let Command::Post(post) = &request.command else { return None };
+/// Why a write to `target` (a post, a change to a message of it) that `request` asks must not be
+/// sent by this backend (for the error log), if it must not: the client is not signed in to a
+/// workspace (yet), the request or `target` is for another workspace than the client's, the
+/// conversation was not read this session, or a reply's thread was not.
+pub(super) fn unsendable(
+    client: &Client,
+    session: &Session,
+    request: &Request,
+    target: &Target,
+) -> Option<&'static str> {
     let team = client.team();
     let asked = request.workspace.as_ref().map(|w| w.as_str());
-    if team.is_none() || asked != team.as_deref() || Some(post.target.workspace().as_str()) != team.as_deref() {
+    if team.is_none() || asked != team.as_deref() || Some(target.workspace().as_str()) != team.as_deref() {
         return Some("not this backend's workspace");
     }
-    let conversation = post.target.conversation();
+    let conversation = target.conversation();
     if !session.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(conversation) {
         return Some(UNREAD_CONVERSATION);
     }
-    if let Target::Thread { thread, .. } = &post.target {
+    if let Target::Thread { thread, .. } = target {
         let read = session.threads_opened.lock().unwrap_or_else(PoisonError::into_inner);
         if !read.contains(&(conversation.clone(), *thread)) {
             return Some(UNREAD_THREAD);

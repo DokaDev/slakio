@@ -7,7 +7,7 @@
 //! world in memory only: every page answered after it shows the user's own reaction as asked.
 //! A message posted is kept in memory too: answered as applied at once, with its
 //! place, then given again as Slack's live copy of it would come; every page answered after it
-//! shows it.
+//! shows it. The user's own messages are deleted in memory the same way.
 
 use slakio_core::backend::{
     ACTIVITY_PAGE, Backend, Capabilities, Command, Envelope, Event, FailKind, Feed, Found, Generation, Hit, Notice,
@@ -30,8 +30,11 @@ pub struct DemoBackend {
     reacted: Vec<(ConversationId, Ts, EmojiName, bool)>,
     /// The messages the user posted in this run.
     kept: posted::Kept,
+    /// The messages the user deleted in this run.
+    deleted: deleted::Deleted,
 }
 
+mod deleted;
 mod posted;
 
 /// The demo's world for a run whose clock reads `now`: the demo world, its statuses that end
@@ -45,7 +48,13 @@ pub fn world(now: Ts) -> World {
 
 impl DemoBackend {
     pub fn new(world: World) -> Self {
-        Self { world, ready: VecDeque::new(), reacted: Vec::new(), kept: posted::Kept::default() }
+        Self {
+            world,
+            ready: VecDeque::new(),
+            reacted: Vec::new(),
+            kept: posted::Kept::default(),
+            deleted: deleted::Deleted::default(),
+        }
     }
 }
 
@@ -124,9 +133,10 @@ impl Backend for DemoBackend {
             }
             // Kept in memory: nothing is sent anywhere.
             Command::Post(post) => Event::Posted(Box::new(self.kept.post(&self.world, request.id, *post))),
-            Command::Recheck { target, oldest } => {
-                Event::Rechecked(Box::new(self.kept.recheck(&self.world, target, oldest)))
-            }
+            Command::Recheck { target, oldest } => self.recheck(target, oldest),
+            Command::Original(at) => self.read_one(at),
+            // Kept in memory: nothing is sent anywhere.
+            Command::Change(change) => self.change(request.id, *change),
             // A change that does not apply changes nothing; the answer is the list as it is.
             Command::Save { item, change } => {
                 self.world.change_saved(&item, change);
@@ -136,6 +146,7 @@ impl Backend for DemoBackend {
         let event = match event {
             Event::History(mut page) => {
                 self.kept.show(&mut page, upper);
+                self.deleted.show(page.target.conversation(), &mut page.messages);
                 self.own_reactions(page.target.conversation(), &mut page.messages);
                 Event::History(page)
             }

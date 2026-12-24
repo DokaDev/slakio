@@ -354,7 +354,9 @@ fn listed(posted: &Posted, channel: &str, request: &Logged, page: &mut Value, ke
 fn threaded(posted: &Posted, channel: &str, request: &Logged, answer: &mut Value) {
     let Some(ts) = field(request, "ts").as_deref().and_then(ts_of) else { return };
     let oldest = field(request, "oldest").as_deref().and_then(ts_of);
-    let replies = posted.replies(channel, ts).into_iter().filter(|k| oldest.is_none_or(|o| k.ts >= o));
+    let latest = field(request, "latest").as_deref().and_then(ts_of);
+    let within = |k: &&Kept| oldest.is_none_or(|o| k.ts >= o) && latest.is_none_or(|l| k.ts <= l);
+    let replies = posted.replies(channel, ts).into_iter().filter(within);
     let replies: Vec<Value> = replies.map(|k| k.message.clone()).collect();
     if answer["ok"] != true {
         let Some(root) = posted.of(channel).find(|k| k.ts == ts && k.thread().is_none()) else { return };

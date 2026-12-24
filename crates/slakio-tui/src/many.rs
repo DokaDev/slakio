@@ -10,12 +10,11 @@
 //! refuses it for a read-only one. One workspace's backend can be replaced while the others run
 //! on ([`Replace`]): signed in again, only that workspace starts over. Every request the old
 //! backend had not answered then is answered once, as failed for the network (asking again may
-//! help), a write as its own answer ([`Event::Reacted`], [`Event::Posted`]) with an unknown
+//! help), a write as its own answer ([`slakio_core::backend::Write::ended`]) with an unknown
 //! outcome (it may have left), and nothing more of the old backend is handed up.
 
 use slakio_core::backend::{
-    BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Posted, Reacted, Request,
-    WriteOutcome, refused,
+    BackendHandle, Capabilities, Command, Envelope, Event, FailKind, Generation, Request, WriteOutcome, refused,
 };
 use slakio_core::model::WorkspaceId;
 use std::collections::BTreeMap;
@@ -41,6 +40,7 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Dated { target, .. }
         | Command::Reread { target, .. }
         | Command::Recheck { target, .. } => Some(target.workspace()),
+        Command::Original(at) => Some(at.seen().workspace()),
         Command::Boot
         | Command::Save { .. }
         | Command::Search { .. }
@@ -52,7 +52,8 @@ pub fn workspace_of(request: &Request) -> Option<&WorkspaceId> {
         | Command::Groups
         | Command::Names { .. }
         | Command::React { .. }
-        | Command::Post(_) => request.workspace.as_ref(),
+        | Command::Post(_)
+        | Command::Change(_) => request.workspace.as_ref(),
     }
 }
 
@@ -93,29 +94,9 @@ struct Asked {
 /// request failed for the network (asking again may help).
 fn cut_off(id: Generation, write: Option<Command>) -> Envelope {
     const WHY: &str = "signed in again";
-    match write {
-        Some(Command::React { conversation, ts, name, add }) => Envelope {
-            generation: id,
-            event: Event::Reacted(Box::new(Reacted {
-                request: id,
-                conversation,
-                ts,
-                name,
-                add,
-                outcome: WriteOutcome::Unknown { kind: FailKind::Network, detail: WHY.to_string() },
-            })),
-        },
-        Some(Command::Post(post)) => Envelope {
-            generation: id,
-            event: Event::Posted(Box::new(Posted {
-                request: id,
-                target: post.target,
-                client: post.client,
-                outcome: WriteOutcome::Unknown { kind: FailKind::Network, detail: WHY.to_string() },
-                ts: None,
-            })),
-        },
-        _ => Envelope::failed(id, FailKind::Network, WHY),
+    match write.as_ref().and_then(Command::write) {
+        Some(write) => write.ended(id, WriteOutcome::Unknown { kind: FailKind::Network, detail: WHY.to_string() }),
+        None => Envelope::failed(id, FailKind::Network, WHY),
     }
 }
 
@@ -213,8 +194,7 @@ pub fn serve_replaceable(backends: Vec<(WorkspaceId, BackendHandle)>) -> (Backen
                     Some(s) => {
                         let id = request.id;
                         let mut asked = s.asked.lock().unwrap_or_else(PoisonError::into_inner);
-                        let write = matches!(request.command, Command::React { .. } | Command::Post(_))
-                            .then(|| request.command.clone());
+                        let write = request.command.is_write().then(|| request.command.clone());
                         asked.ids.insert(id, write);
                         while asked.ids.len() > ASKED_MAX {
                             let read = asked.ids.iter().find(|(_, w)| w.is_none()).map(|(g, _)| *g);

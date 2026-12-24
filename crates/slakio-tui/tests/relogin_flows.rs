@@ -12,8 +12,8 @@ mod demo;
 use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_core::backend::{
-    BackendHandle, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live, Post,
-    Posted, Request, WriteOutcome,
+    BackendHandle, Basis, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live,
+    MessageAt, MessageChange, Post, Posted, Request, What, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
@@ -729,5 +729,40 @@ fn a_replaced_backend_answers_a_post_once_as_unknown() {
             (p.request, &p.target, p.client, p.ts),
             (Generation(9), &target, ClientMsgId::from_bytes([1; 16]), None)
         );
+    });
+}
+
+#[test]
+fn a_deletion_cut_off_by_signing_in_again_is_answered_once_as_unknown_never_failed() {
+    rt().block_on(async {
+        let (ia, ib) = ids();
+        let caps = Capabilities { demo: false, read_only: true, reactions: false, messages: true };
+        let (old, mut old_end) = BackendHandle::pair(caps, 16);
+        let (b, mut b_end) = BackendHandle::pair(caps, 16);
+        let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
+        let target = target_a("general");
+        let change =
+            MessageChange { at: MessageAt::new(target.clone(), Ts(1), None), basis: Basis::new(1), what: What::Delete };
+        let command = Command::Change(Box::new(change));
+        handle.send(Request { id: Generation(9), workspace: Some(ia.clone()), command }).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
+        assert!(b_end.rx.try_recv().is_err(), "the other workspace is asked nothing");
+        // More reads than are remembered: the deletion still is.
+        for id in 10..1200 {
+            handle.send(Request { id: Generation(id), workspace: Some(ia.clone()), command: Command::Boot }).unwrap();
+            tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
+        }
+        let (fresh, mut fresh_end) = BackendHandle::pair(caps, 16);
+        assert!(replace.put(&ia, fresh));
+        let mut ended = Vec::new();
+        while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(300), handle.rx.recv()).await {
+            if e.generation == Generation(9) {
+                ended.push(e.event);
+            }
+        }
+        let [Answer::Changed(c)] = &ended[..] else { panic!("answered once, as a write: {ended:?}") };
+        assert!(matches!(c.outcome, WriteOutcome::Unknown { kind: FailKind::Network, .. }), "{c:?}");
+        assert_eq!((c.request, c.at.seen(), c.at.ts(), c.why), (Generation(9), &target, Ts(1), None));
+        assert!(fresh_end.rx.try_recv().is_err(), "nothing asks for it again");
     });
 }
