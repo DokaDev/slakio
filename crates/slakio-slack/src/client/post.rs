@@ -75,7 +75,7 @@ pub const REFUSED: &[&str] = &[
 ];
 
 impl Client {
-    /// Post `call`, at most once and never again by itself: ([`Client::once`]; the spacing of
+    /// Post `call`, at most once and never again by itself ([`Client::once`]; the spacing of
     /// its conversation may make it wait). Only the answer's `ok`, `error`, `ts` and `channel` are read.
     /// A rate limit pauses every write; an answer of the `Auth` kind signs the client out.
     pub async fn post(&self, call: &PostCall) -> PostOutcome {

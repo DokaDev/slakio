@@ -82,7 +82,7 @@ pub(super) struct WriteCounts {
     /// Every write.
     all: Tally,
     /// Those of each kind ([`Kind`]).
-    kinds: [Tally; 3],
+    kinds: PerKind<Tally>,
     /// Slack asked a write to slow down: none is let through before this.
     paused_until: Duration,
     /// Reactions are switched off ([`Governor::set_reactions`]).
@@ -91,9 +91,35 @@ pub(super) struct WriteCounts {
     messages_off: bool,
     /// The kinds locked for the run: each once its run ceiling was reached, posts by
     /// [`Governor::lock_posts`] too.
-    locked: [bool; 3],
+    locked: PerKind<bool>,
     /// Each conversation's next post's turn, and the posts waiting for it.
     places: posts::Places,
+}
+
+/// One of `T` for each kind of write.
+#[derive(Debug, Default)]
+struct PerKind<T> {
+    reaction: T,
+    post: T,
+    delete: T,
+}
+
+impl<T> PerKind<T> {
+    fn of(&self, kind: Kind) -> &T {
+        match kind {
+            Kind::Reaction => &self.reaction,
+            Kind::Post => &self.post,
+            Kind::Delete => &self.delete,
+        }
+    }
+
+    fn of_mut(&mut self, kind: Kind) -> &mut T {
+        match kind {
+            Kind::Reaction => &mut self.reaction,
+            Kind::Post => &mut self.post,
+            Kind::Delete => &mut self.delete,
+        }
+    }
 }
 
 /// The kinds of write, each with its own windows and run lock.
@@ -209,12 +235,12 @@ impl Governor {
     /// Lock posting for the rest of the run ([`POST_RUN_REACHED`]); reactions go on. Nothing
     /// unlocks it.
     pub fn lock_posts(&self) {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked[Kind::Post as usize] = true;
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked.post = true;
     }
 
     /// Posting is locked for the run ([`Governor::lock_posts`]).
     pub fn posts_locked(&self) -> bool {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked[Kind::Post as usize]
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).writes.locked.post
     }
 
     /// Switch reactions on or off (the `reactions` setting), at once and as often as asked. Off,
@@ -258,7 +284,7 @@ impl Governor {
             return Err(WRITES_LOCKED);
         }
         let kind = Kind::of(method);
-        if w.locked[kind as usize] {
+        if *w.locked.of(kind) {
             return Err(SlackError::CapReached { why: kind.run_reached() });
         }
         match kind {
@@ -376,8 +402,8 @@ impl Governor {
         }
         let (l, kind) = (&self.limits, Kind::of(method));
         let (windows, whys) = kind.windows(l);
-        if let Some((why, reached)) = c.writes.kinds[kind as usize].full(now, windows, whys) {
-            c.writes.locked[kind as usize] |= reached;
+        if let Some((why, reached)) = c.writes.kinds.of_mut(kind).full(now, windows, whys) {
+            *c.writes.locked.of_mut(kind) |= reached;
             return Err(SlackError::CapReached { why });
         }
         let shared = (l.write_per_minute, l.write_per_hour, l.write_per_process);
@@ -388,8 +414,8 @@ impl Governor {
             return Err(SlackError::CapReached { why });
         }
         self.count_in(&mut c, Priority::User, Some(lane), None)?;
-        let reached = c.writes.kinds[kind as usize].push(now, windows.2);
-        c.writes.locked[kind as usize] |= reached;
+        let reached = c.writes.kinds.of_mut(kind).push(now, windows.2);
+        *c.writes.locked.of_mut(kind) |= reached;
         if c.writes.all.push(now, l.write_per_process) {
             self.lock_writes();
         }

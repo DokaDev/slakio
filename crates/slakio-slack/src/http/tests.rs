@@ -34,9 +34,11 @@ fn a_workspace_reaches_its_own_host_and_the_edge_cache_only() {
     });
 }
 
-/// A TLS server on this machine for `host`, answering one HTTP/1.1 request; its address and
-/// the certificate.
-async fn tls_server(host: &str) -> (SocketAddr, rustls::pki_types::CertificateDer<'static>) {
+/// A listener on this machine, its TLS for `host` (speaking `protocol` only) and the certificate.
+async fn tls_listener(
+    host: &str,
+    protocol: &[u8],
+) -> (tokio::net::TcpListener, tokio_rustls::TlsAcceptor, rustls::pki_types::CertificateDer<'static>) {
     let key = rcgen::generate_simple_self_signed(vec![host.to_string()]).unwrap();
     let cert = key.cert.der().clone();
     let private = rustls::pki_types::PrivateKeyDer::try_from(key.signing_key.serialize_der()).unwrap();
@@ -47,9 +49,16 @@ async fn tls_server(host: &str) -> (SocketAddr, rustls::pki_types::CertificateDe
         .with_no_client_auth()
         .with_single_cert(vec![cert.clone()], private)
         .unwrap();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = vec![protocol.to_vec()];
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    (listener, acceptor, cert)
+}
+
+/// A TLS server on this machine for `host`, answering one HTTP/1.1 request; its address and
+/// the certificate.
+async fn tls_server(host: &str) -> (SocketAddr, rustls::pki_types::CertificateDer<'static>) {
+    let (listener, acceptor, cert) = tls_listener(host, b"http/1.1").await;
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let Ok((tcp, _)) = listener.accept().await else { return };
@@ -129,6 +138,47 @@ fn a_request_no_longer_ready_once_connected_is_not_written() {
         };
         let (sent, seen) = tokio::join!(send_if(&endpoints, &prepared, &refuses), seen);
         assert_eq!((sent.unwrap_err(), seen), (no.clone(), Vec::new()));
+    });
+}
+
+/// The same over HTTP/2, which Slack's hosts speak: a no sends no request on the open connection; a
+/// yes is asked for before the request leaves, so one whose answer is lost is known to have left.
+#[test]
+fn a_request_over_http2_is_written_only_after_it_is_asked_for() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    rt().block_on(async {
+        for goes in [false, true] {
+            let (listener, acceptor, cert) = tls_listener("example.slack.com", b"h2").await;
+            let addr = listener.local_addr().unwrap();
+            let started = Arc::new(AtomicBool::new(false));
+            let asked_first = Arc::clone(&started);
+            // Each request that comes is given up unanswered: how many came.
+            let server = tokio::spawn(async move {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut conn = h2::server::handshake(acceptor.accept(tcp).await.unwrap()).await.unwrap();
+                let mut came = 0;
+                while let Some(Ok((_, mut respond))) = conn.accept().await {
+                    assert!(asked_first.load(Ordering::SeqCst), "it left before it was asked for");
+                    respond.send_reset(h2::Reason::INTERNAL_ERROR);
+                    came += 1;
+                }
+                came
+            });
+            let asked = AtomicUsize::new(0);
+            let ready = || {
+                asked.fetch_add(1, Ordering::SeqCst);
+                started.store(goes, Ordering::SeqCst);
+                if goes { Ok(()) } else { Err(SlackError::Offline { why: "not any more" }) }
+            };
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            let request = prepared("");
+            let config = client_config(Some(cert));
+            let sent = over_tls(tcp, "example.slack.com", config, "/api/x", (&request, &ready)).await;
+            let lost = if goes { net("no answer") } else { SlackError::Offline { why: "not any more" } };
+            assert_eq!((sent.unwrap_err(), asked.into_inner()), (lost, 1));
+            let came = tokio::time::timeout(Duration::from_secs(10), server).await.unwrap().unwrap();
+            assert_eq!(came, usize::from(goes));
+        }
     });
 }
 
