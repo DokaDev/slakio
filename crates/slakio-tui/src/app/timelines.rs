@@ -47,6 +47,8 @@ pub struct Timeline {
     pub items: Vec<Shown>,
     /// The oldest message is loaded.
     pub complete: bool,
+    /// A thread whose own message was deleted, with nothing left under it.
+    pub gone: bool,
     /// A page was asked for and has not arrived; its request id.
     pub pending: Option<Generation>,
     /// The last page asked for failed, and why: no more are asked for (until asked to retry), and
@@ -86,6 +88,7 @@ impl Timeline {
     pub const EMPTY: Timeline = Timeline {
         items: Vec::new(),
         complete: false,
+        gone: false,
         pending: None,
         failed: None,
         cached: false,

@@ -132,6 +132,10 @@ impl Work {
         for (_, tl) in self.timelines.iter_mut().filter(|(t, _)| at.holds(t)) {
             removed |= tl.remove(ts);
         }
+        // Its own thread with nothing left in it says so; its pane stays until it is closed.
+        if let Some(tl) = self.timelines.get_mut(&at.thread(ts)).filter(|tl| tl.items.is_empty()) {
+            (tl.gone, tl.complete) = (true, true);
+        }
         let mut drawn = removed;
         if let Some(parent) = at.thread.filter(|_| removed) {
             for (_, tl) in self.timelines.iter_mut().filter(|(t, _)| at.holds(t)) {
