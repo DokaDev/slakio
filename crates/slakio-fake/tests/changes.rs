@@ -237,3 +237,60 @@ fn a_deletion_pushes_its_frame_before_after_or_never() {
         assert_eq!(deleted["previous_message"]["thread_ts"], root.as_str());
     });
 }
+
+/// A page after the first that lost all it held is an empty page: what is on the others stays.
+#[test]
+fn a_later_page_whose_every_message_went_is_empty_and_the_rest_is_still_there() {
+    rt().block_on(async {
+        let r = Run::new().await;
+        let root = r.own(None).await;
+        let replies = [r.own(Some(&root)).await, r.own(Some(&root)).await, r.own(Some(&root)).await];
+        let world = World::new(7);
+        let long = world.snapshot().conversations.iter().filter(|c| c.workspace == world.snapshot().workspaces[0].id);
+        let (c, first, all) = long
+            .filter_map(|c| {
+                let root = (0..world.message_count(&c.id)).filter_map(|i| world.message(&c.id, i));
+                let root = root.into_iter().find(|m| m.thread.is_some_and(|t| t.replies >= 2))?.ts;
+                Some((c.id.as_str().to_string(), root, world.thread(&c.id, root, None, usize::MAX)?.0))
+            })
+            .next()
+            .unwrap();
+        let at = first.to_string();
+        let page = |cursor: String| {
+            let (r, c, at) = (&r, c.clone(), at.clone());
+            async move {
+                let fields =
+                    [("channel", c.as_str()), ("ts", at.as_str()), ("limit", "2"), ("cursor", cursor.as_str())];
+                r.ask("conversations.replies", &fields).await
+            }
+        };
+        let cursor = page(String::new()).await["response_metadata"]["next_cursor"].as_str().unwrap().to_string();
+        for m in &all[2..4.min(all.len())] {
+            assert!(r.fake.delete_elsewhere(&c, m.ts));
+        }
+        let later = page(cursor).await;
+        assert_eq!((&later["ok"], &later["messages"]), (&json!(true), &json!([])));
+        assert_eq!(page(String::new()).await["messages"].as_array().unwrap().len(), 2);
+
+        // A history: two a page, the second page's two gone.
+        let history = |cursor: String| {
+            let r = &r;
+            async move {
+                let fields = [("channel", r.channel.as_str()), ("limit", "2"), ("cursor", cursor.as_str())];
+                r.ask("conversations.history", &fields).await
+            }
+        };
+        let own = [r.own(None).await, r.own(None).await, r.own(None).await];
+        let next = |page: &Value| page["response_metadata"]["next_cursor"].as_str().unwrap().to_string();
+        let second = next(&history(String::new()).await);
+        let was = history(second.clone()).await;
+        for ts in [&own[0], &root] {
+            r.delete(ts).await;
+        }
+        for ts in &replies {
+            r.delete(ts).await;
+        }
+        let now = history(second).await;
+        assert_eq!((&now["messages"], next(&now)), (&json!([]), next(&was)), "the page after it is as it was");
+    });
+}

@@ -407,6 +407,18 @@ pub struct Message {
     pub parent: Option<Ts>,
 }
 
+impl Message {
+    /// What it says where only its text is listed (Activity): its text, or the names of its
+    /// files when it has no words.
+    pub fn summary(&self) -> Remote {
+        if !self.text.unsanitized().trim().is_empty() || self.files.is_empty() {
+            return self.text.clone();
+        }
+        let names: Vec<&str> = self.files.iter().map(|f| f.name.unsanitized()).collect();
+        Remote::new(format!("\u{1F4CE} {}", names.join(", ")))
+    }
+}
+
 /// A notice of Slack's about the conversation, by the message's author; the texts it carries
 /// (a topic, a description, the names of a rename) as that author gave them (`T`: as they came,
 /// or as the screen has them once sanitised, [`System::map`]).

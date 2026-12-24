@@ -222,13 +222,3 @@ fn thumb(f: &wire::File) -> Option<String> {
         .into_iter()
         .find_map(|t| t.as_deref().and_then(slakio_core::images::thumb_address))
 }
-
-/// What a message lists in words where only its text is shown (Activity): its text, or the
-/// names of its files when it has no text.
-pub(crate) fn summary(m: &Message) -> Remote {
-    if !m.text.unsanitized().trim().is_empty() || m.files.is_empty() {
-        return m.text.clone();
-    }
-    let names: Vec<&str> = m.files.iter().map(|f| f.name.unsanitized()).collect();
-    Remote::new(format!("\u{1F4CE} {}", names.join(", ")))
-}
