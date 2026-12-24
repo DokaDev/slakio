@@ -112,3 +112,29 @@ fn a_send_question_takes_a_no_at_once_and_only_enter_as_its_yes_after_700ms() {
     assert_eq!(app.question(), None);
     assert!(!Question::Clear.sends() && Question::FirstSend.sends());
 }
+
+#[test]
+fn a_key_let_go_shortens_the_hold_of_a_send_question_only() {
+    let at = Instant::now();
+    for (question, dialog) in [
+        (Question::FirstSend, Dialog::sending(Question::FirstSend, 0, at)),
+        (Question::Delete, Dialog::careful(Question::Delete, 0, at)),
+    ] {
+        let mut d = dialog;
+        d.let_go();
+        let hold = if question.sends() { SEND_GUARD } else { HELD_KEY };
+        assert_eq!(d.guard.map(|g| g.until), Some(at + hold), "{question:?}");
+    }
+}
+
+/// A click let go in the frame in which the question changed is refused: the focus stays on no, so
+/// `Enter` alone never gives the answer refused.
+#[test]
+fn a_click_not_taken_leaves_the_focus_where_it_was() {
+    let at = Instant::now();
+    let mut app = App::new(Lang::En, Theme::terminal());
+    app.resize(80, 24);
+    app.dialog = Some(Dialog::careful(Question::Delete, app.burst.id + 1, at));
+    app.answer_clicked(true, at + HELD_KEY * 2);
+    assert_eq!(app.dialog.map(|d| (d.question, d.yes)), Some((Question::Delete, false)), "no message shows");
+}

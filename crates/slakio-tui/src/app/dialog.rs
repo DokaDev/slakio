@@ -302,10 +302,15 @@ impl App {
 
     /// The answer clicked (`yes`: that one), whichever has the focus.
     pub(super) fn answer_clicked(&mut self, yes: bool, now: Instant) {
-        if let Some(d) = self.dialog.as_mut().filter(|_| yes) {
-            d.yes = true;
-        }
+        let Some(d) = self.dialog.as_mut() else { return };
+        let was = *d;
+        d.yes |= yes;
         self.answer(if yes { DialogAction::Choose } else { DialogAction::No }, now);
+        // Not taken: the focus stays where it was, so no `Enter` gives the answer refused.
+        let same = |d: &&mut Dialog| d.guard.map(|g| g.burst) == was.guard.map(|g| g.burst);
+        if let Some(d) = self.dialog.as_mut().filter(same) {
+            d.yes = was.yes;
+        }
     }
 }
 
