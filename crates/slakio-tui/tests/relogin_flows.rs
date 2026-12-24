@@ -13,7 +13,7 @@ use demo::Demo;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use slakio_core::backend::{
     BackendHandle, Basis, Capabilities, Command, Connection, Envelope, Event as Answer, FailKind, Generation, Live,
-    MessageChange, Post, Posted, Request, What, WriteOutcome,
+    MessageAt, MessageChange, Post, Posted, Request, What, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::i18n::{I18n, Label, Lang};
@@ -741,7 +741,8 @@ fn a_deletion_cut_off_by_signing_in_again_is_answered_once_as_unknown_never_fail
         let (b, mut b_end) = BackendHandle::pair(caps, 16);
         let (mut handle, replace) = many::serve_replaceable(vec![(ia.clone(), old), (ib, b)]);
         let target = target_a("general");
-        let change = MessageChange { target: target.clone(), ts: Ts(1), basis: Basis::new(1), what: What::Delete };
+        let change =
+            MessageChange { at: MessageAt::new(target.clone(), Ts(1), None), basis: Basis::new(1), what: What::Delete };
         let command = Command::Change(Box::new(change));
         handle.send(Request { id: Generation(9), workspace: Some(ia.clone()), command }).unwrap();
         tokio::time::timeout(Duration::from_secs(2), old_end.rx.recv()).await.unwrap().unwrap();
@@ -761,7 +762,7 @@ fn a_deletion_cut_off_by_signing_in_again_is_answered_once_as_unknown_never_fail
         }
         let [Answer::Changed(c)] = &ended[..] else { panic!("answered once, as a write: {ended:?}") };
         assert!(matches!(c.outcome, WriteOutcome::Unknown { kind: FailKind::Network, .. }), "{c:?}");
-        assert_eq!((c.request, &c.target, c.ts, c.why), (Generation(9), &target, Ts(1), None));
+        assert_eq!((c.request, c.at.seen(), c.at.ts(), c.why), (Generation(9), &target, Ts(1), None));
         assert!(fresh_end.rx.try_recv().is_err(), "nothing asks for it again");
     });
 }

@@ -31,28 +31,61 @@ impl fmt::Debug for Basis {
     }
 }
 
+/// Which message: where the user sees it, when it was written, and the thread it is a reply in.
+/// Made from all three, since a conversation does not list its threads' replies: looked for there,
+/// one would seem gone. Its `Debug` print says only whether it is a reply.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MessageAt {
+    seen: Target,
+    ts: Ts,
+    parent: Option<Ts>,
+}
+
+impl MessageAt {
+    /// The message at exactly `ts`, seen in `seen`; `parent` is what the message itself says it
+    /// replies to ([`Message::parent`]).
+    pub fn new(seen: Target, ts: Ts, parent: Option<Ts>) -> Self {
+        Self { seen, ts, parent: parent.filter(|p| *p != ts) }
+    }
+
+    /// Where the user sees it.
+    pub fn seen(&self) -> &Target {
+        &self.seen
+    }
+
+    pub fn ts(&self) -> Ts {
+        self.ts
+    }
+
+    /// The thread to look for it in: the one it replies in, wherever it is seen, or the one it is
+    /// seen in; none for a message of the conversation itself.
+    pub fn thread(&self) -> Option<Ts> {
+        self.parent.or(match &self.seen {
+            Target::Thread { thread, .. } => Some(*thread),
+            Target::Conversation { .. } => None,
+        })
+    }
+}
+
+impl fmt::Debug for MessageAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageAt").field("reply", &self.thread().is_some()).finish_non_exhaustive()
+    }
+}
+
 /// What to do to a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Delete,
 }
 
-/// One change to a message of the user's own: the message at exactly `ts` of `target` (a reply in
-/// its thread, `target` the thread), and what it was when the user decided (`basis`,
+/// One change to a message of the user's own, and what it was when the user decided (`basis`,
 /// [`Current::basis`]): one that reads otherwise by now is left alone.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageChange {
-    pub target: Target,
-    pub ts: Ts,
+    pub at: MessageAt,
     pub basis: Basis,
     pub what: What,
-}
-
-impl fmt::Debug for MessageChange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let reply = matches!(self.target, Target::Thread { .. });
-        f.debug_struct("MessageChange").field("what", &self.what).field("reply", &reply).finish_non_exhaustive()
-    }
 }
 
 /// Why a change was refused by the look at the message right before it: nothing was sent.
@@ -75,8 +108,7 @@ pub enum NotChanged {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Changed {
     pub request: Generation,
-    pub target: Target,
-    pub ts: Ts,
+    pub at: MessageAt,
     pub what: What,
     pub outcome: WriteOutcome,
     pub why: Option<NotChanged>,
@@ -93,12 +125,11 @@ impl fmt::Debug for Changed {
     }
 }
 
-/// The message at `ts` of `target` as Slack has it now: the answer to a
+/// The message `at` as Slack has it now: the answer to a
 /// [`Command::Original`](super::Command::Original).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Original {
-    pub target: Target,
-    pub ts: Ts,
+    pub at: MessageAt,
     pub is: Is,
 }
 
@@ -123,15 +154,13 @@ impl Original {
     /// The update that tells every place that keeps messages what became of a message found
     /// gone, as Slack's own word of a deletion does; none when it is there.
     pub fn told(&self) -> Option<Live> {
-        let (workspace, conversation) = (self.target.workspace().clone(), self.target.conversation().clone());
+        let seen = self.at.seen();
+        let (workspace, conversation) = (seen.workspace().clone(), seen.conversation().clone());
         match &self.is {
             Is::Found(_) => None,
             Is::Gone => {
-                let thread = match &self.target {
-                    Target::Thread { thread, .. } => Some(*thread).filter(|t| *t != self.ts),
-                    Target::Conversation { .. } => None,
-                };
-                Some(Live::Deleted { workspace, conversation, thread, ts: self.ts })
+                let thread = self.at.thread().filter(|t| *t != self.at.ts());
+                Some(Live::Deleted { workspace, conversation, thread, ts: self.at.ts() })
             }
             Is::Placeholder(message) => Some(Live::Message {
                 workspace,

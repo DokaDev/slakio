@@ -5,8 +5,8 @@
 //! is sent.
 
 use slakio_core::backend::{
-    Backend, Changed, Command, Envelope, Event, FailKind, Generation, Is, Live, MessageChange, NotChanged, Original,
-    Page, Post, Posted, Request, What, WriteOutcome,
+    Backend, Changed, Command, Envelope, Event, FailKind, Generation, Is, Live, MessageAt, MessageChange, NotChanged,
+    Original, Page, Post, Posted, Request, What, WriteOutcome,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ClientMsgId, ConversationId, Message, Target, Ts, WorkspaceId};
@@ -272,7 +272,7 @@ fn told(demo: &mut DemoBackend, ws: &WorkspaceId, command: Command) -> (Vec<Live
 }
 
 fn original(demo: &mut DemoBackend, target: &Target, ts: Ts) -> (Vec<Live>, Original) {
-    match told(demo, target.workspace(), Command::Original { target: target.clone(), ts }) {
+    match told(demo, target.workspace(), Command::Original(MessageAt::new(target.clone(), ts, None))) {
         (live, Event::Original(o)) => (live, *o),
         other => panic!("{other:?}"),
     }
@@ -281,7 +281,8 @@ fn original(demo: &mut DemoBackend, target: &Target, ts: Ts) -> (Vec<Live>, Orig
 /// Read the message at `ts` of `target`, then delete it.
 fn delete(demo: &mut DemoBackend, target: &Target, ts: Ts) -> (Vec<Live>, Changed) {
     let Is::Found(current) = original(demo, target, ts).1.is else { panic!("not there") };
-    let change = MessageChange { target: target.clone(), ts, basis: current.basis, what: What::Delete };
+    let change =
+        MessageChange { at: MessageAt::new(target.clone(), ts, None), basis: current.basis, what: What::Delete };
     match told(demo, target.workspace(), Command::Change(Box::new(change))) {
         (live, Event::Changed(c)) => (live, *c),
         other => panic!("{other:?}"),

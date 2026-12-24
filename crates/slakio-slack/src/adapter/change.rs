@@ -3,8 +3,7 @@
 //! people's is the look taken here, right before the write: the message is read again, and it must
 //! be the signed-in user's own (by user id), of a kind a person writes, and as it was when the user
 //! decided. Then the deletion waits for its turn like any write, and just before its first byte
-//! leaves that look must still hold: read at most [`CHECK_AGE_MAX`] ago, the same user signed in, to
-//! the same workspace. Otherwise nothing is sent, and nothing asks again by itself.
+//! leaves that look must still hold: read at most [`CHECK_AGE_MAX`] ago, the same user signed in, to the same workspace. Otherwise nothing is sent, and nothing asks again by itself.
 //!
 //! The message is never read while the write holds a request slot: every slot could be held by a
 //! write that waits for one.
@@ -25,7 +24,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
-/// The longest ago a message may have been read when the write on it leaves.
+/// The longest ago a message may have been read when the write on it leaves: since Slack's answer
+/// came.
 const CHECK_AGE_MAX: Duration = Duration::from_secs(2);
 
 /// Why a write is refused whose look at the message no longer holds.
@@ -41,8 +41,8 @@ pub(super) fn spawn(
 ) {
     tasks.spawn(async move {
         let (outcome, why) = carry_out(&client, &ctx, &tx, &change).await;
-        let MessageChange { target, ts, what, .. } = change;
-        let event = Event::Changed(Box::new(Changed { request: id, target, ts, what, outcome, why }));
+        let MessageChange { at, what, .. } = change;
+        let event = Event::Changed(Box::new(Changed { request: id, at, what, outcome, why }));
         // A closed channel: the UI is gone, nobody waits.
         let _ = tx.send(Envelope { generation: id, event }).await;
     });
@@ -55,7 +55,8 @@ async fn carry_out(
     tx: &mpsc::Sender<Envelope>,
     change: &MessageChange,
 ) -> (WriteOutcome, Option<NotChanged>) {
-    let MessageChange { target, ts, basis, what } = change;
+    let MessageChange { at, basis, what } = change;
+    let (target, ts) = (at.seen(), at.ts());
     let refused = |e: &SlackError, why| (WriteOutcome::Refused { kind: e.kind(), detail: e.detail() }, why);
     let method = match what {
         What::Delete => WriteMethod::ChatDelete,
@@ -65,11 +66,11 @@ async fn carry_out(
         return refused(&e, None);
     }
     let user = me(ctx);
-    let read = match original(client, ctx, target, *ts).await {
+    let read = match original(client, ctx, at).await {
         Ok(read) => read,
         Err(e) => return refused(&e, Some(NotChanged::NotChecked)),
     };
-    let read_at = client.governor().now();
+    let answered = client.governor().now();
     tell_gone(ctx, tx, &read).await;
     let allowed = match &read.is {
         Is::Found(current) => current.allows(*what, *basis).map(|()| current),
@@ -84,19 +85,24 @@ async fn carry_out(
     };
     let holds = || {
         let same = me(ctx) == user && client.team().as_deref() == Some(target.workspace().as_str());
-        let fresh = client.governor().now().saturating_sub(read_at) <= CHECK_AGE_MAX;
+        let fresh = client.governor().now().saturating_sub(answered) <= CHECK_AGE_MAX;
         if same && fresh { Ok(()) } else { Err(STALE) }
     };
     let sent = match what {
-        What::Delete => client.delete(&DeleteCall::new(target.conversation(), *ts), &holds).await,
+        What::Delete => client.delete(&DeleteCall::new(target.conversation(), ts), &holds).await,
     };
     match sent {
         Sent::Applied => {
             let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
-            tell(ctx, tx, Live::Deleted { workspace, conversation, thread: current.message.parent, ts: *ts }).await;
+            tell(ctx, tx, Live::Deleted { workspace, conversation, thread: current.message.parent, ts }).await;
             (WriteOutcome::Applied, None)
         }
-        Sent::Refused(e) => refused(&e, (e == STALE).then_some(NotChanged::NotChecked)),
+        // Nothing was sent, and asking again may work: the network is not what stopped it.
+        Sent::Refused(STALE) => {
+            let outcome = WriteOutcome::Refused { kind: FailKind::Busy, detail: STALE.detail() };
+            (outcome, Some(NotChanged::NotChecked))
+        }
+        Sent::Refused(e) => refused(&e, None),
         Sent::Unknown(e) => (WriteOutcome::Unknown { kind: e.kind(), detail: e.detail() }, None),
     }
 }

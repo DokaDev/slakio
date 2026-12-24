@@ -17,24 +17,24 @@ use crate::method::Method;
 use crate::request::Call;
 use crate::wire;
 use serde_json::Value;
-use slakio_core::backend::{Basis, Current, Envelope, Event, Generation, Is, Kind, Live, Original};
+use slakio_core::backend::{Basis, Current, Envelope, Event, Generation, Is, Kind, Live, MessageAt, Original};
 use slakio_core::change::Change;
-use slakio_core::model::{Target, Ts, UserId};
+use slakio_core::model::{Ts, UserId};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
-/// Read the message at `ts` of `target` (request `id`) on a task of its own, answered once.
+/// Read the message `at` (request `id`) on a task of its own, answered once.
 pub(super) fn spawn(
     tasks: &mut JoinSet<()>,
     (client, ctx): (Arc<Client>, Arc<Session>),
     tx: mpsc::Sender<Envelope>,
     id: Generation,
-    (target, ts): (Target, Ts),
+    at: MessageAt,
 ) {
     tasks.spawn(async move {
-        let read = original(&client, &ctx, &target, ts).await;
+        let read = original(&client, &ctx, &at).await;
         if let Ok(read) = &read {
             tell_gone(&ctx, &tx, read).await;
         }
@@ -47,24 +47,21 @@ pub(super) fn me(ctx: &Session) -> Option<UserId> {
     ctx.me.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// What stands at `ts` of `target`, by one request that always asks Slack, as the user's: a
-/// conversation's by `conversations.history` (which gives the next older one when it is gone); a
-/// thread's by `conversations.replies` from and to it (the thread's own message comes along). A
+/// What stands at `at`, by one request that always asks Slack, as the user's: a message of the
+/// conversation itself by `conversations.history` (which gives the next older one when it is gone); one
+/// in a thread by `conversations.replies` from and to it (the thread's own message comes along). A
 /// thread Slack does not find is gone with its own message, no word on a reply of it.
-pub(super) async fn original(client: &Client, ctx: &Session, target: &Target, ts: Ts) -> Result<Original, SlackError> {
+pub(super) async fn original(client: &Client, ctx: &Session, at: &MessageAt) -> Result<Original, SlackError> {
     let me = me(ctx).ok_or(SlackError::Offline { why: "who is signed in is not known yet" })?;
-    let (channel, at) = (target.conversation().as_str(), ts.to_string());
-    let root = match target {
-        Target::Thread { thread, .. } => Some(*thread),
-        Target::Conversation { .. } => None,
-    };
+    let (channel, ts, root) = (at.seen().conversation().as_str(), at.ts(), at.thread());
+    let time = ts.to_string();
     let answered = if let Some(root) = root {
         let root = root.to_string();
         let params = [
             ("channel", channel),
             ("ts", root.as_str()),
-            ("oldest", at.as_str()),
-            ("latest", at.as_str()),
+            ("oldest", time.as_str()),
+            ("latest", time.as_str()),
             ("inclusive", "true"),
             ("limit", "2"),
         ];
@@ -72,7 +69,7 @@ pub(super) async fn original(client: &Client, ctx: &Session, target: &Target, ts
     } else {
         let params = [
             ("channel", channel),
-            ("latest", at.as_str()),
+            ("latest", time.as_str()),
             ("inclusive", "true"),
             ("limit", "1"),
             ("ignore_replies", "true"),
@@ -80,29 +77,37 @@ pub(super) async fn original(client: &Client, ctx: &Session, target: &Target, ts
         client.call(&Call::form(Method::ConversationsHistory, &params), Priority::User).await
     };
     let is = match answered {
-        Ok(answer) => found(&answer, ts, &me)?,
+        Ok(answer) => found(&answer, ts, root, &me)?,
         Err(SlackError::Api { code }) if code == "thread_not_found" && root == Some(ts) => Is::Gone,
         Err(e) => return Err(e),
     };
-    Ok(Original { target: target.clone(), ts, is })
+    Ok(Original { at: at.clone(), is })
 }
 
 fn unreadable(detail: &str) -> SlackError {
     SlackError::Network { detail: detail.to_string() }
 }
 
-/// What the `ok` answer `answer` says stands at `ts`.
-fn found(answer: &Value, ts: Ts, me: &UserId) -> Result<Is, SlackError> {
+/// What the `ok` answer `answer` says stands at `ts` (in the thread of `root`, when it was asked for).
+/// It is gone only when the answer is whole: nothing more is left to list where it would stand, and
+/// a thread's comes with its own message.
+fn found(answer: &Value, ts: Ts, root: Option<Ts>, me: &UserId) -> Result<Is, SlackError> {
     let list = answer.get("messages").and_then(Value::as_array).ok_or_else(|| unreadable("no list of messages"))?;
-    let mut here = None;
+    let (mut here, mut rooted) = (None, false);
     for raw in list {
         let at = raw.get("ts").and_then(Value::as_str).and_then(wire::ts);
         let at = at.ok_or_else(|| unreadable("a message without its time"))?;
+        rooted |= root == Some(Ts(at));
         if Ts(at) == ts && here.replace(raw).is_some() {
             return Err(unreadable("a message listed twice"));
         }
     }
-    let Some(raw) = here else { return Ok(Is::Gone) };
+    let Some(raw) = here else {
+        // A page of one is expected to say that older ones are left, unless it is empty.
+        let whole = matches!(answer.get("has_more"), None | Some(Value::Null | Value::Bool(false)));
+        let listed = if root.is_some() { rooted && whole } else { !list.is_empty() || whole };
+        return if listed { Ok(Is::Gone) } else { Err(unreadable("not all of it was listed")) };
+    };
     let mut m: wire::Message =
         serde_json::from_value(raw.clone()).map_err(|_| unreadable("a message that cannot be read"))?;
     let placeholder = m.subtype.as_deref() == Some(TOMBSTONE);

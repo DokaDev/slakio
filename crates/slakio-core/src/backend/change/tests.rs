@@ -35,8 +35,12 @@ fn current(own: bool, kind: Kind) -> Current {
     Current { message: message(None), own, kind, basis: Basis::new(7) }
 }
 
+fn at(seen: Target) -> MessageAt {
+    MessageAt::new(seen, AT, None)
+}
+
 fn change() -> MessageChange {
-    MessageChange { target: channel(), ts: AT, basis: Basis::new(7), what: What::Delete }
+    MessageChange { at: at(channel()), basis: Basis::new(7), what: What::Delete }
 }
 
 fn unknown() -> WriteOutcome {
@@ -69,7 +73,7 @@ fn every_write_is_answered_as_its_own_kind_never_failed() {
         let e = refused(&Request { id, workspace: None, command }, FailKind::Busy, "full");
         assert_eq!(outcome_of(&e), (kind, WriteOutcome::Refused { kind: FailKind::Busy, detail: "full".into() }));
     }
-    let read = Command::Original { target: channel(), ts: AT };
+    let read = Command::Original(at(channel()));
     assert!(!read.is_write() && !read.changes());
     let e = refused(&Request { id, workspace: None, command: read }, FailKind::Busy, "full");
     assert!(matches!(e.event, Event::Failed { .. }), "a read fails as one");
@@ -80,7 +84,7 @@ fn deleting_needs_the_messages_capability_and_reading_one_message_none() {
     for messages in [false, true] {
         let caps = Capabilities { demo: false, read_only: true, reactions: true, messages };
         assert_eq!(caps.allows(&Command::Change(Box::new(change()))), messages);
-        assert!(caps.allows(&Command::Original { target: channel(), ts: AT }));
+        assert!(caps.allows(&Command::Original(at(channel()))));
     }
 }
 
@@ -98,7 +102,7 @@ fn only_the_users_own_message_as_it_was_may_be_deleted() {
 
 #[test]
 fn a_message_gone_or_its_placeholder_settles_a_delete_and_is_told() {
-    let read = |target: Target, is: Is| Original { target, ts: AT, is };
+    let read = |target: Target, is: Is| Original { at: at(target), is };
     let there = read(channel(), Is::Found(Box::new(current(true, Kind::Plain))));
     assert!(!there.deleted() && there.told().is_none());
     let gone = |target: Target| {
@@ -117,16 +121,10 @@ fn a_message_gone_or_its_placeholder_settles_a_delete_and_is_told() {
 
 #[test]
 fn nothing_of_the_message_is_printed() {
-    let changed = Changed {
-        request: Generation(1),
-        target: channel(),
-        ts: AT,
-        what: What::Delete,
-        outcome: unknown(),
-        why: None,
-    };
-    let found = Original { target: channel(), ts: AT, is: Is::Found(Box::new(current(true, Kind::Plain))) };
-    let left = Original { target: thread(ROOT), ts: AT, is: Is::Placeholder(Box::new(message(None))) };
+    let changed =
+        Changed { request: Generation(1), at: at(channel()), what: What::Delete, outcome: unknown(), why: None };
+    let found = Original { at: at(channel()), is: Is::Found(Box::new(current(true, Kind::Plain))) };
+    let left = Original { at: at(thread(ROOT)), is: Is::Placeholder(Box::new(message(None))) };
     let printed = format!(
         "{:?} {changed:?} {found:?} {left:?} {:?} {:?}",
         change(),
@@ -136,4 +134,14 @@ fn nothing_of_the_message_is_printed() {
     for secret in ["SECRET", "the-words", "17000", "16000", "(7)"] {
         assert!(!printed.contains(secret), "{secret} in {printed}");
     }
+}
+
+#[test]
+fn a_reply_is_looked_for_in_its_thread_wherever_it_is_seen() {
+    let of = |seen: Target, parent| MessageAt::new(seen, AT, parent).thread();
+    assert_eq!(of(channel(), None), None);
+    assert_eq!(of(channel(), Some(ROOT)), Some(ROOT));
+    assert_eq!(of(channel(), Some(AT)), None, "a thread's own message names itself");
+    assert_eq!((of(thread(ROOT), None), of(thread(ROOT), Some(ROOT))), (Some(ROOT), Some(ROOT)));
+    assert_eq!(of(thread(AT), None), Some(AT));
 }

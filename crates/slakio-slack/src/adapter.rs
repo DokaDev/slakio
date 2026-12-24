@@ -257,9 +257,8 @@ fn unsendable(caps: Capabilities, client: &Client, session: &Session, request: &
     }
     match request.command.write() {
         None | Some(Write::React { .. }) => None,
-        Some(Write::Post(Post { target, .. }) | Write::Change(MessageChange { target, .. })) => {
-            post::unsendable(client, session, request, target)
-        }
+        Some(Write::Post(Post { target, .. })) => post::unsendable(client, session, request, target),
+        Some(Write::Change(MessageChange { at, .. })) => post::unsendable(client, session, request, at.seen()),
     }
 }
 
@@ -341,7 +340,7 @@ async fn run(client: Arc<Client>, mut end: BackendEnd, session: Arc<Session>, ca
             }
             Command::Post(post) => post::spawn(&mut tasks, client, tx, id, *post),
             Command::Recheck { target, oldest } => recheck::spawn(&mut tasks, (client, ctx), tx, id, (target, oldest)),
-            Command::Original { target, ts } => original::spawn(&mut tasks, (client, ctx), tx, id, (target, ts)),
+            Command::Original(at) => original::spawn(&mut tasks, (client, ctx), tx, id, at),
             Command::Change(change) => change::spawn(&mut tasks, (client, ctx), tx, id, *change),
             // Refused before it came here ([`unsendable`]).
             Command::Save { .. } => {}

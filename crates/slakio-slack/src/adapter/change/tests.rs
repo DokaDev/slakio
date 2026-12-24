@@ -8,7 +8,8 @@ use crate::governor::{FakeClock, Governor, Limits};
 use crate::request::Endpoints;
 use serde_json::json;
 use slakio_core::backend::{
-    BackendHandle, Basis, Command, Current, Kind, Original, Post, Request, UNREAD_CONVERSATION, UNREAD_THREAD,
+    BackendHandle, Basis, Command, Current, Kind, MessageAt, Original, Post, Request, UNREAD_CONVERSATION,
+    UNREAD_THREAD,
 };
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{ClientMsgId, ConversationId, Target, Ts, WorkspaceId};
@@ -125,7 +126,7 @@ impl Run {
     }
 
     pub(in crate::adapter) async fn original(&mut self, target: Target, ts: Ts) -> Original {
-        match self.ask(Command::Original { target, ts }).await {
+        match self.ask(Command::Original(MessageAt::new(target, ts, None))).await {
             Event::Original(o) => *o,
             other => panic!("{other:?}"),
         }
@@ -188,7 +189,7 @@ impl Run {
 }
 
 pub(in crate::adapter) fn delete(target: Target, ts: Ts, basis: Basis) -> Command {
-    Command::Change(Box::new(MessageChange { target, ts, basis, what: What::Delete }))
+    Command::Change(Box::new(MessageChange { at: MessageAt::new(target, ts, None), basis, what: What::Delete }))
 }
 
 fn refused(ended: &(WriteOutcome, Option<NotChanged>), why: NotChanged) -> bool {
@@ -288,8 +289,8 @@ fn another_workspaces_message_or_one_not_read_here_is_refused_before_anything_is
         let elsewhere = Target::Conversation { workspace: other.clone(), conversation: r.channel.clone() };
         let unread = Target::Conversation { workspace: r.ws.clone(), conversation: ConversationId::new("C0UNREAD") };
         // Reading one message is not reading its place.
-        r.ask(Command::Original { target: unread.clone(), ts }).await;
-        r.ask(Command::Original { target: r.thread(ts), ts }).await;
+        r.ask(Command::Original(MessageAt::new(unread.clone(), ts, None))).await;
+        r.ask(Command::Original(MessageAt::new(r.thread(ts), ts, None))).await;
         let before = r.fake.log().len();
         for (workspace, target, why) in [
             (Some(other), r.at(), "not this backend's workspace"),
@@ -522,5 +523,23 @@ fn one_gesture_is_one_request_whatever_the_failure() {
             assert_eq!(r.deletions(), n + 1, "{fault:?}");
         }
         assert!(r.told.is_empty(), "the message is not told gone");
+    });
+}
+
+/// A conversation lists none of its threads' replies: one is looked for in its thread wherever it
+/// is seen.
+#[test]
+fn a_reply_seen_in_its_conversation_is_looked_for_in_its_thread() {
+    rt().block_on(async {
+        let mut r = Run::new().await;
+        let (root, reply) = r.own_root().await;
+        let at = MessageAt::new(r.at(), reply, Some(root));
+        let Event::Original(read) = r.ask(Command::Original(at.clone())).await else { panic!("read") };
+        assert!(r.told.is_empty(), "not told gone");
+        let Is::Found(current) = read.is else { panic!("it is there") };
+        let change = MessageChange { at, basis: current.basis, what: What::Delete };
+        let id = r.send(Command::Change(Box::new(change)));
+        assert_eq!(r.ended(id).await.0, WriteOutcome::Applied);
+        assert!(matches!(r.told[..], [Live::Deleted { thread: Some(t), ts, .. }] if (t, ts) == (root, reply)));
     });
 }

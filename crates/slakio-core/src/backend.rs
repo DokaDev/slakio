@@ -20,7 +20,7 @@ mod post;
 mod sections;
 mod write;
 pub use activity::{ACTIVITY_PAGE, CURSOR_MAX, Feed, Notice, NoticeKind};
-pub use change::{Basis, Changed, Current, Is, Kind, MessageChange, NotChanged, Original, What};
+pub use change::{Basis, Changed, Current, Is, Kind, MessageAt, MessageChange, NotChanged, Original, What};
 pub use post::{Post, Posted, RECHECK_LIMIT, RECHECK_PAGES, Rechecked};
 pub use write::{Reacted, UNREAD_CONVERSATION, UNREAD_THREAD, Write, WriteOutcome, refused};
 
@@ -140,10 +140,9 @@ pub enum Command {
     /// Slack (never what was kept of a thread), in the background; it never supersedes nor is
     /// superseded, and nothing keeps its answer.
     Recheck { target: Target, oldest: Option<Ts> },
-    /// The message at exactly `ts` of `target` as Slack has it now (a reply in its thread,
-    /// `target` the thread: a conversation does not list one, so it would look gone there): answered
-    /// with [`Event::Original`], or `Failed`. Always asks Slack, as something the user waits for.
-    Original { target: Target, ts: Ts },
+    /// The one message as Slack has it now: answered with [`Event::Original`], or `Failed`.
+    /// Always asks Slack, as something the user waits for.
+    Original(MessageAt),
     /// Change a message of the user's own, once, after a look at it ([`MessageChange`]):
     /// answered with [`Event::Changed`], never `Failed`, and never sent again by the backend.
     Change(Box<MessageChange>),

@@ -4,8 +4,8 @@
 
 use super::DemoBackend;
 use slakio_core::backend::{
-    Basis, Changed, Current, Envelope, Event, FailKind, Generation, Is, Kind, Live, MessageChange, NotChanged,
-    Original, WriteOutcome,
+    Basis, Changed, Current, Envelope, Event, FailKind, Generation, Is, Kind, Live, MessageAt, MessageChange,
+    NotChanged, Original, WriteOutcome,
 };
 use slakio_core::model::{ConversationId, Message, System, Target, ThreadSummary, Ts};
 use slakio_core::sanitize::Remote;
@@ -50,24 +50,25 @@ impl DemoBackend {
         Event::Rechecked(Box::new(read))
     }
 
-    /// The message at `ts` of `target`, told gone first when it is.
-    pub(super) fn read_one(&mut self, target: Target, ts: Ts) -> Event {
-        let read = self.original(target, ts);
+    /// The message `at`, told gone first when it is.
+    pub(super) fn read_one(&mut self, at: MessageAt) -> Event {
+        let read = self.original(at);
         self.tell(read.told());
         Event::Original(Box::new(read))
     }
 
     /// Carry out `change` (request `request`) when the message is as it was and the user's own.
     pub(super) fn change(&mut self, request: Generation, change: MessageChange) -> Event {
-        let MessageChange { target, ts, basis, what } = change;
-        let read = self.original(target.clone(), ts);
+        let MessageChange { at, basis, what } = change;
+        let read = self.original(at.clone());
         let allowed = match &read.is {
             Is::Found(current) => current.allows(what, basis).map(|()| current.message.parent),
             Is::Placeholder(_) | Is::Gone => Err(NotChanged::Gone),
         };
         let (outcome, why) = match allowed {
             Ok(thread) => {
-                let (workspace, conversation) = (target.workspace().clone(), target.conversation().clone());
+                let (seen, ts) = (at.seen(), at.ts());
+                let (workspace, conversation) = (seen.workspace().clone(), seen.conversation().clone());
                 self.deleted.0.push((conversation.clone(), ts, thread));
                 self.tell(Some(Live::Deleted { workspace, conversation, thread, ts }));
                 (WriteOutcome::Applied, None)
@@ -78,7 +79,7 @@ impl DemoBackend {
                 (WriteOutcome::Refused { kind: FailKind::ReadOnly, detail }, Some(why))
             }
         };
-        Event::Changed(Box::new(Changed { request, target, ts, what, outcome, why }))
+        Event::Changed(Box::new(Changed { request, at, what, outcome, why }))
     }
 
     /// Give `live`, if any, before the answer that follows, as the Slack backend does.
@@ -87,9 +88,14 @@ impl DemoBackend {
         self.ready.extend(live);
     }
 
-    /// The message at `ts` of `target` as it is by now.
-    fn original(&self, target: Target, ts: Ts) -> Original {
-        let is = match self.stored(&target, ts).and_then(|m| self.deleted.shown(target.conversation(), m)) {
+    /// The message `at` as it is by now.
+    fn original(&self, at: MessageAt) -> Original {
+        let (workspace, conversation) = (at.seen().workspace().clone(), at.seen().conversation().clone());
+        let target = match at.thread() {
+            Some(thread) => Target::Thread { workspace, conversation, thread },
+            None => Target::Conversation { workspace, conversation },
+        };
+        let is = match self.stored(&target, at.ts()).and_then(|m| self.deleted.shown(target.conversation(), m)) {
             None => Is::Gone,
             Some(m) if m.system.as_deref() == Some(&System::Deleted) => Is::Placeholder(Box::new(m)),
             Some(message) => {
@@ -100,7 +106,7 @@ impl DemoBackend {
                 Is::Found(Box::new(Current { message, own, kind, basis: Basis::new(h.finish()) }))
             }
         };
-        Original { target, ts, is }
+        Original { at, is }
     }
 
     /// The message at `ts` of `target` as first written, counting the replies the user posted

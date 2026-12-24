@@ -134,7 +134,7 @@ impl Backend for DemoBackend {
             // Kept in memory: nothing is sent anywhere.
             Command::Post(post) => Event::Posted(Box::new(self.kept.post(&self.world, request.id, *post))),
             Command::Recheck { target, oldest } => self.recheck(target, oldest),
-            Command::Original { target, ts } => self.read_one(target, ts),
+            Command::Original(at) => self.read_one(at),
             // Kept in memory: nothing is sent anywhere.
             Command::Change(change) => self.change(request.id, *change),
             // A change that does not apply changes nothing; the answer is the list as it is.

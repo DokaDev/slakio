@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use slakio_core::backend::{
-    BackendHandle, Command, Event, Generation, Is, Live, MessageChange, Page, Request, What, WriteOutcome,
+    BackendHandle, Command, Event, Generation, Is, Live, MessageAt, MessageChange, Page, Request, What, WriteOutcome,
 };
 use slakio_core::model::{System, Target, Ts};
 use slakio_core::secret::Credentials;
@@ -207,11 +207,16 @@ fn a_reply_deleted_from_here_never_returns_from_a_kept_thread_though_no_frame_ca
         for _ in 0..2 {
             r.fake.fail_next("conversations.replies", Fault::Answer(json!({"ok": true, "messages": [reply]})));
         }
-        let Event::Original(read) = r.ask(Command::Original { target: thread.clone(), ts: mine }).await else {
+        let Event::Original(read) = r.ask(Command::Original(MessageAt::new(thread.clone(), mine, Some(root)))).await
+        else {
             panic!()
         };
         let Is::Found(current) = read.is else { panic!("there") };
-        let change = MessageChange { target: thread.clone(), ts: mine, basis: current.basis, what: What::Delete };
+        let change = MessageChange {
+            at: MessageAt::new(thread.clone(), mine, Some(root)),
+            basis: current.basis,
+            what: What::Delete,
+        };
         r.id += 1;
         let request = Request {
             id: Generation(r.id),

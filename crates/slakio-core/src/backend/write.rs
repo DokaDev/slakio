@@ -62,7 +62,7 @@ impl Capabilities {
             | Command::Names { .. }
             | Command::Reread { .. }
             | Command::Recheck { .. }
-            | Command::Original { .. } => true,
+            | Command::Original(_) => true,
             Command::Save { .. } => !self.read_only,
             Command::React { .. } => self.reactions,
             Command::Post(_) | Command::Change(_) => self.messages,
@@ -99,7 +99,7 @@ impl Command {
             | Command::Names { .. }
             | Command::Reread { .. }
             | Command::Recheck { .. }
-            | Command::Original { .. }
+            | Command::Original(_)
             // Answered with the whole list ([`Event::Saved`]) or `Failed`; the Slack backend
             // never carries one out.
             | Command::Save { .. } => None,
@@ -134,9 +134,9 @@ impl Write<'_> {
                 let (target, client) = (target.clone(), *client);
                 Event::Posted(Box::new(Posted { request, target, client, outcome, ts: None }))
             }
-            Write::Change(MessageChange { target, ts, what, .. }) => {
-                let (target, ts, what) = (target.clone(), *ts, *what);
-                Event::Changed(Box::new(Changed { request, target, ts, what, outcome, why: None }))
+            Write::Change(MessageChange { at, what, .. }) => {
+                let (at, what) = (at.clone(), *what);
+                Event::Changed(Box::new(Changed { request, at, what, outcome, why: None }))
             }
         };
         Envelope { generation: request, event }
