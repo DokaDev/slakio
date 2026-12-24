@@ -180,7 +180,8 @@ fn shown(changes: &Changes, channel: &str, m: &Value) -> Option<Value> {
 
 /// A read's `answer` to `request` shows what was changed and deleted. A history whose every
 /// message went holds the next older ones, as Slack's does (`again`: the answer to another
-/// request, before this); a thread that is all gone is not found.
+/// request, before this); a thread that is all gone is not found. A page after the first is left
+/// empty: it says nothing of the others.
 pub(crate) fn show(changes: &Changes, request: &Logged, answer: &mut Value, again: &dyn Fn(&Logged) -> Value) {
     let Some(channel) = field(request, "channel") else { return };
     let method = request.method();
@@ -192,7 +193,7 @@ pub(crate) fn show(changes: &Changes, request: &Logged, answer: &mut Value, agai
     let Some(list) = list.and_then(Value::as_array_mut) else { return };
     let last = list.last().and_then(|m| m["ts"].as_str()).map(str::to_string);
     *list = list.iter().filter_map(|m| shown(changes, &channel, m)).collect();
-    if !list.is_empty() {
+    if !list.is_empty() || field(request, "cursor").is_some_and(|c| !c.is_empty()) {
         return;
     }
     match (method, last) {
