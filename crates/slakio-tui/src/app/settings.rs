@@ -179,6 +179,8 @@ impl App {
                 }
                 None => {
                     self.prefs.config.messages.clone_from(&value);
+                    let off = [Label::DeleteOffSetting, Label::SendOffSetting];
+                    self.status.forget(now, |m| matches!(m, Msg::Label(l) if off.contains(l)));
                     self.effects.push(Effect::Messages(value == "on"));
                 }
             },

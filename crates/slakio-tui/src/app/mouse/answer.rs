@@ -77,7 +77,7 @@ impl App {
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let armed = on.is_some_and(|(yes, _)| self.may_answer(yes, now)) && self.pointer.clicks.fresh(now);
-                if on.is_some_and(|(yes, _)| yes) && self.question_held(now) {
+                if on.is_some_and(|(yes, _)| (yes && self.question_held(now)) || !self.answers_settled(now)) {
                     self.info(Msg::Label(Label::SendTooSoon), now);
                 }
                 let burst = self.burst.id;
@@ -105,8 +105,12 @@ impl App {
     /// focus, and for a yes the question is held no more. One that a paste may have brought never gets
     /// here ([`App::drops_button`]).
     fn may_answer(&self, yes: bool, now: Instant) -> bool {
-        let settled = self.answers().is_some_and(|s| now.duration_since(s.since) >= LINK_SETTLE);
-        settled && self.pointer.clicks.focused(now) && !(yes && self.question_held(now))
+        self.answers_settled(now) && self.pointer.clicks.focused(now) && !(yes && self.question_held(now))
+    }
+
+    /// The answers stayed where they are for [`LINK_SETTLE`].
+    fn answers_settled(&self, now: Instant) -> bool {
+        self.answers().is_some_and(|s| now.duration_since(s.since) >= LINK_SETTLE)
     }
 
     /// The question is held at `now`: nothing answers it with yes yet.

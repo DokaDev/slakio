@@ -71,7 +71,11 @@ impl Notices {
             });
         }
         let mut new = Vec::new();
-        for n in notices {
+        for mut n in notices {
+            // Deleted in this run: whatever a list that is behind says of it.
+            if self.deleted.contains(&(ws.clone(), n.conversation.clone(), n.ts)) {
+                n.text = None;
+            }
             if !self.holds(ws, &n.key) {
                 new.push(n.key.clone());
                 self.all.push((ws.clone(), n));
