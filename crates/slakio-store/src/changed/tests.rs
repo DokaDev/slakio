@@ -258,3 +258,37 @@ fn a_copy_a_page_left_behind_is_found_and_goes() {
     assert!(store.settle().unwrap());
     assert_eq!(on_disk(&own, &needle), 0);
 }
+
+/// The word that the message is gone may come before its placeholder: the cache ends the same.
+#[test]
+fn a_placeholder_told_after_the_deletion_stands_where_the_message_was() {
+    let mut store = writer("changed-late-placeholder");
+    let (conv, replies, near) = (other("T1", "C1"), thread("C1", 2), other("T1", "C12"));
+    let summary = Some(ThreadSummary { replies: 2, last_reply: Ts(6) });
+    let root = Message { thread: summary, ..message(2, "secret") };
+    let reply = |ts| Message { parent: Some(Ts(2)), ..message(ts, "reply") };
+    let left = Message { text: Remote::new("gone"), system: Some(Box::new(System::Deleted)), ..root.clone() };
+    let own = vec![root.clone(), reply(5), reply(6)];
+    store.put_page(&page(replies.clone(), own), None, 1).unwrap();
+    store.put_page(&page(conv.clone(), vec![message(1, "a"), root, message(3, "b")]), None, 1).unwrap();
+    store.put_page(&page(near.clone(), vec![message(1, "near")]), None, 1).unwrap();
+    assert!(store.put_change(AT, &Change::Gone(Ts(2))).unwrap());
+    store.put_change(AT, &copy(left.clone())).unwrap();
+    assert_eq!(texts(&store, &conv), ["a", "gone", "b"]);
+    assert_eq!(texts(&store, &replies), ["gone", "reply", "reply"]);
+    assert_eq!(store.newest_page(&replies, 9).unwrap().unwrap().messages[0], left);
+    assert_eq!(texts(&store, &near), ["near"]);
+    // Not over a part of the conversation or thread that was never kept, nor in a place of its own.
+    let older = |ts, replies| Message {
+        ts: Ts(ts),
+        thread: Some(ThreadSummary { replies, last_reply: Ts(9) }),
+        ..left.clone()
+    };
+    store.put_page(&page(thread("C2", 5), vec![reply(8), reply(9)]), None, 1).unwrap();
+    store.put_page(&page(other("T1", "C2"), vec![message(7, "c")]), None, 1).unwrap();
+    store.put_change(("T1", "C2"), &copy(older(5, 40))).unwrap();
+    store.put_change(("T1", "C3"), &copy(older(5, 2))).unwrap();
+    assert_eq!(texts(&store, &thread("C2", 5)), ["reply", "reply"]);
+    assert_eq!(texts(&store, &other("T1", "C2")), ["c"]);
+    assert!(store.newest_page(&other("T1", "C3"), 9).unwrap().is_none());
+}

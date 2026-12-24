@@ -19,7 +19,7 @@ use crate::changed::ITS_ROWS;
 use crate::codec::{count, int, pack, uint, unpack};
 use crate::db::Store;
 use crate::snapshot::{put_user, user};
-use rusqlite::{Row, params};
+use rusqlite::{Row, Transaction, params};
 use slakio_core::backend::Page;
 use slakio_core::emoji_name::EmojiName;
 use slakio_core::model::{
@@ -206,6 +206,32 @@ pub(crate) fn place(target: &Target) -> (&str, String) {
     }
 }
 
+/// Keep `m` in `place` (a conversation, or a thread) of workspace `ws`, over the copy there.
+pub(crate) fn put_row(tx: &Transaction<'_>, (ws, place): (&str, &str), m: &Message) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT OR REPLACE INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited,
+             files, thumbs, system, reaction_users, client_msg_id, parent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            ws,
+            place,
+            int(m.ts.0)?,
+            m.user.as_str(),
+            m.text.unsanitized(),
+            m.thread.map(|t| t.replies),
+            m.thread.map(|t| int(t.last_reply.0)).transpose()?,
+            reactions(&m.reactions),
+            m.edited,
+            files(&m.files),
+            thumbs(&m.files),
+            system(m.system.as_deref()),
+            reaction_users(&m.reactions),
+            m.client_msg_id.as_ref().map(ClientMsgId::as_str),
+            m.parent.map(|t| int(t.0)).transpose()?
+        ],
+    )
+}
+
 impl Store {
     /// Keep `page`, the answer to a request for the messages of its target older than `before`
     /// (the newest: `None`), seen at `now` (seconds since the Unix epoch). `true` when a text that
@@ -233,28 +259,7 @@ impl Store {
             tx.execute(&format!("DELETE {SPAN}"), span)?;
         }
         for m in &page.messages {
-            tx.execute(
-                "INSERT OR REPLACE INTO messages (workspace, conversation, ts, user, text, replies, last_reply, reactions, edited,
-                     files, thumbs, system, reaction_users, client_msg_id, parent)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-                params![
-                    ws,
-                    conv,
-                    int(m.ts.0)?,
-                    m.user.as_str(),
-                    m.text.unsanitized(),
-                    m.thread.map(|t| t.replies),
-                    m.thread.map(|t| int(t.last_reply.0)).transpose()?,
-                    reactions(&m.reactions),
-                    m.edited,
-                    files(&m.files),
-                    thumbs(&m.files),
-                    system(m.system.as_deref()),
-                    reaction_users(&m.reactions),
-                    m.client_msg_id.as_ref().map(ClientMsgId::as_str),
-                    m.parent.map(|t| int(t.0)).transpose()?
-                ],
-            )?;
+            put_row(&tx, (ws, &conv), m)?;
         }
         // Only the target's workspace's people: a page never writes another workspace's part.
         for u in page.users.iter().filter(|u| u.workspace.as_str() == ws) {
