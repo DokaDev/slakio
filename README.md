@@ -268,7 +268,8 @@ images, and settings. This README only lists what works; it will grow with each 
     The other questions (quit, open a link or a file, clear a saved item, the icons) are answered by
     `y`, `n`, `Enter` for the answer with the focus, or a click on an answer. What is typed right
     after such a key runs nothing until 1.5 seconds passed without a key; where quitting was asked
-    while you wrote, it goes into your text, and `Enter` sends after that pause. A message over 4,000 characters as
+    while you wrote, it goes into your text, and `Enter` sends
+    after that pause, or pressed once more. A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into

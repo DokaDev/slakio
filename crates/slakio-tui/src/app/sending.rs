@@ -185,7 +185,7 @@ impl App {
             self.work.drafts.take(&target);
         }
         // A click ignored before is made up for, and that nothing was sent is no longer so.
-        let stale = [Label::WritePastedClick, Label::SendTooSoon, Label::SendTypedOn];
+        let stale = [Label::WritePastedClick, Label::SendTooSoon, Label::SendTypedOn, Label::SendEnterAgain];
         self.status.forget(now, |m| matches!(m, Msg::Label(l) if stale.contains(l)));
         self.mention_words_over(now);
         let (anchor, at) = (self.anchor(&target), self.now_ts());

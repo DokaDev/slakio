@@ -48,6 +48,8 @@ pub struct Downloads {
     going: Vec<Going>,
     /// The file saved that the question offers to open.
     saved: Option<PathBuf>,
+    /// One saved while the user wrote, to be asked about once they stop.
+    waiting: Option<PathBuf>,
     /// The downloads on their way were told to stop.
     stopping: bool,
     /// The names of the downloads stopped, until all of them are said at once.
@@ -253,7 +255,8 @@ impl App {
 
     /// Download `id` saved its file as `path`, marked as from the internet unless `unmarked`: it
     /// is offered to open when it is of a kind a viewer shows, was marked and is not the demo's
-    /// (and nothing else is asked or picked now).
+    /// (and nothing else is asked or picked now). While the user writes, the question waits until they
+    /// stop ([`App::offer_waiting`]).
     pub(super) fn on_downloaded(&mut self, id: Generation, path: PathBuf, unmarked: bool, now: Instant) -> bool {
         let Some(i) = self.downloads.going.iter().position(|g| g.id == id) else { return false };
         let g = self.downloads.going.remove(i);
@@ -273,12 +276,31 @@ impl App {
             return true;
         }
         self.say_download(Msg::FileSaved { name, folder }, Level::Info, now);
-        let free = self.dialog.is_none() && self.layers(None).is_empty() && self.picker.is_none();
-        if free {
-            self.downloads.saved = Some(path);
-            self.ask(Question::File);
+        self.downloads.waiting = Some(path);
+        if self.work.insert() {
+            return true;
         }
+        self.offer_saved();
+        // Else it is not asked later: whoever is in a popup is not stopped, and the line says where it is.
+        self.downloads.waiting = None;
         true
+    }
+
+    /// Ask whether to open the file saved last, when nothing else is asked or picked. `true` when asked.
+    fn offer_saved(&mut self) -> bool {
+        let free = self.dialog.is_none() && self.layers(None).is_empty() && self.picker.is_none();
+        let Some(path) = self.downloads.waiting.take_if(|_| free) else { return false };
+        self.downloads.saved = Some(path);
+        self.ask(Question::File);
+        true
+    }
+
+    /// A file was saved while the user wrote, and they stopped: it is asked about now. The keys that
+    /// follow the one that stopped were not meant for the question.
+    pub(super) fn offer_waiting(&mut self, now: Instant) {
+        if self.downloads.waiting.is_some() && !self.work.insert() && self.offer_saved() {
+            self.rest_from(now);
+        }
     }
 
     /// Request `id` failed: when it was a download, the status line says why. `true` when it was.

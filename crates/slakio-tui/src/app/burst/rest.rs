@@ -12,7 +12,7 @@
 //!   that one while they write.
 //!
 //! * so it is after a question that holds no key (quit, open, clear, icons), asked while one wrote: there
-//!   the `Enter` waits for [`RESTS_FOR`], as no letter typed on was the answer.
+//!   the `Enter` waits for [`RESTS_FOR`], as no letter typed on was the answer; one more sends sooner.
 //!
 //! Nobody types a word after `Esc` or `Ctrl+C`: nothing rests after them. A hand's click ends the rest
 //! ([`App::drops_button`]). The key that closed the question does nothing more while it is held
@@ -22,6 +22,7 @@ use super::{App, HELD_KEY};
 use crate::action::{Action, AppAction};
 use crate::app::dialog::typed as typed_by;
 use crate::app::events::on_qwerty;
+use crate::app::status::Level;
 use crate::keymap::{KeyChord, KeyState, Resolved};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use slakio_core::i18n::{Label, Msg};
@@ -40,8 +41,8 @@ pub(in crate::app) struct Rest {
     dropped: bool,
     /// What is typed on goes into the composer.
     typed: bool,
-    /// Something was typed on into the composer.
-    wrote: bool,
+    /// An `Enter` in the composer was refused, and nothing was typed since: one more sends.
+    refused: bool,
     /// How long no key that belongs to it has to come for it to be over.
     long: Duration,
 }
@@ -72,7 +73,7 @@ impl App {
         // Back in the composer by another key, what is typed is the text.
         let rests = (typed || !writing) && !esc && !cancels && !self.quits(key);
         let long = if typed && held { HELD_KEY } else { RESTS_FOR };
-        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed, wrote: held, long });
+        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed, refused: false, long });
     }
 
     /// `key` at `now` belongs to the ones typed on with the key that closed a question: dropped.
@@ -88,16 +89,25 @@ impl App {
             }
             return false;
         }
-        self.burst.rest = Some(Rest { at: now, dropped: true, wrote: rest.wrote || typed_char(key), ..rest });
+        let refused = rest.refused && !typed_char(key);
+        if rest.refused && !refused {
+            self.status.forget(now, |m| *m == Msg::Label(Label::SendEnterAgain));
+        }
+        self.burst.rest = Some(Rest { at: now, dropped: true, refused, ..rest });
         if !rest.typed {
             // The key that answered, held on, stays held once the rest is over.
             self.key_held(key, now);
             // The last reaction's undo stays with `u`: its words give way to these.
             let shown = self.status.notice(now).map(|n| n.msg.clone());
-            self.info(Msg::Label(Label::KeysRest), now);
+            self.status.show_for(Msg::Label(Label::KeysRest), Level::Info, RESTS_FOR, now);
             self.undo_reworded(shown.as_ref(), Msg::Label(Label::KeysRest));
         }
         !rest.typed
+    }
+
+    /// A question comes at `now` right after a key that was not meant for it: the keys after it rest.
+    pub(in crate::app) fn rest_from(&mut self, now: Instant) {
+        self.burst.rest = Some(Rest { at: now, dropped: false, typed: false, refused: false, long: RESTS_FOR });
     }
 
     /// What was typed on closed a question before a send: a click on Send may be meant for it still.
@@ -138,13 +148,21 @@ impl App {
     }
 
     /// An `Enter` (or a click on Send) at `now` that would send at once belongs to them: nothing is
-    /// sent, and that is said. That `Enter` held on sends nothing once the rest is over either.
+    /// sent, and that is said. That `Enter` held on sends nothing once the rest is over either. After a
+    /// question that asked for no send only the first is refused: the next one that is a press of its
+    /// own ([`App::key_held`]) sends.
     pub(in crate::app) fn send_rests(&mut self, now: Instant) -> bool {
         let Some(rest) = self.burst.rest.filter(|r| r.typed && !r.over(now)) else { return false };
+        if rest.refused {
+            self.burst.rest = None;
+            return false;
+        }
         self.key_wrote(now);
-        match rest.wrote {
-            true => self.warn(Msg::Label(Label::SendTypedOn), now),
-            false => self.info(Msg::Label(Label::KeysRest), now),
+        if rest.long == HELD_KEY {
+            self.warn(Msg::Label(Label::SendTypedOn), now);
+        } else {
+            self.burst.rest = Some(Rest { refused: true, ..rest });
+            self.warn(Msg::Label(Label::SendEnterAgain), now);
         }
         true
     }

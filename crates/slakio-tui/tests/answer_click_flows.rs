@@ -372,7 +372,7 @@ fn draft(s: &Scripted) -> String {
 fn type_apart(s: &mut Scripted, text: &str, gap: u64) {
     for c in text.chars() {
         s.d.now += ms(gap);
-        s.burst(vec![key(KeyCode::Char(c))]);
+        s.burst(vec![key(if c == '\r' { KeyCode::Enter } else { KeyCode::Char(c) })]);
     }
 }
 
@@ -388,15 +388,9 @@ fn every_letter_typed_on_after_staying_goes_into_the_text() {
             s.d.now += ms(gap);
             s.burst(vec![key(KeyCode::Enter)]);
             assert!(posts(&s).is_empty(), "{more} at {gap} ms");
-            assert!(s.d.status_line().contains("You kept writing"), "{}", s.d.status_line());
+            assert!(s.d.status_line().contains(AGAIN), "{}", s.d.status_line());
         }
     }
-    // Nobody wrote: it is not said that one did.
-    let mut s = writable(quit, Question::Quit);
-    s.burst(vec![key(KeyCode::Enter)]);
-    s.d.now += ms(900);
-    s.burst(vec![key(KeyCode::Enter)]);
-    assert!(posts(&s).is_empty() && s.d.status_line().contains("Key ignored"), "{}", s.d.status_line());
 }
 
 /// UM, CHUM, NUN, JUN, GWON hold the key of no; YO, YONG that of yes: each is that answer and no more.
@@ -472,4 +466,124 @@ fn a_question_drawn_again_waits_again() {
         click(&mut s, (x + 2, y));
         assert_eq!((s.d.app.question(), done(&mut s)), (None, 1), "{question:?}: then one that is meant");
     }
+}
+
+const AGAIN: &str = "Not sent: Enter again sends";
+
+/// Staying, then what `typed` types, and one `Enter` right after: nothing sent.
+fn refused_once(typed: impl Fn(&mut Scripted)) -> Scripted {
+    let mut s = writable(quit, Question::Quit);
+    s.burst(vec![key(KeyCode::Char('n'))]);
+    typed(&mut s);
+    s.d.now += ms(200);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert!(posts(&s).is_empty() && s.d.status_line().contains(AGAIN), "{}", s.d.status_line());
+    s
+}
+
+#[test]
+fn one_more_enter_sends_what_was_written_on_after_staying() {
+    let on = " at noon in the big room, as ever";
+    // Five seconds of writing without a rest.
+    let written = || refused_once(|s| type_apart(s, on, 160));
+    let text = format!("half written{on}");
+    for gap in [700, 800, 1200] {
+        let mut s = written();
+        s.d.now += ms(gap);
+        s.burst(vec![key(KeyCode::Enter)]);
+        assert_eq!(posting::sent_texts(&s), [text.as_str()], "{gap} ms");
+        assert!(!s.d.status_line().contains(AGAIN), "{}", s.d.status_line());
+        // Once, however often it is pressed.
+        type_apart(&mut s, "\r\r", 800);
+        assert_eq!(posts(&s).len(), 1, "{gap} ms");
+    }
+    // Quicker presses: one half a second after it may be the key held down, the next is a hand's.
+    let mut s = written();
+    s.d.now += ms(500);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert!(posts(&s).is_empty());
+    s.d.now += ms(500);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert_eq!(posts(&s).len(), 1);
+    // Written on after it, the next is a first one again.
+    let mut s = written();
+    type_apart(&mut s, " ok", 300);
+    assert!(!s.d.status_line().contains(AGAIN), "{}", s.d.status_line());
+    s.d.now += ms(800);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert!(posts(&s).is_empty());
+}
+
+#[test]
+fn an_enter_held_down_after_staying_never_sends() {
+    for first in [310, 400, 500, 650] {
+        for with in ["", "nks"] {
+            let mut s = refused_once(|s| type_apart(s, with, 200));
+            for i in 0..200 {
+                s.d.now += ms(if i == 0 { first } else { 30 });
+                s.burst(vec![key(KeyCode::Enter)]);
+            }
+            assert!(posts(&s).is_empty(), "first repeat after {first} ms, {with:?}");
+        }
+    }
+}
+
+#[test]
+fn that_one_more_enter_sends_is_said_whole_at_60_columns() {
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(60, 20), (80, 24), (120, 40)] {
+            let mut s = refused_once(|_| ());
+            s.d.app.i18n = I18n::new(lang);
+            s.burst(vec![Term::Resize(w, h)]);
+            let words = s.d.app.i18n.label(Label::SendEnterAgain).to_string();
+            assert!(s.d.status_line().contains(&words), "{lang:?} {w}x{h}: {}", s.d.status_line());
+        }
+    }
+}
+
+#[test]
+fn that_a_key_was_ignored_is_said_until_keys_work_again() {
+    let mut s = writable(link, Question::Open);
+    type_apart(&mut s, "no", 300);
+    assert!(s.d.status_line().contains("Key ignored"), "{}", s.d.status_line());
+    s.d.now += ms(1400);
+    s.d.app.on_tick(s.d.now);
+    assert!(s.d.status_line().contains("Key ignored"), "{}", s.d.status_line());
+    s.d.now += ms(100);
+    assert!(s.d.app.on_tick(s.d.now), "drawn away");
+    assert!(!s.d.status_line().contains("Key ignored"), "{}", s.d.status_line());
+}
+
+/// A download that ends while one writes takes none of the letters.
+#[test]
+fn a_file_saved_while_one_writes_is_asked_about_once_one_stops() {
+    let mut s = file();
+    s.keys("n");
+    s.d.now += ms(1500);
+    (s.b.caps.reactions, s.b.caps.messages) = (true, true);
+    s.d.app.backend = Some(s.b.caps);
+    s.accept_first_sends();
+    s.keys("f i");
+    type_apart(&mut s, "only ", 100);
+    let i = s.b.held.iter().position(|r| matches!(r.command, Command::Download { .. })).expect("a download");
+    let asked = s.b.held.remove(i);
+    let path = s.d.app.downloads.dir.clone().unwrap().join("Q3-report.pdf");
+    let event = Event::Downloaded { file: FileId::new("F1"), path, bytes: 10, unmarked: false };
+    s.b.push(Envelope { generation: asked.id, event });
+    s.pump();
+    assert!(s.d.app.question().is_none() && s.d.status_line().contains("Saved Q3-report.pdf"), "{}", s.d.screen());
+    type_apart(&mut s, "yesterday they said", 100);
+    assert_eq!((draft(&s).as_str(), done(&mut s)), ("only yesterday they said", 0));
+    // Sent, one may write the next: still not asked.
+    s.d.now += LATER;
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert_eq!((posts(&s).len(), s.d.app.question()), (1, None));
+    s.keys("esc");
+    assert_eq!(s.d.app.question(), Some(Question::File));
+    // What follows the `Esc` was not meant for it.
+    type_apart(&mut s, "ky", 200);
+    assert_eq!((s.d.app.question(), done(&mut s)), (Some(Question::File), 0));
+    s.d.now += ms(1500);
+    s.burst(vec![key(KeyCode::Char('y'))]);
+    assert_eq!((s.d.app.question(), done(&mut s)), (None, 1), "asked once, and opened");
 }

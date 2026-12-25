@@ -58,6 +58,7 @@ impl App {
                 self.type_left_of_syllable(now);
             }
         }
+        self.offer_waiting(now);
         self.mention_follow(now);
         if input {
             self.input_seen(mouse, now);
