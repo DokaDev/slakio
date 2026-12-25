@@ -90,7 +90,8 @@ fn quitting_works_and_asks_about_the_draft_in_words() {
     }
 }
 
-/// A popup or a question from before takes nothing unseen either; `Esc` goes back from a question.
+/// A popup or a question from before takes nothing unseen either; `Esc` goes back from a
+/// question and closes a popup.
 #[test]
 fn nothing_answers_or_runs_in_what_was_up_before() {
     for (w, h) in SMALL {
@@ -114,7 +115,9 @@ fn nothing_answers_or_runs_in_what_was_up_before() {
         s.type_text("qa");
         size(&mut s, w, h);
         s.keys("enter");
-        assert!(!s.d.app.quit, "{w}x{h}: the palette");
+        assert!(!s.d.app.quit && s.d.app.overlay().is_some(), "{w}x{h}: the palette");
+        s.keys("esc");
+        assert!(!s.d.app.quit && s.d.app.overlay().is_none(), "{w}x{h}: closed");
         s.keys("ctrl+q");
         assert!(s.d.app.quit, "{w}x{h}");
     }

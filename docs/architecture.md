@@ -550,7 +550,7 @@ reaction picker; a row of the palette, the search, the workspace switcher or the
 files, or a press beside one of those) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off
 it), counted anew from each press swallowed there (`app/mouse/spent.rs`), so a double click never reaches what was
 behind. While the terminal is too small for the screen (`App::undrawn`) no key, paste or click does anything
-unseen: only quitting works, its question drawn as words, and `Esc` goes back from another question. A
+unseen: only quitting works, its question drawn as words, and `Esc` goes back from another question or closes a popup. A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
 release read apart from its press. A key that writes besides the composer's `Enter` (a quick

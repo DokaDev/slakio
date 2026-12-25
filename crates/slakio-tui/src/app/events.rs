@@ -184,14 +184,15 @@ impl App {
     }
 
     /// `key` while nothing is drawn ([`App::undrawn`]) goes where it always does: it answers whether to quit
-    /// (which is drawn), goes back from another question, or is for the settings screen,
-    /// which takes only what closes it then.
+    /// (which is drawn), goes back from another question, closes a popup (`Esc`), or is for the settings
+    /// screen, which takes only what closes it then.
     fn answers_unseen(&self, key: KeyChord) -> bool {
-        let back = key.code == KeyCode::Esc || (key.code, key.mods) == (KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let esc = key.code == KeyCode::Esc;
+        let cancels = (key.code, key.mods) == (KeyCode::Char('c'), KeyModifiers::CONTROL);
         match self.overlay() {
             Some(Overlay::Dialog(Question::Quit | Question::QuitConfirm) | Overlay::Settings) => true,
-            Some(Overlay::Dialog(_)) => back,
-            _ => false,
+            Some(Overlay::Dialog(_)) => esc || cancels,
+            _ => esc && !self.layers(None).is_empty(),
         }
     }
 
