@@ -81,6 +81,8 @@ fn questions_never_leave_a_period_on_its_own_line() {
         let s = d.screen();
         assert!(!orphan(&s), "{s}");
         d.keys("n");
+        // The keys after an answer rest.
+        d.now += std::time::Duration::from_millis(1500);
         d.open("backend");
         d.keys("i");
         d.type_text("draft");

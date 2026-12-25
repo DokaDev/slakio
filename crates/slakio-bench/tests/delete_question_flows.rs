@@ -9,7 +9,7 @@ mod slack_app;
 
 use ratatui::crossterm::event::{Event as Term, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use serde_json::json;
-use slack_app::{HELD, SlackApp};
+use slack_app::{HELD, RESTED, SlackApp};
 use slakio_core::i18n::{I18n, Label, Lang};
 use slakio_core::model::Ts;
 use slakio_tui::action::{Action, PaneAction};
@@ -174,8 +174,8 @@ fn keys_typed_on_after_an_answer_do_nothing_until_a_rest() {
             assert_eq!((s.deletions(), s.d.app.question(), s.d.app.overlay()), (deleted, None, None), "{what}");
             let others = s.logged("reactions.add").len() + s.logged("chat.postMessage").len();
             assert_eq!((others, s.d.app.open_panes().len(), copied(&mut s)), (1, panes, false), "{what}");
-            // A key after a short rest is meant.
-            s.d.now += HELD;
+            // A key after a rest is meant.
+            s.d.now += RESTED;
             s.keys("enter");
             assert!(s.d.app.open_panes().len() == panes + 1 || s.d.app.typing_text(), "{what}: nothing is stuck");
         }
@@ -206,7 +206,7 @@ fn selected(s: &SlackApp) -> Option<Ts> {
     p.selected().map(|i| p.messages()[i].ts)
 }
 
-/// Whoever reads on after an answer moves at once, however fast; nothing is dead after a rest of 0.7 seconds;
+/// Whoever reads on after an answer moves at once, however fast; nothing is dead after a rest;
 /// quitting works all the while.
 #[test]
 fn keys_that_move_or_quit_work_right_after_an_answer() {
@@ -224,7 +224,7 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
                 assert!(selected(&s) < before, "{answer:?}, {moves:?} number {i}");
             }
         }
-        // Moving in between makes the rest no longer: 0.7 s after the answer an `Enter` is meant.
+        // Moving in between makes the rest no longer: 1.5 s after the answer an `Enter` is meant.
         let (mut s, _) = asked();
         s.d.now += HELD;
         s.burst(vec![answer.clone()]);
@@ -232,7 +232,7 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
         s.d.now += ms(400);
         s.keys("k");
         let panes = s.d.app.open_panes().len();
-        s.d.now += ms(300);
+        s.d.now += ms(1100);
         s.burst(vec![enter.clone()]);
         assert_eq!(s.d.app.open_panes().len(), panes + 1, "{answer:?}");
     }
@@ -247,9 +247,11 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
             s.burst(vec![key(KeyCode::Char('e'))]);
             assert_eq!(s.d.app.overlay(), None, "{answer} number {i}");
         }
-        s.d.now += ms(700);
+        assert!(s.d.status_line().contains("Key ignored"), "{answer}: {}", s.d.status_line());
+        s.d.now += RESTED;
         s.burst(vec![key(KeyCode::Char('e'))]);
         assert!(s.d.app.overlay().is_some(), "{answer}: not dead after a rest");
+        assert!(!s.d.status_line().contains("Key ignored"), "{answer}: {}", s.d.status_line());
 
         let (mut s, _) = asked();
         s.d.now += HELD;
@@ -266,8 +268,9 @@ fn keys_that_move_or_quit_work_right_after_an_answer() {
 /// of it runs.
 #[test]
 fn a_sentence_typed_at_the_question_only_answers_it() {
-    for (words, deleted) in [("yes please", 1), ("yes delete it", 1), ("no thanks", 0)] {
-        for gap in [120, 200, 300, 450, 650] {
+    let typed = [("yes", 1), ("no", 0), ("yes please", 1), ("yes delete it", 1), ("no thanks", 0)];
+    for (words, deleted) in typed {
+        for gap in [120, 200, 300, 450, 650, 750, 900, 1000, 1150, 1300] {
             let (mut s, _) = asked();
             s.d.now += HELD;
             let panes = s.d.app.open_panes().len();
@@ -283,6 +286,56 @@ fn a_sentence_typed_at_the_question_only_answers_it() {
             let others = s.logged("reactions.add").len() + s.logged("chat.postMessage").len();
             let what = format!("{words:?} at {gap} ms");
             assert_eq!((s.deletions(), others, s.d.app.open_panes().len()), (deleted, 1, panes), "{what}");
+        }
+    }
+}
+
+/// One longer pause inside what is typed ends nothing either.
+#[test]
+fn a_pause_inside_the_words_typed_runs_none_of_them() {
+    for (words, deleted) in [("yes| please", 1), ("yes|", 1), ("no| thanks", 0), ("no|", 0)] {
+        for pause in [800, 900, 1300] {
+            let (mut s, _) = asked();
+            s.d.now += HELD;
+            let panes = s.d.app.open_panes().len();
+            for c in words.chars().map(KeyCode::Char).chain([KeyCode::Enter]) {
+                if c == KeyCode::Char('|') {
+                    s.d.now += ms(pause);
+                    continue;
+                }
+                s.d.now += ms(150);
+                s.burst(vec![key(c)]);
+                let what = format!("{words:?}, {pause} ms, {c:?}");
+                assert!(!s.d.app.typing_text() && s.d.app.overlay().is_none(), "{what}");
+            }
+            s.quiet();
+            let others = s.logged("reactions.add").len() + s.logged("chat.postMessage").len();
+            assert_eq!(
+                (s.deletions(), others, s.d.app.open_panes().len()),
+                (deleted, 1, panes),
+                "{words:?}, {pause} ms"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_key_dropped_is_said_whole_from_60_columns_on() {
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(120, 40), (80, 24), (60, 20)] {
+            let (mut s, _) = asked();
+            s.d.app.i18n = I18n::new(lang);
+            s.d.app.resize(w, h);
+            s.d.now += HELD;
+            s.press('n');
+            let words = s.d.app.i18n.label(Label::KeysRest).to_string();
+            let squeeze = |t: String| t.split_whitespace().collect::<String>();
+            let words = squeeze(words);
+            assert!(!squeeze(s.d.screen()).contains(&words), "{lang:?} at {w}x{h}: nothing dropped yet");
+            s.d.now += ms(800);
+            let drawn = s.d.app.handle_event(key(KeyCode::Char('e')), s.d.now);
+            assert!(drawn, "{lang:?} at {w}x{h}: a frame is asked for");
+            assert!(squeeze(s.d.screen()).contains(&words), "{lang:?} at {w}x{h}:\n{}", s.d.screen());
         }
     }
 }
@@ -305,6 +358,18 @@ fn the_key_that_answered_held_on_and_on_does_nothing_behind_it() {
         assert!(!copied(&mut s) && s.d.app.question().is_none(), "{held:?}");
         assert_eq!(s.d.app.open_panes().len(), panes, "{held:?} for over five seconds");
         assert!(held != KeyCode::Esc || selected(&s) == before, "Esc closed the question only");
+    }
+}
+
+/// YO, YONG, UM and NUN hold the key of an answer: no syllable gives one here.
+#[test]
+fn a_syllable_never_answers_the_delete_question() {
+    for c in ['\u{C694}', '\u{C6A9}', '\u{C6C0}', '\u{B208}'] {
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        s.burst(vec![key(KeyCode::Char(c))]);
+        untouched(&mut s, &format!("U+{:X}", c as u32));
+        assert!(!s.d.app.typing_text() && s.d.app.focused_pane().unwrap().composer_text().is_empty());
     }
 }
 

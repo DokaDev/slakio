@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 
 /// Past the hold of a question.
 pub const HELD: Duration = Duration::from_millis(750);
+/// How long the keys that do something rest after an answer and after the last one dropped.
+pub const RESTED: Duration = Duration::from_millis(1500);
 /// The longest a test waits for what it expects.
 const LIMIT: Duration = Duration::from_secs(30);
 /// How long a test watches that nothing more is asked, once all it expects is there.
@@ -271,7 +273,7 @@ impl SlackApp {
     /// Message `ts` selected in the focused pane.
     pub fn select(&mut self, ts: Ts) {
         // The keys after an answer do nothing until a rest.
-        self.d.now += HELD;
+        self.d.now += RESTED;
         self.keys("G");
         for _ in 0..300 {
             let p = self.d.app.focused_pane().expect("a pane");

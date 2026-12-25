@@ -342,7 +342,7 @@ fn a_word_typed_at_a_send_question_and_enter_sends_nothing() {
 
 #[test]
 fn keys_after_an_answer_on_a_row_run_nothing_until_a_rest() {
-    for gap in [90, 300, 600] {
+    for gap in [90, 300, 600, 750, 1000, 1300] {
         let mut s = send_again_by_key();
         s.d.now += LATER;
         s.keys("enter");
@@ -353,7 +353,7 @@ fn keys_after_an_answer_on_a_row_run_nothing_until_a_rest() {
         }
         assert_eq!((writes(&s), s.d.app.open_panes().len()), (sent, panes), "{gap} ms");
         assert!(!s.d.app.typing_text() && s.d.app.overlay().is_none(), "{gap} ms");
-        s.d.now += LATER;
+        s.d.now += Duration::from_millis(1500);
         s.keys("i");
         assert!(s.d.app.typing_text(), "a key after a rest works");
     }

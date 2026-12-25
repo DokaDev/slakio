@@ -13,6 +13,7 @@
 use super::App;
 use super::query::Overlay;
 use crate::keymap::guide;
+use crate::screen;
 use std::time::Instant;
 
 /// A popup over the screen.
@@ -60,6 +61,12 @@ impl App {
     fn guide_lists(&self) -> bool {
         let Some(ctx) = self.keys.ctx() else { return false };
         !self.guide_offered(guide::next(&self.keymap, ctx, self.keys.pending())).is_empty()
+    }
+
+    /// Nothing is drawn but the words that the terminal is too small (and whether to quit): no popup, no
+    /// composer. What is typed or clicked then is not seen, and does nothing (`App::unseen_key`).
+    pub(crate) fn undrawn(&self) -> bool {
+        self.sign_in().is_none() && self.backend.is_some() && screen::too_small(self.size)
     }
 
     /// The popup that takes the keys and the mouse, if one is up.

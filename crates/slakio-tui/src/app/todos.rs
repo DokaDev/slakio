@@ -15,7 +15,7 @@
 //! │    #backend · 01-05          │   then where and when (who too, when it fits)
 //! ```
 
-use super::dialog::{Dialog, Question};
+use super::dialog::Question;
 use super::model::Row;
 use super::palette::{Item, Row as PaletteRow};
 use super::shell::View;
@@ -199,7 +199,7 @@ impl App {
             (_, Some((id, _))) => {
                 self.help = None;
                 self.shell.todo.clearing = Some(id);
-                self.dialog = Some(Dialog::new(Question::Clear));
+                self.ask(Question::Clear);
                 return;
             }
         };

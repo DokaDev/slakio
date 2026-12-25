@@ -249,7 +249,8 @@ fn a_link_opens_through_the_opener_with_its_address_as_one_argument_and_nothing_
     run.type_bytes(b"y");
     wait_until("opened after yes", || std::fs::read_to_string(&record).is_ok_and(|r| r.lines().count() == 2));
     assert!(std::fs::read_to_string(&record).unwrap().ends_with("https://login.evil.test/x\n"));
-    std::thread::sleep(Duration::from_millis(300));
+    // The keys after an answer rest.
+    std::thread::sleep(Duration::from_millis(1600));
     assert_eq!(m.fake.log().len(), asked, "nothing went to Slack: {:?}", m.fake.methods());
     run.quit();
 }

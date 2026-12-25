@@ -158,6 +158,8 @@ pub(crate) struct Burst {
     key: Option<KeyChord>,
     /// The key that wrote last ([`App::key_held`]).
     wrote: Option<Wrote>,
+    /// The keys left of the syllable one of whose keys closed a question ([`App::type_syllable`]).
+    pub(crate) left_of_syllable: Vec<char>,
     /// A key closed a question a moment ago ([`rest`]).
     rest: Option<rest::Rest>,
     /// What is left of it to run.
@@ -398,8 +400,13 @@ impl App {
     /// question that is held is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
-            (self.burst.wrote, self.burst.rest) = (None, None);
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() {
+            if !self.work.insert() {
+                self.burst.wrote = None;
+            }
+            if !self.work.insert() || !self.send_was_asked() {
+                self.end_rest(now);
+            }
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {

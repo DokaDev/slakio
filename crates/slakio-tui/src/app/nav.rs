@@ -214,7 +214,7 @@ impl App {
 
     /// The mouse over the switcher: a click on a workspace switches to it, outside closes it;
     /// the wheel moves the cursor. `true` when the screen changed.
-    pub(super) fn switcher_mouse(&mut self, m: MouseEvent) -> bool {
+    pub(super) fn switcher_mouse(&mut self, m: MouseEvent, now: Instant) -> bool {
         let Some(b) = self.switcher_box() else { return false };
         let at = Position { x: m.column, y: m.row };
         match m.kind {
@@ -224,10 +224,14 @@ impl App {
                 let first = screen::switcher_first(self.switcher.unwrap_or(0), usize::from(screen::inner(b).height));
                 let ws = first + usize::from(at.y - b.y - 1);
                 if ws < self.model.workspaces().len() {
+                    self.press_closed(screen::inner(b), 1, at, now);
                     self.switch_to(ws);
                 }
             }
-            MouseEventKind::Down(_) if !b.contains(at) => self.switcher = None,
+            MouseEventKind::Down(_) if !b.contains(at) => {
+                self.press_closed(screen::inner(b), 1, at, now);
+                self.switcher = None;
+            }
             _ => return false,
         }
         true

@@ -171,6 +171,8 @@ fn the_mouse_scrolls_picks_and_closes() {
     assert!(at < usize::from(b.list.height));
     assert!(d.mouse(MouseEventKind::Down(MouseButton::Left), b.list.x + 4, b.list.y + at as u16));
     assert_eq!((d.app.view(), d.app.mode()), (View::Dms, Mode::Normal), "a click runs the entry");
+    // Later than a double click's second.
+    d.now += std::time::Duration::from_secs(1);
     d.keys(":");
     assert!(d.mouse(MouseEventKind::Down(MouseButton::Left), 1, 39));
     assert_eq!(d.app.mode(), Mode::Normal, "a click outside closes it");
@@ -234,12 +236,16 @@ fn a_click_on_quit_asks_first_and_qa_enter_still_quits() {
     assert!(s.contains("Quit slakio?") && s.contains("No message is waiting to be sent."), "{s}");
     d.keys("enter");
     assert!(!d.app.quit && d.app.overlay().is_none(), "Stay has the focus");
+    // The keys after an answer rest.
+    d.now += std::time::Duration::from_millis(1500);
     // With text not sent, the same question as Ctrl+Q; y quits.
     d.open("backend");
     d.keys("i");
     d.type_text("half written");
     d.keys("esc ctrl+p");
     d.type_text("qa");
+    // Later than a double click's second.
+    d.now += std::time::Duration::from_secs(1);
     assert!(d.mouse(MouseEventKind::Down(MouseButton::Left), b.list.x + 4, b.list.y));
     assert_eq!(d.app.overlay(), Some(Overlay::Dialog(Question::Quit)));
     d.keys("y");

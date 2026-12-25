@@ -8,7 +8,7 @@ mod demo;
 mod slack_app;
 
 use serde_json::json;
-use slack_app::{HELD, SlackApp};
+use slack_app::{HELD, RESTED, SlackApp};
 use slakio_core::i18n::Lang;
 use slakio_core::model::{System, Ts};
 use slakio_fake::{Echo, Fault, Placeholder};
@@ -355,7 +355,7 @@ fn drafts_insert_mode_unread_marks_and_the_selection_stay_as_they_were() {
     s.d.now += HELD;
     s.press('y');
     // Writing when the answer comes.
-    s.d.now += HELD;
+    s.d.now += RESTED;
     s.keys("i");
     s.d.type_text(" on");
     s.quiet();
@@ -398,7 +398,7 @@ fn quitting_asks_while_a_message_is_being_deleted() {
     s.press('y');
     assert_eq!(s.d.app.deletion(&s.here(), ts), Some(State::UnderWay));
     // It is not asked about again meanwhile.
-    s.d.now += HELD;
+    s.d.now += RESTED;
     s.keys("m d");
     assert_eq!(s.d.app.question(), None);
     s.keys(":");

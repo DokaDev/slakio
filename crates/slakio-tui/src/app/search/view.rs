@@ -73,10 +73,14 @@ impl App {
                 if i >= hits || self.search_showing() != super::Showing::Results {
                     return false;
                 }
+                self.press_closed(b.list, HIT_LINES, at, now);
                 self.search.selected = i;
                 self.open_hit(now);
             }
-            MouseEventKind::Down(MouseButton::Left) if !b.rect.contains(at) => self.close_search(),
+            MouseEventKind::Down(MouseButton::Left) if !b.rect.contains(at) => {
+                self.press_closed(b.list, HIT_LINES, at, now);
+                self.close_search();
+            }
             _ => return false,
         }
         true

@@ -345,7 +345,8 @@ fn a_press_on_the_row_ends_with_any_other_press_one_a_popup_takes_too() {
     s.d.mouse(UP, on(row).0, on(row).1);
     s.pump();
     assert!(!s.d.app.also_channel(&thread) && s.d.screen().contains(OFF), "{}", s.d.screen());
-    // Pressed and let go on it: on.
+    // Pressed and let go on it, later than a double click's second: on.
+    s.d.now += Duration::from_secs(1);
     click(&mut s, on(row));
     assert!(s.d.app.also_channel(&thread) && s.d.screen().contains(ON), "{}", s.d.screen());
 }

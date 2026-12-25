@@ -270,6 +270,7 @@ impl App {
             MouseEventKind::ScrollDown => self.links_action(LinksAction::Down, now),
             MouseEventKind::ScrollUp => self.links_action(LinksAction::Up, now),
             MouseEventKind::Down(MouseButton::Left) if inner.contains(at) => {
+                self.press_closed(inner, 1, at, now);
                 let p = self.picker.take()?;
                 let i = follow(p.top, cursor, usize::from(inner.height), p.picks.len()) + usize::from(at.y - inner.y);
                 if i < p.picks.len() {
@@ -278,7 +279,10 @@ impl App {
             }
             // On the list's border: nothing.
             MouseEventKind::Down(MouseButton::Left) if rect.contains(at) => return Some(false),
-            _ => self.picker = None,
+            _ => {
+                self.press_closed(inner, 1, at, now);
+                self.picker = None;
+            }
         }
         Some(true)
     }

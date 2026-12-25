@@ -264,7 +264,12 @@ images, and settings. This README only lists what works; it will grow with each 
     that sends, as long after the question came up. `Esc` or a click on the other answer goes back
     to the text; a click beside them does nothing. Typing on (`y` or a Korean syllable too) or a
     paste never answers them: it goes back to the text, into it as typed, and
-    nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
+    nothing is sent (an `Enter` read with it is a new line).
+    The other questions (quit, open a link or a file, clear a saved item, the icons) are answered by
+    `y`, `n`, `Enter` for the answer with the focus, or a click on an answer. What is typed right
+    after such a key runs nothing until 1.5 seconds passed without a key; where quitting was asked
+    while you wrote, it goes into your text, and `Enter` sends
+    after that pause, or pressed once more. A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
@@ -324,8 +329,8 @@ images, and settings. This README only lists what works; it will grow with each 
     Slack has it now and always asks, showing where and when it was written and its words;
     "Keep it" has the focus. `y`, a click on "Delete", or `Tab` and `Enter` deletes, once the
     question has shown the message for 0.7 seconds; text pasted at once and a key held down never
-    do, and what is typed right after an answer does nothing until 0.7 seconds passed without a key
-    (keys that only move, and those that quit, work at once).
+    do, and what is typed right after an answer does nothing until 1.5 seconds passed without a key,
+    which the status line says (keys that only move, and those that quit, work at once).
     When the message changed or went meanwhile, nothing is deleted and the question says so. The row says
     `Deleting…` until Slack answers. When slakio cannot tell whether Slack did it, the row says so,
     and slakio looks once, five seconds later; it never asks Slack to delete again by itself.

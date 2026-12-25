@@ -542,12 +542,15 @@ press under a popup drawn over the screen (the which-key popup) only closes it, 
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
 focus changing or a question ends a press, and the mouse is ignored while a dialog is up, but on the
-answers of a question whose yes sends (`app/mouse/answer.rs`): a press and a release on the same one,
-under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below). A
+answers of a question (`app/mouse/answer.rs`): a press and a release on the same one,
+under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below), or
+700 ms after the answers of a question that holds no key (quit, open, clear, icons) were drawn. A
 click that closes what it was on (an answer, a row of the `:` or `@` list, of a message's menu or of the
-reaction picker) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off
+reaction picker; a row of the palette, the search, the workspace switcher or the lists of links and
+files, or a press beside a popup) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off
 it), counted anew from each press swallowed there (`app/mouse/spent.rs`), so a double click never reaches what was
-behind. A
+behind. While the terminal is too small for the screen (`App::undrawn`) no key, paste or click does anything
+unseen: only quitting works, its question drawn as words, and `Esc` goes back from another question or closes a popup. A
 button pressed or let go in pasted input reaches nothing at all (`App::mouse`: no menu, press or
 selection, the composer keeps the keys), and a row of the message menu that writes runs only on a
 release read apart from its press. A key that writes besides the composer's `Enter` (a quick
@@ -765,11 +768,12 @@ in that conversation's pages too).
   (`App::write_may_stray`). It never closes by itself: when the message goes, changes or its workspace is
   signed out it says so and has one answer, so that no key meant for it reaches the pane behind.
   A live copy with other words is read again, and the `Basis` decides whether it changed.
-- **After an answer.** The keys typed on with the one that closed a held question (the rest of a `yes`,
-  an `Enter`) run nothing: outside text input every key but those that quit is dropped until 0.7 s
-  passed without one (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs at once, and
-  lengthens the rest only once another was dropped (a word may hold such a letter). Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
-  into the composer as before, but an `Enter` sends only after such a rest.
+- **After an answer.** The keys typed on with the one that closed a question (the rest of a `yes`,
+  an `Enter`) run nothing: outside text input every key but those that quit is dropped until 1.5 s
+  passed without one, and the status line says so (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs at once, and
+  lengthens the rest only once another was dropped (a word may hold such a letter). Of a Hangul syllable only the key that
+  answers counts (`App::type_syllable`); its other keys were typed on. Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
+  into the composer as before, but an `Enter` sends only after 0.7 s without a key.
 - **The row** keeps its confirmed copy. What is known of the deletion is a mark over it
   (`State::UnderWay`, `Unsure`, `Still`), by workspace, conversation and time. The message goes only by
   the update the backend tells before its answer, as for a deletion made elsewhere.

@@ -169,6 +169,8 @@ fn clicks_switch_workspace_and_open_a_conversation() {
     let b = d.app.switcher_box().expect("the switcher");
     d.mouse(MouseEventKind::Down(MouseButton::Left), b.x + 3, b.y + 2);
     assert_eq!(d.app.workspace(), 1);
+    // Later than a double click's second.
+    d.now += std::time::Duration::from_secs(1);
     // A list row opens it: row 8 is the first channel under the first section (row 0 is the
     // chip on the list's border, 1 to 5 the views, 6 their rule, 7 the section).
     let list = d.app.areas().list.unwrap();

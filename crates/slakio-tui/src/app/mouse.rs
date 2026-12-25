@@ -28,7 +28,7 @@ impl App {
     /// its thread; a right-click: its menu of actions), on a reply link opens the thread, on a
     /// composer writes in it, on its Send button sends it ([`send`]), on the row under a thread's
     /// composer (a plain click by hand, let go there) sends the reply to the conversation too, or
-    /// no longer, on an answer of a question that sends gives it ([`answer`]); the wheel scrolls
+    /// no longer, on an answer of a question gives it ([`answer`]); the wheel scrolls
     /// what is under it. A move or a drag moves the pointer, and what is under it is drawn apart
     /// ([`super::hover`]). A button pressed or let go in pasted input does nothing: no menu opens,
     /// nothing is pressed or selected, the composer keeps the keys (the bytes after it stay text);
@@ -69,9 +69,9 @@ impl App {
 
     /// A left click at `at` can post a message, or changes where one goes: a Send button, the row
     /// under a thread's composer, the menu's row that sends a message again, or the yes of a
-    /// question that sends or deletes.
+    /// question (which may send, delete, quit or open a link).
     pub(super) fn posts_at(&self, at: Position) -> bool {
-        if self.asks_held() {
+        if self.dialog.is_some() {
             return self.answer_posts_at(at);
         }
         if self.message_menu().is_some() {
@@ -88,9 +88,14 @@ impl App {
         if matches!(m.kind, MouseEventKind::Down(_)) {
             self.pointer.also = None;
         }
+        if self.undrawn() {
+            self.pointer.send.end();
+            self.pointer.answer = None;
+            return false;
+        }
         match self.overlay() {
-            // The settings screen takes keys only, and so do questions but those that are held. A
-            // press on a Send button made before a question came up never sends after it.
+            // The settings screen takes keys only, a question a click on its answers. A press on a Send
+            // button made before a question came up never sends after it.
             Some(Overlay::Dialog(_) | Overlay::Settings) => {
                 self.pointer.send.end();
                 return self.answer_mouse(m, now);
@@ -98,7 +103,7 @@ impl App {
             Some(Overlay::Palette) => return self.palette_mouse(m, now),
             Some(Overlay::EmojiPick) => return self.emoji_pick_mouse(m, now),
             Some(Overlay::Search) => return self.search_mouse(m, now),
-            Some(Overlay::Switcher) => return self.switcher_mouse(m),
+            Some(Overlay::Switcher) => return self.switcher_mouse(m, now),
             _ => {}
         }
         if let Some(redraw) = self.mention_mouse(m, now) {

@@ -499,6 +499,8 @@ fn the_icons_question_previews_the_answer_and_saves_it() {
     assert!(!d.app.settings.icons);
     d.keys("enter");
     assert_eq!(d.app.take_effects(), [Effect::Save { key: "icons", value: "off".into() }], "Enter: the safe answer");
+    // The keys after an answer rest.
+    d.now += std::time::Duration::from_millis(1500);
     d.app.ask_icons();
     d.keys("y");
     assert!(d.app.settings.icons);

@@ -2,11 +2,13 @@
 //! place), pastes, the mouse, the size and the focus; then what each event may have changed.
 //! Events come in bursts ([`super::burst`]), each handled here one by one.
 
-use super::dialog::typed;
+use super::dialog::{Question, typed};
+use super::query::Overlay;
 use super::{App, Guide, WHICH_KEY_DELAY};
+use crate::action::{Action, AppAction, DialogAction};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
-use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 use slakio_core::i18n::Msg;
 use std::time::Instant;
 
@@ -46,11 +48,17 @@ impl App {
             Event::Key(k) if k.kind == KeyEventKind::Press => Some(KeyChord::from_event(k)),
             _ => None,
         };
-        let asked = key.is_some() && self.asks_held();
-        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle(ev, now);
-        if let Some(key) = key.filter(|_| asked && !self.asks_held()) {
-            self.key_closed_question(key, now);
+        let asked = self.dialog.filter(|_| key.is_some());
+        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle_seen(ev, now);
+        if let (Some(key), Some(d)) = (key, asked) {
+            // The next question has a hold of its own, or rests as what was behind does.
+            let next = self.dialog.is_some_and(|n| n.question == d.question || n.guard.is_some());
+            if !next {
+                self.key_closed_question(key, d.guard.is_some(), now);
+                self.type_left_of_syllable(now);
+            }
         }
+        self.offer_waiting(now);
         self.mention_follow(now);
         if input {
             self.input_seen(mouse, now);
@@ -69,6 +77,21 @@ impl App {
         if !self.work.zoomed() {
             self.status.forget(now, |m| matches!(m, Msg::StatusZoomed { .. }));
         }
+    }
+
+    /// [`App::handle`], but for what is typed or pasted while nothing is drawn ([`App::undrawn`]).
+    fn handle_seen(&mut self, ev: Event, now: Instant) -> bool {
+        match &ev {
+            Event::Paste(_) if self.undrawn() => return false,
+            Event::Key(k) if k.kind == KeyEventKind::Press && self.undrawn() => {
+                let key = KeyChord::from_event(k);
+                if !self.answers_unseen(key) {
+                    return self.unseen_key(key, now);
+                }
+            }
+            _ => {}
+        }
+        self.handle(ev, now)
     }
 
     fn handle(&mut self, ev: Event, now: Instant) -> bool {
@@ -123,13 +146,7 @@ impl App {
                     _ => None,
                 };
                 match mapped {
-                    Some(keys) => {
-                        for (i, k) in keys.into_iter().enumerate() {
-                            self.burst.same_key = i > 0;
-                            self.feed(KeyChord::char(k), now);
-                        }
-                        self.burst.same_key = false;
-                    }
+                    Some(keys) => self.type_syllable(keys, now),
                     None => self.feed(key, now),
                 }
                 true
@@ -164,6 +181,62 @@ impl App {
             Event::FocusGained => self.focus_changed(true, now),
             _ => false,
         }
+    }
+
+    /// The `keys` of one jamo or syllable, one by one. The one that closes a question is its answer: the others
+    /// were typed on with it, and are kept for [`App::type_left_of_syllable`].
+    fn type_syllable(&mut self, keys: Vec<char>, now: Instant) {
+        let asked = self.question();
+        let mut keys = keys.into_iter();
+        while let Some(k) = keys.next() {
+            self.feed(KeyChord::char(k), now);
+            self.burst.same_key = true;
+            if asked.is_some() && self.question() != asked {
+                self.burst.left_of_syllable = keys.collect();
+                break;
+            }
+        }
+        self.burst.same_key = false;
+    }
+
+    /// What is left of a syllable that answered a question, as if typed right after its answer: into the
+    /// composer as the jamo typed, else held back ([`App::key_rests`]).
+    fn type_left_of_syllable(&mut self, now: Instant) {
+        for k in std::mem::take(&mut self.burst.left_of_syllable) {
+            if self.undrawn() || self.key_rests(KeyChord::char(k), now) {
+                continue;
+            }
+            let typed = hangul::jamo(k).filter(|_| self.typing_text());
+            self.burst.same_key = true;
+            self.feed(KeyChord::char(typed.unwrap_or(k)), now);
+            self.burst.same_key = false;
+        }
+    }
+
+    /// `key` while nothing is drawn ([`App::undrawn`]) goes where it always does: it answers whether to quit
+    /// (which is drawn), goes back from another question, closes a popup (`Esc`), or is for the settings
+    /// screen, which takes only what closes it then.
+    fn answers_unseen(&self, key: KeyChord) -> bool {
+        let esc = key.code == KeyCode::Esc;
+        let cancels = (key.code, key.mods) == (KeyCode::Char('c'), KeyModifiers::CONTROL);
+        match self.overlay() {
+            Some(Overlay::Dialog(Question::Quit | Question::QuitConfirm) | Overlay::Settings) => true,
+            Some(Overlay::Dialog(_)) => esc || cancels,
+            _ => esc && !self.layers(None).is_empty(),
+        }
+    }
+
+    /// Any other `key` then does nothing, but the one that quits, whatever is up: a question that
+    /// is held goes with a no.
+    fn unseen_key(&mut self, key: KeyChord, now: Instant) -> bool {
+        if !self.quits(key) {
+            return false;
+        }
+        if self.asks_held() {
+            self.answer(DialogAction::No, now);
+        }
+        self.dispatch(Action::App(AppAction::Quit), now);
+        true
     }
 
     /// Resolve one key in the current context.

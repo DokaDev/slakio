@@ -221,7 +221,12 @@ fn clear_box(f: &mut Frame, rect: Rect) {
     f.render_widget(Clear, rect);
 }
 
+/// That the terminal is too small; or the question whether to quit, which the keys answer here too.
 fn draw_too_small(f: &mut Frame, app: &App, area: Rect) {
+    if let Some(asked) = app.question().and_then(|q| dialog::quit_in_words(app, q)) {
+        f.render_widget(Paragraph::new(asked).wrap(Wrap { trim: true }).style(app.theme.text()), area);
+        return;
+    }
     let msg = Msg::ScreenTooSmall {
         width: area.width.to_string(),
         height: area.height.to_string(),

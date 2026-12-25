@@ -101,16 +101,19 @@ fn a_link_that_names_a_workspace_opens_only_there() {
         let why = &s.d.app.offered().unwrap().why;
         assert_eq!(why, &Msg::JumpElsewhere { host: "stranger.slack.com".into() });
         s.keys("n");
+        s.d.now += std::time::Duration::from_millis(1500);
         // A host signed in to that does not list it: not listed there, whoever else does.
         command(&mut s, &format!("open {}", link("other-co.slack.com", &deploys, at)));
         assert_eq!(s.d.app.question(), Some(Question::Browser), "{w}x{h}");
         assert_eq!(s.d.app.offered().unwrap().why, Msg::JumpUnlisted { host: "other-co.slack.com".into() });
         s.keys("n");
+        s.d.now += std::time::Duration::from_millis(1500);
         // The web client's link naming the other workspace by its id: the same.
         command(&mut s, &format!("open https://app.slack.com/client/{other_team}/{}", deploys.conversation()));
         assert_eq!(s.d.app.question(), Some(Question::Browser), "{w}x{h}");
         assert!(matches!(s.d.app.offered().unwrap().why, Msg::JumpUnlisted { .. }));
         s.keys("n");
+        s.d.now += std::time::Duration::from_millis(1500);
         assert!(s.b.held.is_empty() && s.d.app.focused_pane().is_none(), "{w}x{h}: nothing opened, nothing sent");
         // An Enterprise Grid organization's link opens in the workspace that lists it.
         command(&mut s, &format!("open {}", link("acme-org.enterprise.slack.com", &deploys, at)));

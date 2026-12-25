@@ -91,7 +91,10 @@ impl App {
                 let down = m.kind == MouseEventKind::ScrollDown;
                 self.emoji_pick_action(if down { EmojiPickAction::Down } else { EmojiPickAction::Up }, now);
             }
-            MouseEventKind::Down(MouseButton::Left) if !v.rect.contains(at) => self.reacting.pick = None,
+            MouseEventKind::Down(MouseButton::Left) if !v.rect.contains(at) => {
+                self.reacting.pick = None;
+                self.press_closed(v.rect, 1, at, now);
+            }
             MouseEventKind::Down(MouseButton::Left) => {
                 let press =
                     |i: usize| Some(Press { at: i, name: v.built.items.get(i)?.name.clone(), shown: Shown::of(&v) });
