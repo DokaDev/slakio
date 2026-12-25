@@ -5,7 +5,7 @@
 //! no letters, and a click on one says why. One whose text names another host than it goes to
 //! is asked about first, the real host shown.
 
-use super::dialog::{Dialog, Question};
+use super::dialog::Question;
 use super::pane::LinkSpot;
 use super::status::NOTICE_MAX;
 use super::{App, Effect};
@@ -144,7 +144,7 @@ impl App {
             Some(said) => {
                 let said = clip(said, SAID_MAX);
                 self.opening = Some(Opening { url: checked.url, host: checked.host, said });
-                self.dialog = Some(Dialog::new(Question::Open));
+                self.ask(Question::Open);
             }
             None => {
                 self.effects.push(Effect::OpenLink(checked.url));

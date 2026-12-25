@@ -542,8 +542,9 @@ press under a popup drawn over the screen (the which-key popup) only closes it, 
 chip or a strip that was under a popup or off screen (a terminal too small, the sign-in screen)
 counts as just come once drawn again (`Pane::forget_drawn`). A key, a paste, the
 focus changing or a question ends a press, and the mouse is ignored while a dialog is up, but on the
-answers of a question whose yes sends (`app/mouse/answer.rs`): a press and a release on the same one,
-under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below). A
+answers of a question (`app/mouse/answer.rs`): a press and a release on the same one,
+under these guards, answer as `Esc` and `Enter` do, a yes only once the question's hold ended (below), or
+700 ms after the answers of a question that holds no key (quit, open, clear, icons) were drawn. A
 click that closes what it was on (an answer, a row of the `:` or `@` list, of a message's menu or of the
 reaction picker; a row of the palette, the search, the workspace switcher or the lists of links and
 files, or a press beside one of those) is followed by 500 ms in which no press does anything (1 s on the same place, unless the pointer was off

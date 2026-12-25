@@ -9,7 +9,7 @@
 //! next time it opens.
 
 use super::App;
-use super::dialog::{Dialog, Question};
+use super::dialog::Question;
 use super::jump::Offered;
 use super::query::Focus;
 use crate::action::SearchAction;
@@ -363,7 +363,7 @@ impl App {
             match web {
                 Some(url) => {
                     self.jumps.offered = Some(Offered { url, label: None, why });
-                    self.dialog = Some(Dialog::new(Question::Browser));
+                    self.ask(Question::Browser);
                 }
                 None => self.info(why, now),
             }

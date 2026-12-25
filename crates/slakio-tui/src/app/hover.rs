@@ -33,7 +33,7 @@ pub(super) struct Pointer {
     pub also: Option<(PaneId, u64)>,
     /// A press on a composer's Send button ([`super::mouse::send`]).
     pub send: super::mouse::send::Presses,
-    /// Where the answers of a question that sends were drawn last, and a press on one
+    /// Where the answers of the question asked were drawn last, and a press on one
     /// ([`super::mouse::answer`]).
     pub answers: Cell<Option<super::mouse::answer::Spots>>,
     pub answer: Option<super::mouse::answer::Press>,
@@ -41,7 +41,7 @@ pub(super) struct Pointer {
     pub spent: Option<super::mouse::spent::Spent>,
 }
 
-/// What is under the pointer: an answer of a question that sends (whether the one that does), a row
+/// What is under the pointer: an answer of the question asked (whether its yes), a row
 /// of the list (the row of an item, for its second line), a pane's close button or its composer's
 /// Send button, or a message of a pane (whether on its "Show more" row, on its "N replies" link,
 /// and the reaction chip under it, by its number, or the item of its strip of actions, by where it

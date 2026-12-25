@@ -292,7 +292,7 @@ impl App {
     /// Ask once whether the terminal shows Nerd Font icons; the view switcher previews the answer that
     /// has the focus, and the answer is saved ([`Effect::Save`]).
     pub fn ask_icons(&mut self) {
-        self.dialog = Some(Dialog::new(Question::Icons));
+        self.ask(Question::Icons);
         self.settings.icons = false;
     }
 
@@ -421,7 +421,7 @@ impl App {
     fn confirm_quit(&mut self) {
         self.help = None;
         let q = if self.unsent() || self.deletes() { Question::Quit } else { Question::QuitConfirm };
-        self.dialog = Some(Dialog::new(q));
+        self.ask(q);
     }
 
     /// Open a conversation in the main pane; `focus`: give it the keyboard, as GUI Slack does

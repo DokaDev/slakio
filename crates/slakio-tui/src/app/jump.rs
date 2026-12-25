@@ -11,7 +11,7 @@
 //! names no single workspace, opens in any workspace signed in to that lists the conversation.
 
 use super::App;
-use super::dialog::{Dialog, Question};
+use super::dialog::Question;
 use super::query::Focus;
 use crate::permalink::{self, Place, SlackLink};
 use slakio_core::backend::{FailKind, Generation};
@@ -133,7 +133,7 @@ impl App {
 
     fn offer_browser(&mut self, url: &str, label: Option<&str>, why: Msg) {
         self.jumps.offered = Some(Offered { url: url.to_string(), label: label.map(str::to_string), why });
-        self.dialog = Some(Dialog::new(Question::Browser));
+        self.ask(Question::Browser);
     }
 
     /// The answer to "open in the browser?": yes opens it as a web link.

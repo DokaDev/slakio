@@ -17,7 +17,7 @@
 //! ([`slakio_core::download`]); one that could not be marked, and the demo's invented files,
 //! are never offered to open.
 
-use super::dialog::{Dialog, Question};
+use super::dialog::Question;
 use super::model::Row;
 use super::overlay::Layer;
 use super::picker::{LETTERS, hint_letters, list_rect};
@@ -276,7 +276,7 @@ impl App {
         let free = self.dialog.is_none() && self.layers(None).is_empty() && self.picker.is_none();
         if free {
             self.downloads.saved = Some(path);
-            self.dialog = Some(Dialog::new(Question::File));
+            self.ask(Question::File);
         }
         true
     }

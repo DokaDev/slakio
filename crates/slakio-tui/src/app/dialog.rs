@@ -2,7 +2,7 @@
 //! click), use Nerd Font icons (asked once), clear a saved item, open a file just downloaded,
 //! or send a message (the first in a workspace, one that notifies everyone, one Slack may have
 //! already). The safe answer has the focus, so `Enter` alone never does the risky thing; `y` and
-//! `n` answer directly.
+//! `n` answer directly, and so does a click on an answer ([`super::mouse::answer`]).
 //!
 //! A question whose yes sends ([`Question::sends`]) has the focus on yes instead (`Enter` sends,
 //! as it did in the composer), takes only a plain `Enter` (yes) and `Esc` or `Ctrl+C` (no, back
@@ -170,6 +170,14 @@ impl App {
         self.dialog.map(|d| d.question)
     }
 
+    /// Ask `question`, which is not held. Where the answers of one before it were, nothing is yet: a
+    /// click waits for its own to be drawn.
+    pub(super) fn ask(&mut self, question: Question) {
+        self.dialog = Some(Dialog::new(question));
+        self.pointer.answers.set(None);
+        self.pointer.answer = None;
+    }
+
     /// A question that is held against keys and clicks meant for what came before it is asked: one
     /// whose yes sends or deletes. It takes the keys, not the key map.
     pub(super) fn asks_held(&self) -> bool {
@@ -247,6 +255,7 @@ impl App {
         self.resize(w, h);
         if unseen && !self.question_unseen() {
             self.hold_question(false, now);
+            self.pointer.answers.set(None);
             self.pointer.answer = None;
         }
     }
@@ -306,8 +315,9 @@ impl App {
         let was = *d;
         d.yes |= yes;
         self.answer(if yes { DialogAction::Choose } else { DialogAction::No }, now);
-        // Not taken: the focus stays where it was, so no `Enter` gives the answer refused.
-        let same = |d: &&mut Dialog| d.guard.map(|g| g.burst) == was.guard.map(|g| g.burst);
+        // Not taken (only one that is held refuses): the focus stays where it was, so no `Enter` gives
+        // the answer refused.
+        let same = |d: &&mut Dialog| d.guard.is_some_and(|g| was.guard.is_some_and(|w| w.burst == g.burst));
         if let Some(d) = self.dialog.as_mut().filter(same) {
             d.yes = was.yes;
         }

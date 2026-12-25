@@ -1,0 +1,303 @@
+//! The questions that hold no key (quit, open a link, in the browser or a file, clear a saved item, the
+//! icons) take a click on their answers as those before a send do: a press and its release on the same
+//! answer, a yes only once the question has been up for 0.7 s, and once however often one clicks.
+
+#[path = "support/demo.rs"]
+mod demo;
+#[path = "support/posting.rs"]
+mod posting;
+#[path = "../../slakio-core/tests/support/scratch.rs"]
+mod scratch;
+#[path = "support/scripted.rs"]
+mod scripted;
+
+use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use scripted::Scripted;
+use slakio_core::backend::{Command, Envelope, Event};
+use slakio_core::i18n::{I18n, Label, Lang};
+use slakio_core::model::{FILE_HOST, File, FileId, Message, Ts};
+use slakio_core::sanitize::Remote;
+use slakio_tui::app::Effect;
+use slakio_tui::app::dialog::Question;
+use slakio_tui::text::width;
+use slakio_world::World;
+use std::time::Duration;
+
+const DOWN: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
+/// Longer than the hold of a click on yes.
+const LATER: Duration = Duration::from_millis(750);
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// `deploys` open with one message, `text` and `files`, selected.
+fn shown(text: &str, files: Vec<File>) -> Scripted {
+    let mut s = Scripted::booted(true, None);
+    s.d.list_cursor_on("deploys");
+    s.keys("enter");
+    let mut e = s.b.reply(0);
+    let Event::History(page) = &mut e.event else { panic!("a page") };
+    page.messages = vec![Message {
+        ts: Ts(1_767_603_600_000_000),
+        user: page.messages[0].user.clone(),
+        text: Remote::new(text),
+        thread: None,
+        reactions: Vec::new(),
+        edited: false,
+        emoji_pictures: Vec::new(),
+        client_msg_id: None,
+        parent: None,
+        system: None,
+        files,
+    }];
+    page.complete = true;
+    s.b.push(e);
+    s.pump();
+    s.keys("G");
+    s.d.screen();
+    s
+}
+
+fn quit() -> Scripted {
+    let mut s = Scripted::posting();
+    s.writing("backend");
+    s.type_text("half written");
+    s.keys("ctrl+q");
+    s
+}
+
+/// From the palette by a click, which the question comes up right after.
+fn quit_by_a_click() -> Scripted {
+    let mut s = Scripted::booted(true, None);
+    s.keys(":");
+    s.type_text("qa");
+    s.d.screen();
+    let list = s.d.app.palette_box().expect("the palette").list;
+    s.d.now += LATER;
+    click(&mut s, (list.x + 4, list.y));
+    s
+}
+
+fn icons() -> Scripted {
+    let mut s = Scripted::booted(true, None);
+    s.d.app.ask_icons();
+    // The first the app hears of the hand.
+    mouse(&mut s, MouseEventKind::Moved, (1, 1));
+    s
+}
+
+fn clear() -> Scripted {
+    let mut s = Scripted::booted(false, None);
+    s.keys("space o d");
+    s
+}
+
+fn link() -> Scripted {
+    let mut s = shown("<https://login.evil.test/x|https://docs.example.com/login>", Vec::new());
+    s.keys("o");
+    s
+}
+
+fn browser() -> Scripted {
+    let mut s = Scripted::booted(true, None);
+    let ws = World::demo().snapshot().workspaces[0].id.clone();
+    s.keys(":");
+    s.type_text(&format!("open https://app.slack.com/client/{ws}/C0NOTLISTED"));
+    s.keys("enter");
+    s
+}
+
+fn file() -> Scripted {
+    let id = FileId::new("F1");
+    let mut s = shown(
+        "the report",
+        vec![File {
+            id: id.clone(),
+            name: Remote::new("Q3-report.pdf"),
+            kind: Remote::new("PDF"),
+            size: Some(2000),
+            download: Some(format!("https://{FILE_HOST}/files-pri/T-F1/download/x")),
+            thumb: None,
+        }],
+    );
+    let dir = scratch::folder("answer-click");
+    (s.d.app.downloads.dir, s.d.app.downloads.max) = (Some(dir.clone()), 1024 * 1024);
+    s.keys("f");
+    let asked = s.b.held.pop().expect("a download asked for");
+    let event = Event::Downloaded { file: id, path: dir.join("Q3-report.pdf"), bytes: 10, unmarked: false };
+    s.b.push(Envelope { generation: asked.id, event });
+    s.pump();
+    s.d.app.take_effects();
+    s
+}
+
+type Open = fn() -> Scripted;
+
+/// How each question comes up, which it is, and its answers.
+const ASKED: [(Open, Question, Label, Label); 7] = [
+    (quit, Question::Quit, Label::DialogQuitNo, Label::DialogQuitYes),
+    (quit_by_a_click, Question::QuitConfirm, Label::DialogQuitNo, Label::DialogQuitYes),
+    (icons, Question::Icons, Label::DialogIconsNo, Label::DialogIconsYes),
+    (clear, Question::Clear, Label::DialogClearNo, Label::DialogClearYes),
+    (link, Question::Open, Label::DialogOpenNo, Label::DialogOpenYes),
+    (browser, Question::Browser, Label::DialogBrowserNo, Label::DialogBrowserYes),
+    (file, Question::File, Label::DialogFileNo, Label::DialogFileYes),
+];
+
+fn asked(open: Open, question: Question) -> Scripted {
+    let s = open();
+    s.d.screen();
+    assert_eq!(s.d.app.question(), Some(question), "{}", s.d.screen());
+    s
+}
+
+/// The cells of the answer `label`: its first column, the one past it, its row.
+fn button(s: &Scripted, label: Label) -> (u16, u16, u16) {
+    let (words, screen) = (format!("[ {} ]", s.d.app.i18n.label(label)), s.d.screen());
+    let (y, line) =
+        screen.lines().enumerate().find(|(_, l)| l.contains(&words)).unwrap_or_else(|| panic!("{words} in\n{screen}"));
+    let x = width(&line[..line.find(&words).unwrap()]) as u16;
+    (x, x + width(&words) as u16, y as u16)
+}
+
+fn mouse(s: &mut Scripted, kind: MouseEventKind, (column, row): (u16, u16)) {
+    s.burst(vec![Term::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE })]);
+    s.d.screen();
+}
+
+fn click(s: &mut Scripted, at: (u16, u16)) {
+    mouse(s, DOWN, at);
+    s.d.now += ms(80);
+    mouse(s, UP, at);
+}
+
+/// How often a yes was carried out since the last call.
+fn done(s: &mut Scripted) -> usize {
+    let effects = s.d.app.take_effects();
+    let yes = |e: &&Effect| match e {
+        Effect::OpenLink(_) | Effect::OpenFile(_) => true,
+        Effect::Save { key, value } => *key == "icons" && value == "on",
+        _ => false,
+    };
+    let cleared = s.b.held.extract_if(.., |r| matches!(r.command, Command::Save { .. })).count();
+    effects.iter().filter(yes).count() + cleared + usize::from(std::mem::take(&mut s.d.app.quit))
+}
+
+#[test]
+fn a_click_on_any_cell_of_an_answer_gives_it_once() {
+    for (open, question, no, yes) in ASKED {
+        for (label, does) in [(no, 0), (yes, 1)] {
+            let (x0, x1, y) = button(&asked(open, question), label);
+            for x in [x0, x0 + 1, x1 - 1] {
+                let mut s = asked(open, question);
+                s.d.now += LATER;
+                click(&mut s, (x, y));
+                assert_eq!((s.d.app.question(), done(&mut s)), (None, does), "{question:?}, {label:?}, column {x}");
+                // The rest of a double click, and more, reaches nothing.
+                let before = (s.d.app.focus(), s.d.app.open_panes().len(), s.d.screen());
+                for _ in 0..3 {
+                    s.d.now += ms(120);
+                    click(&mut s, (x, y));
+                }
+                assert_eq!(done(&mut s), 0, "{question:?}, {label:?}: once");
+                let after = (s.d.app.focus(), s.d.app.open_panes().len(), s.d.screen());
+                assert_eq!(after, before, "{question:?}, {label:?}: nothing behind it");
+            }
+        }
+    }
+}
+
+/// Quitting or opening something by a click is meant: not as the question comes, nor by half a click.
+#[test]
+fn a_click_that_may_not_be_meant_answers_nothing() {
+    for (open, question, _, yes) in ASKED {
+        let up = |s: &mut Scripted, what: &str| {
+            assert_eq!((s.d.app.question(), done(s)), (Some(question), 0), "{question:?}: {what}");
+        };
+        for pressed in [0, 100, 300, 500, 600] {
+            let mut s = asked(open, question);
+            let (x, _, y) = button(&s, yes);
+            s.d.now += ms(pressed);
+            click(&mut s, (x + 2, y));
+            up(&mut s, "just as it came");
+            assert!(s.d.status_line().contains("Too soon"), "{question:?}: {}", s.d.status_line());
+            // Then one that is meant.
+            s.d.now += LATER;
+            click(&mut s, (x + 2, y));
+            assert_eq!((s.d.app.question(), done(&mut s)), (None, 1), "{question:?}");
+        }
+        let mut s = asked(open, question);
+        let (x0, x1, y) = button(&s, yes);
+        s.d.now += LATER;
+        for beside in [(x0 - 1, y), (x1, y), (x0 + 2, y - 1), (x0 + 2, y + 1), (0, 0)] {
+            click(&mut s, beside);
+            up(&mut s, "beside it");
+        }
+        mouse(&mut s, DOWN, (x0 - 1, y));
+        mouse(&mut s, UP, (x0 + 1, y));
+        up(&mut s, "pressed beside it");
+        mouse(&mut s, DOWN, (x0 + 1, y));
+        mouse(&mut s, UP, (x1, y));
+        up(&mut s, "let go beside it");
+        let event = |kind| Term::Mouse(MouseEvent { kind, column: x0 + 1, row: y, modifiers: KeyModifiers::NONE });
+        s.burst(vec![event(DOWN), event(UP)]);
+        up(&mut s, "read together, as pasted");
+        s.burst(vec![Term::Paste("text".into())]);
+        s.d.now += ms(50);
+        click(&mut s, (x0 + 1, y));
+        up(&mut s, "right after a paste");
+    }
+}
+
+/// A double click on the row that quits asks, and answers nothing, wherever the answers come up.
+#[test]
+fn quick_clicks_never_reach_the_answers_of_the_question_they_opened() {
+    for gap in [90, 200, 350, 450] {
+        let mut s = asked(quit_by_a_click, Question::QuitConfirm);
+        let (x, _, y) = button(&s, Label::DialogQuitYes);
+        for i in 0..8 {
+            s.d.now += ms(gap);
+            click(&mut s, (x + 2, y));
+            assert_eq!((s.d.app.question(), done(&mut s)), (Some(Question::QuitConfirm), 0), "{gap} ms, click {i}");
+        }
+        s.d.now += LATER;
+        click(&mut s, (x + 2, y));
+        assert_eq!(done(&mut s), 1, "{gap} ms: then one that is meant");
+    }
+}
+
+/// The yes of a question asked where one just like it was a moment ago waits anew.
+#[test]
+fn a_question_asked_again_waits_again() {
+    let mut s = asked(link, Question::Open);
+    let (x, _, y) = button(&s, Label::DialogOpenYes);
+    s.d.now += LATER;
+    s.keys("n o");
+    s.d.screen();
+    assert_eq!(s.d.app.question(), Some(Question::Open));
+    s.d.now += ms(100);
+    click(&mut s, (x + 2, y));
+    assert_eq!((s.d.app.question(), done(&mut s)), (Some(Question::Open), 0));
+}
+
+#[test]
+fn the_answers_are_clicked_where_they_are_drawn_at_every_size() {
+    for lang in [Lang::En, Lang::Ko] {
+        for (w, h) in [(50, 16), (80, 24), (120, 40)] {
+            for (open, question, no, yes) in ASKED {
+                for (label, does) in [(no, 0), (yes, 1)] {
+                    let mut s = asked(open, question);
+                    s.d.app.i18n = I18n::new(lang);
+                    s.burst(vec![Term::Resize(w, h)]);
+                    let (x0, x1, y) = button(&s, label);
+                    s.d.now += LATER;
+                    click(&mut s, ((x0 + x1) / 2, y));
+                    let what = format!("{lang:?} {w}x{h} {question:?} {label:?}");
+                    assert_eq!((s.d.app.question(), done(&mut s)), (None, does), "{what}");
+                }
+            }
+        }
+    }
+}
