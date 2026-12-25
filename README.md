@@ -262,10 +262,13 @@ images, and settings. This README only lists what works; it will grow with each 
     pressed about a second after the last one (held down, it answers nothing as long as the key
     starts repeating within 700 ms; the question says what to do), or on a click on the answer
     that sends, as long after the question came up. `Esc` or a click on the other answer goes back
-    to the text; a click beside them does nothing. The other questions (quit, open a link or a
-    file, clear a saved item, the icons) take a click on an answer in the same way, and what is typed right after one waits as after deleting. Typing on (`y` or a Korean syllable too) or a
+    to the text; a click beside them does nothing. Typing on (`y` or a Korean syllable too) or a
     paste never answers them: it goes back to the text, into it as typed, and
-    nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
+    nothing is sent (an `Enter` read with it is a new line).
+    The other questions (quit, open a link or a file, clear a saved item, the icons) are answered by
+    `y`, `n`, `Enter` for the answer with the focus, or a click on an answer. What is typed right
+    after such a key runs nothing until 1.5 seconds passed without a key; where quitting was asked
+    while you wrote, it goes into your text, and `Enter` sends after that pause. A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer
     counts them from 3,600). The text goes as typed:
     `<`, `>` and `&` show as typed, and a web address is sent as plain text, not turned into
