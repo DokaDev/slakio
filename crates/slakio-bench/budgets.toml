@@ -21,7 +21,9 @@
 # Raised from 11.0 for message actions (the strip, the `m` guide and the action menu: +67 328
 # bytes), with room for the message writes planned next (CI's x86_64 Linux build 11 548 152
 # bytes, 11.01 MiB, after them).
-binary_mib_max = 12.0
+# Raised from 12.0 for the message writes planned next (CI's x86_64 Linux build 12 455 032
+# bytes, 11.88 MiB, after deleting messages).
+binary_mib_max = 13.0
 
 [idle]
 # The release binary in tmux, nothing to do: the loop sleeps until input, a signal or a
