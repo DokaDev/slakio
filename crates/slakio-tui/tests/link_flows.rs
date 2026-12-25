@@ -669,7 +669,8 @@ fn a_list_row_a_wrapped_links_second_row_and_its_host_open_on_a_click() {
         let (x, y) = cell_of(&s, "two.example.net");
         s.d.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
         assert_eq!(opened(&mut s), ["https://two.example.net/2"], "{at}");
-        // A click outside the list closes it.
+        // A click outside the list closes it (later than a double click's second).
+        s.d.now += std::time::Duration::from_secs(1);
         press(&mut s, "o");
         press(&mut s, "o");
         s.d.mouse(MouseEventKind::Down(MouseButton::Left), 0, 0);
