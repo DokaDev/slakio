@@ -72,7 +72,7 @@ fn quit() -> Scripted {
 
 /// From the palette by a click, which the question comes up right after.
 fn quit_by_a_click() -> Scripted {
-    let mut s = Scripted::booted(true, None);
+    let mut s = shown("a message", Vec::new());
     s.keys(":");
     s.type_text("qa");
     s.d.screen();
@@ -83,7 +83,7 @@ fn quit_by_a_click() -> Scripted {
 }
 
 fn icons() -> Scripted {
-    let mut s = Scripted::booted(true, None);
+    let mut s = shown("a message", Vec::new());
     s.d.app.ask_icons();
     // The first the app hears of the hand.
     mouse(&mut s, MouseEventKind::Moved, (1, 1));
@@ -103,7 +103,7 @@ fn link() -> Scripted {
 }
 
 fn browser() -> Scripted {
-    let mut s = Scripted::booted(true, None);
+    let mut s = shown("a message", Vec::new());
     let ws = World::demo().snapshot().workspaces[0].id.clone();
     s.keys(":");
     s.type_text(&format!("open https://app.slack.com/client/{ws}/C0NOTLISTED"));
@@ -333,16 +333,18 @@ fn a_word_typed_as_the_answer_runs_nothing_behind_the_question() {
                     continue;
                 }
                 let writing = s.d.app.typing_text();
+                let mut opened = false;
                 for k in chars.map(KeyCode::Char).chain([KeyCode::Enter]) {
                     s.d.now += ms(gap);
                     s.burst(vec![key(k)]);
+                    let app = &s.d.app;
+                    opened |= app.overlay().is_some() || app.message_menu().is_some() || app.picker().is_some();
+                    opened |= app.typing_text() != writing;
                 }
                 let app = &s.d.app;
-                let up = app.overlay().is_some() || app.message_menu().is_some() || app.picker().is_some();
                 let same = app.open_panes().len() == panes && app.open_target() == target.as_ref();
                 let wrote = s.b.held.iter().chain(&s.b.log).any(|r| matches!(r.command, Command::React { .. }));
-                let typing = s.d.app.typing_text();
-                if up || !same || wrote || typing != writing || !posts(&s).is_empty() || done(&mut s) != 0 {
+                if opened || !same || wrote || !posts(&s).is_empty() || done(&mut s) != 0 {
                     ran.push(what);
                     continue;
                 }
