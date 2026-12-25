@@ -289,7 +289,7 @@ fn a_question_asked_again_waits_again() {
 #[test]
 fn the_answers_are_clicked_where_they_are_drawn_at_every_size() {
     for lang in [Lang::En, Lang::Ko] {
-        for (w, h) in [(50, 16), (80, 24), (120, 40)] {
+        for (w, h) in [(50, 10), (50, 12), (80, 24), (120, 40)] {
             for (open, question, no, yes) in ASKED {
                 for (label, does) in [(no, 0), (yes, 1)] {
                     let mut s = asked(open, question);
