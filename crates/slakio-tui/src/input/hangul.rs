@@ -155,6 +155,11 @@ pub fn syllable(c: char) -> Option<Syllable> {
     Some(Syllable { initial: INITIALS[l as usize], vowel, last: FINALS[t as usize] })
 }
 
+/// The jamo on key `k` of the 2-set layout.
+pub fn jamo(k: char) -> Option<char> {
+    KEYS.iter().find(|(key, _)| *key == k).map(|(_, j)| *j)
+}
+
 /// `c` is a consonant that may begin a syllable, on its own (compatibility jamo).
 pub fn is_initial(c: char) -> bool {
     INITIALS.contains(&c)

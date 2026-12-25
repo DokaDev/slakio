@@ -771,7 +771,8 @@ in that conversation's pages too).
 - **After an answer.** The keys typed on with the one that closed a question (the rest of a `yes`,
   an `Enter`) run nothing: outside text input every key but those that quit is dropped until 1.5 s
   passed without one, and the status line says so (`app/burst/rest.rs`); a key that only moves (`Action::moves`) runs at once, and
-  lengthens the rest only once another was dropped (a word may hold such a letter). Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
+  lengthens the rest only once another was dropped (a word may hold such a letter). Of a Hangul syllable only the key that
+  answers counts (`App::type_syllable`); its other keys were typed on. Nothing rests after `Esc` or `Ctrl+C`. Where typing closed a send question, the letters go
   into the composer as before, but an `Enter` sends only after 0.7 s without a key.
 - **The row** keeps its confirmed copy. What is known of the deletion is a mark over it
   (`State::UnderWay`, `Unsure`, `Still`), by workspace, conversation and time. The message goes only by

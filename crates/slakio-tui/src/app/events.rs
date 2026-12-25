@@ -55,6 +55,7 @@ impl App {
             let next = self.dialog.is_some_and(|n| n.question == d.question || n.guard.is_some());
             if !next {
                 self.key_closed_question(key, d.guard.is_some(), now);
+                self.type_left_of_syllable(now);
             }
         }
         self.mention_follow(now);
@@ -144,13 +145,7 @@ impl App {
                     _ => None,
                 };
                 match mapped {
-                    Some(keys) => {
-                        for (i, k) in keys.into_iter().enumerate() {
-                            self.burst.same_key = i > 0;
-                            self.feed(KeyChord::char(k), now);
-                        }
-                        self.burst.same_key = false;
-                    }
+                    Some(keys) => self.type_syllable(keys, now),
                     None => self.feed(key, now),
                 }
                 true
@@ -184,6 +179,36 @@ impl App {
             Event::FocusLost => self.focus_changed(false, now),
             Event::FocusGained => self.focus_changed(true, now),
             _ => false,
+        }
+    }
+
+    /// The `keys` of one jamo or syllable, one by one. The one that closes a question is its answer: the others
+    /// were typed on with it, and are kept for [`App::type_left_of_syllable`].
+    fn type_syllable(&mut self, keys: Vec<char>, now: Instant) {
+        let asked = self.question();
+        let mut keys = keys.into_iter();
+        while let Some(k) = keys.next() {
+            self.feed(KeyChord::char(k), now);
+            self.burst.same_key = true;
+            if asked.is_some() && self.question() != asked {
+                self.burst.left_of_syllable = keys.collect();
+                break;
+            }
+        }
+        self.burst.same_key = false;
+    }
+
+    /// What is left of a syllable that answered a question, as if typed right after its answer: into the
+    /// composer as the jamo typed, else held back ([`App::key_rests`]).
+    fn type_left_of_syllable(&mut self, now: Instant) {
+        for k in std::mem::take(&mut self.burst.left_of_syllable) {
+            if self.undrawn() || self.key_rests(KeyChord::char(k), now) {
+                continue;
+            }
+            let typed = hangul::jamo(k).filter(|_| self.typing_text());
+            self.burst.same_key = true;
+            self.feed(KeyChord::char(typed.unwrap_or(k)), now);
+            self.burst.same_key = false;
         }
     }
 

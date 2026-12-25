@@ -361,6 +361,18 @@ fn the_key_that_answered_held_on_and_on_does_nothing_behind_it() {
     }
 }
 
+/// YO, YONG, UM and NUN hold the key of an answer: no syllable gives one here.
+#[test]
+fn a_syllable_never_answers_the_delete_question() {
+    for c in ['\u{C694}', '\u{C6A9}', '\u{C6C0}', '\u{B208}'] {
+        let (mut s, _) = asked();
+        s.d.now += HELD;
+        s.burst(vec![key(KeyCode::Char(c))]);
+        untouched(&mut s, &format!("U+{:X}", c as u32));
+        assert!(!s.d.app.typing_text() && s.d.app.focused_pane().unwrap().composer_text().is_empty());
+    }
+}
+
 #[test]
 fn a_paste_never_answers_the_delete_question() {
     let chars = |t: &str| t.chars().map(|c| key(if c == '\r' { KeyCode::Enter } else { KeyCode::Char(c) })).collect();

@@ -158,6 +158,8 @@ pub(crate) struct Burst {
     key: Option<KeyChord>,
     /// The key that wrote last ([`App::key_held`]).
     wrote: Option<Wrote>,
+    /// The keys left of the syllable one of whose keys closed a question ([`App::type_syllable`]).
+    pub(crate) left_of_syllable: Vec<char>,
     /// A key closed a question a moment ago ([`rest`]).
     rest: Option<rest::Rest>,
     /// What is left of it to run.
