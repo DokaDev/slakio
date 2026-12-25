@@ -364,3 +364,112 @@ fn a_word_typed_as_the_answer_runs_nothing_behind_the_question() {
     }
     assert!(ran.is_empty(), "{}", ran.join("\n"));
 }
+
+fn draft(s: &Scripted) -> String {
+    s.d.app.focused_pane().expect("a pane").composer_text().to_string()
+}
+
+fn type_apart(s: &mut Scripted, text: &str, gap: u64) {
+    for c in text.chars() {
+        s.d.now += ms(gap);
+        s.burst(vec![key(KeyCode::Char(c))]);
+    }
+}
+
+/// Whatever the letters: the answer's own again, too, in Latin and in Hangul (U, U).
+#[test]
+fn every_letter_typed_on_after_staying_goes_into_the_text() {
+    for (answer, more) in [('n', "nice"), ('n', "nn"), ('\u{315C}', "\u{315C}\u{315C}")] {
+        for gap in [80, 150, 300, 600, 750] {
+            let mut s = writable(quit, Question::Quit);
+            s.burst(vec![key(KeyCode::Char(answer))]);
+            type_apart(&mut s, more, gap);
+            assert_eq!(draft(&s), format!("half written{more}"), "{gap} ms");
+            s.d.now += ms(gap);
+            s.burst(vec![key(KeyCode::Enter)]);
+            assert!(posts(&s).is_empty(), "{more} at {gap} ms");
+            assert!(s.d.status_line().contains("You kept writing"), "{}", s.d.status_line());
+        }
+    }
+    // Nobody wrote: it is not said that one did.
+    let mut s = writable(quit, Question::Quit);
+    s.burst(vec![key(KeyCode::Enter)]);
+    s.d.now += ms(900);
+    s.burst(vec![key(KeyCode::Enter)]);
+    assert!(posts(&s).is_empty() && s.d.status_line().contains("Key ignored"), "{}", s.d.status_line());
+}
+
+/// UM, CHUM, NUN, JUN, GWON hold the key of no; YO, YONG that of yes: each is that answer and no more.
+#[test]
+fn a_syllable_that_answers_a_question_only_answers_it() {
+    let no = [
+        ('\u{C6C0}', "\u{3141}"),
+        ('\u{CDA4}', "\u{3141}"),
+        ('\u{B208}', "\u{3134}"),
+        ('\u{C900}', "\u{3134}"),
+        ('\u{AD8C}', "\u{3153}\u{3134}"),
+    ];
+    let yes = [('\u{315B}', ""), ('\u{C694}', ""), ('\u{C6A9}', "")];
+    for (open, question, ..) in ASKED {
+        for (c, left, does) in no.map(|(c, l)| (c, l, 0)).into_iter().chain(yes.map(|(c, l)| (c, l, 1))) {
+            let mut s = writable(open, question);
+            let (panes, focus) = (s.d.app.open_panes().len(), s.d.app.focus());
+            s.burst(vec![key(KeyCode::Char(c))]);
+            let what = format!("{question:?}, U+{:X}", c as u32);
+            assert_eq!((s.d.app.question(), done(&mut s)), (None, does), "{what}");
+            assert_eq!((s.d.app.open_panes().len(), s.d.app.focus()), (panes, focus), "{what}");
+            assert!(s.d.app.overlay().is_none() && posts(&s).is_empty(), "{what}");
+            assert_eq!(s.d.app.typing_text(), question == Question::Quit, "{what}");
+            if question == Question::Quit && does == 0 {
+                assert_eq!(draft(&s), format!("half written{left}"), "{what}");
+            }
+        }
+    }
+}
+
+/// A Slack link of a workspace not signed in to, whose text names another host: two questions.
+fn second_question() -> Scripted {
+    let mut s = shown("<https://elsewhere.slack.com/archives/C0NOTHERE|https://docs.example.com/login>", Vec::new());
+    s.keys("o");
+    assert_eq!(s.d.app.question(), Some(Question::Browser), "{}", s.d.screen());
+    s.d.now += LATER;
+    s
+}
+
+#[test]
+fn a_question_right_after_another_goes_back_at_once_but_takes_no_yes() {
+    // YONG and YO too: the first question's yes only.
+    for answer in ['y', '\u{C6A9}', '\u{C694}'] {
+        for back in ["esc", "ctrl+c"] {
+            let mut s = second_question();
+            s.burst(vec![key(KeyCode::Char(answer))]);
+            assert_eq!(s.d.app.question(), Some(Question::Open));
+            type_apart(&mut s, "yes", 300);
+            assert_eq!((s.d.app.question(), done(&mut s)), (Some(Question::Open), 0), "typed on");
+            s.d.now += ms(100);
+            s.keys(back);
+            assert_eq!((s.d.app.question(), done(&mut s)), (None, 0), "{back}");
+        }
+    }
+}
+
+/// Not drawn for a moment, then again on the same place: a click waits as for one that just came.
+#[test]
+fn a_question_drawn_again_waits_again() {
+    for (open, question, _, yes) in ASKED {
+        let mut s = asked(open, question);
+        let (x, _, y) = button(&s, yes);
+        let size = s.d.app.size;
+        s.d.now += LATER;
+        s.burst(vec![Term::Resize(40, 8)]);
+        s.d.screen();
+        s.burst(vec![Term::Resize(size.width, size.height)]);
+        s.d.screen();
+        s.d.now += ms(300);
+        click(&mut s, (x + 2, y));
+        assert_eq!((s.d.app.question(), done(&mut s)), (Some(question), 0), "{question:?}");
+        s.d.now += LATER;
+        click(&mut s, (x + 2, y));
+        assert_eq!((s.d.app.question(), done(&mut s)), (None, 1), "{question:?}: then one that is meant");
+    }
+}

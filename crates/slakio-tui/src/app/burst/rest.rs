@@ -20,6 +20,7 @@
 
 use super::{App, HELD_KEY};
 use crate::action::{Action, AppAction};
+use crate::app::dialog::typed as typed_by;
 use crate::app::events::on_qwerty;
 use crate::keymap::{KeyChord, KeyState, Resolved};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
@@ -39,8 +40,15 @@ pub(in crate::app) struct Rest {
     dropped: bool,
     /// What is typed on goes into the composer.
     typed: bool,
+    /// Something was typed on into the composer.
+    wrote: bool,
     /// How long no key that belongs to it has to come for it to be over.
     long: Duration,
+}
+
+/// `key` types a character.
+fn typed_char(key: KeyChord) -> bool {
+    typed_by(key).is_some()
 }
 
 impl Rest {
@@ -57,13 +65,14 @@ impl App {
         let typed = writing && (self.burst.typed_on || !held);
         let esc = key.code == KeyCode::Esc;
         let cancels = key.code == KeyCode::Char('c') && key.mods == KeyModifiers::CONTROL;
-        if esc || !held || !(writing || cancels) {
+        // While one writes, a letter that comes again is one of the text.
+        if esc || !(writing || cancels) || !(held || typed_char(key)) {
             self.key_wrote(now);
         }
         // Back in the composer by another key, what is typed is the text.
         let rests = (typed || !writing) && !esc && !cancels && !self.quits(key);
         let long = if typed && held { HELD_KEY } else { RESTS_FOR };
-        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed, long });
+        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed, wrote: held, long });
     }
 
     /// `key` at `now` belongs to the ones typed on with the key that closed a question: dropped.
@@ -79,7 +88,7 @@ impl App {
             }
             return false;
         }
-        self.burst.rest = Some(Rest { at: now, dropped: true, ..rest });
+        self.burst.rest = Some(Rest { at: now, dropped: true, wrote: rest.wrote || typed_char(key), ..rest });
         if !rest.typed {
             // The key that answered, held on, stays held once the rest is over.
             self.key_held(key, now);
@@ -116,9 +125,11 @@ impl App {
         self.runs(key) == Some(Action::App(AppAction::Quit))
     }
 
-    /// `key` is the `Esc` that goes back from a question that came right after the one answered.
+    /// `key` is the `Esc` or `Ctrl+C` that goes back from a question that came right after the one
+    /// answered.
     fn goes_back(&self, key: KeyChord) -> bool {
-        key.code == KeyCode::Esc && self.dialog.is_some()
+        let cancels = key.code == KeyCode::Char('c') && key.mods == KeyModifiers::CONTROL;
+        (key.code == KeyCode::Esc || cancels) && self.dialog.is_some()
     }
 
     /// `key` alone only moves, or says how to quit.
@@ -129,11 +140,12 @@ impl App {
     /// An `Enter` (or a click on Send) at `now` that would send at once belongs to them: nothing is
     /// sent, and that is said. That `Enter` held on sends nothing once the rest is over either.
     pub(in crate::app) fn send_rests(&mut self, now: Instant) -> bool {
-        let rests = self.burst.rest.is_some_and(|r| r.typed && !r.over(now));
-        if rests {
-            self.key_wrote(now);
-            self.warn(Msg::Label(Label::SendTypedOn), now);
+        let Some(rest) = self.burst.rest.filter(|r| r.typed && !r.over(now)) else { return false };
+        self.key_wrote(now);
+        match rest.wrote {
+            true => self.warn(Msg::Label(Label::SendTypedOn), now),
+            false => self.info(Msg::Label(Label::KeysRest), now),
         }
-        rests
+        true
     }
 }
