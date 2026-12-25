@@ -399,7 +399,8 @@ impl App {
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
         if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
-            (self.burst.wrote, self.burst.rest) = (None, None);
+            self.burst.wrote = None;
+            self.end_rest(now);
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {
