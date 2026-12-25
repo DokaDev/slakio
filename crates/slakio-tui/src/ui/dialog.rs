@@ -83,6 +83,10 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         }
         false => Line::default(),
     });
+    // Short of room the blank lines go, never the answers.
+    if lines.len() + 3 > usize::from(area.height) {
+        lines.retain(|l| !l.spans.is_empty());
+    }
     let hovered = app.hovered_answer();
     let button = |label: &str, answer: bool| {
         let style = t.answer(d.yes == answer, hovered == Some(answer));
