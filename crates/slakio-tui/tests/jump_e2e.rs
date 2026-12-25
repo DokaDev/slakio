@@ -138,6 +138,8 @@ fn a_slack_link_opens_its_message_here_and_another_workspace_s_asks_for_the_brow
         wait_until("the browser link", || std::fs::read_to_string(&record).is_ok_and(|r| r.lines().count() == 1));
         assert_eq!(std::fs::read_to_string(&record).unwrap().trim(), elsewhere);
         assert_eq!(m.fake.log().len(), asked, "nothing more went to Slack: {:?}", m.fake.methods());
+        // The keys after an answer rest.
+        std::thread::sleep(Duration::from_millis(1600));
         run.quit();
     }
 }

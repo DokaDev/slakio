@@ -155,7 +155,8 @@ fn f_downloads_the_one_file_and_offers_to_open_it_once_saved() {
         // The safe answer has the focus: Enter opens nothing.
         s.keys("enter");
         assert!(effects(&mut s).is_empty(), "{at}");
-        // Asked again (another download), yes opens it.
+        // Asked again (another download, after the rest that follows an answer), yes opens it.
+        s.d.now += std::time::Duration::from_millis(1500);
         s.keys("f");
         let (id, f) = asked(&s).unwrap();
         s.b.held.retain(|r| r.id != id);

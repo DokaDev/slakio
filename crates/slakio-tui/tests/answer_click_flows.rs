@@ -1,6 +1,7 @@
 //! The questions that hold no key (quit, open a link, in the browser or a file, clear a saved item, the
 //! icons) take a click on their answers as those before a send do: a press and its release on the same
-//! answer, a yes only once the question has been up for 0.7 s, and once however often one clicks.
+//! answer, a yes only once the question has been up for 0.7 s, and once however often one clicks. And what
+//! is typed on after a key answered one runs nothing, as after those that hold their keys.
 
 #[path = "support/demo.rs"]
 mod demo;
@@ -11,7 +12,8 @@ mod scratch;
 #[path = "support/scripted.rs"]
 mod scripted;
 
-use ratatui::crossterm::event::{Event as Term, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use posting::{key, posts};
+use ratatui::crossterm::event::{Event as Term, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use scripted::Scripted;
 use slakio_core::backend::{Command, Envelope, Event};
 use slakio_core::i18n::{I18n, Label, Lang};
@@ -274,7 +276,9 @@ fn a_question_asked_again_waits_again() {
     let mut s = asked(link, Question::Open);
     let (x, _, y) = button(&s, Label::DialogOpenYes);
     s.d.now += LATER;
-    s.keys("n o");
+    s.keys("n");
+    s.d.now += ms(1500);
+    s.keys("o");
     s.d.screen();
     assert_eq!(s.d.app.question(), Some(Question::Open));
     s.d.now += ms(100);
@@ -300,4 +304,61 @@ fn the_answers_are_clicked_where_they_are_drawn_at_every_size() {
             }
         }
     }
+}
+
+/// Reactions and messages may be sent where the question is asked: a key that runs would write.
+fn writable(open: Open, question: Question) -> Scripted {
+    let mut s = asked(open, question);
+    (s.b.caps.reactions, s.b.caps.messages) = (true, true);
+    s.d.app.backend = Some(s.b.caps);
+    s.accept_first_sends();
+    s.d.now += LATER;
+    s
+}
+
+#[test]
+fn a_word_typed_as_the_answer_runs_nothing_behind_the_question() {
+    let mut ran = Vec::new();
+    for (open, question, ..) in ASKED {
+        for (word, does) in [("yes", 1), ("no thanks", 0)] {
+            for gap in [120, 450, 750, 1000, 1300] {
+                let mut s = writable(open, question);
+                let (panes, target) = (s.d.app.open_panes().len(), s.d.app.open_target().cloned());
+                let mut chars = word.chars();
+                s.burst(vec![key(KeyCode::Char(chars.next().unwrap()))]);
+                // Done at once; what quits is over then.
+                let what = format!("{question:?}, {word} at {gap} ms");
+                assert_eq!((s.d.app.question(), done(&mut s)), (None, does), "{what}");
+                if does == 1 && matches!(question, Question::Quit | Question::QuitConfirm) {
+                    continue;
+                }
+                let writing = s.d.app.typing_text();
+                for k in chars.map(KeyCode::Char).chain([KeyCode::Enter]) {
+                    s.d.now += ms(gap);
+                    s.burst(vec![key(k)]);
+                }
+                let app = &s.d.app;
+                let up = app.overlay().is_some() || app.message_menu().is_some() || app.picker().is_some();
+                let same = app.open_panes().len() == panes && app.open_target() == target.as_ref();
+                let wrote = s.b.held.iter().chain(&s.b.log).any(|r| matches!(r.command, Command::React { .. }));
+                let typing = s.d.app.typing_text();
+                if up || !same || wrote || typing != writing || !posts(&s).is_empty() || done(&mut s) != 0 {
+                    ran.push(what);
+                    continue;
+                }
+                // Nothing is stuck after a rest.
+                s.d.now += ms(1500);
+                if writing {
+                    let text = s.d.app.focused_pane().unwrap().composer_text().to_string();
+                    assert_eq!(text, "half writteno thanks", "{what}: what is typed shows, and is not sent");
+                    s.keys("enter");
+                    assert_eq!(posts(&s).len(), 1, "{what}: meant now");
+                } else {
+                    s.keys("?");
+                    assert!(s.d.app.overlay().is_some(), "{what}: a key after a rest works");
+                }
+            }
+        }
+    }
+    assert!(ran.is_empty(), "{}", ran.join("\n"));
 }

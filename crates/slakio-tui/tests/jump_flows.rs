@@ -218,12 +218,14 @@ fn a_workspace_not_signed_in_to_or_a_conversation_not_listed_is_offered_for_the_
         // Enter alone keeps it here; nothing went anywhere.
         s.keys("enter");
         assert!(s.d.app.question().is_none() && opened(&mut s).is_empty() && s.b.held.is_empty());
-        // `y` opens it in the browser, as any web link.
+        // `y` opens it in the browser, as any web link (the keys after an answer rest).
+        s.d.now += std::time::Duration::from_millis(1500);
         command(&mut s, elsewhere);
         s.keys("y");
         assert_eq!(opened(&mut s), [elsewhere]);
         assert!(s.b.held.is_empty() && s.b.log.iter().all(|r| !matches!(r.command, Command::Around { .. })));
         // A workspace signed in to that does not list the conversation.
+        s.d.now += std::time::Duration::from_millis(1500);
         command(&mut s, "https://acme.slack.com/archives/CNOTHERE1");
         assert_eq!(s.d.app.question(), Some(Question::Browser));
         let why = i18n.msg(&Msg::JumpUnlisted { host: "acme.slack.com".into() }).to_string();
@@ -249,6 +251,7 @@ fn a_conversation_slack_refuses_to_read_is_offered_for_the_browser() {
         s.keys("y");
         assert_eq!(opened(&mut s), [url.as_str()]);
         // A failure for the network is said as ever, and offers nothing.
+        s.d.now += std::time::Duration::from_millis(1500);
         command(&mut s, &link("acme.slack.com", &general, Ts(1_600_000_000_000_200)));
         let i = s.b.held.iter().position(|r| matches!(r.command, Command::Around { .. })).unwrap();
         s.b.fail(i, FailKind::Network);

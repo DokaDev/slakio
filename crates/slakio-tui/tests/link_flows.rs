@@ -129,9 +129,12 @@ fn a_link_whose_text_names_another_host_is_asked_about_first_showing_the_real_ho
         // `Enter` alone keeps the safe answer: nothing opens.
         s.keys("enter");
         assert!(opened(&mut s).is_empty() && s.d.app.question().is_none(), "{at}");
+        // The keys after an answer rest.
+        s.d.now += std::time::Duration::from_millis(1500);
         s.keys("o");
         s.keys("n");
         assert!(opened(&mut s).is_empty(), "{at}");
+        s.d.now += std::time::Duration::from_millis(1500);
         s.keys("o");
         s.keys("y");
         assert_eq!(opened(&mut s), ["https://login.evil.test/x"], "{at}");
@@ -224,6 +227,7 @@ fn a_long_host_is_shown_first_and_cut_from_its_start_so_its_end_stays() {
         let (host_at, said_at) = (dialog.find("evil.test").unwrap(), dialog.find("docs.google.com/x"));
         assert!(said_at.is_some_and(|said| host_at < said), "{at}: {dialog}");
         s.keys("n");
+        s.d.now += std::time::Duration::from_millis(1500);
         // Without text of its own, the status line names the host's end.
         press(&mut s, "o");
         press(&mut s, "s");

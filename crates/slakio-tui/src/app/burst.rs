@@ -398,9 +398,13 @@ impl App {
     /// question that is held is asked (a click ends no hold there), or in a composer, where
     /// the key held is an `Enter` that would send.
     pub(super) fn drops_button(&mut self, at: Position, left: bool, now: Instant) -> bool {
-        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() && !self.work.insert() {
-            self.burst.wrote = None;
-            self.end_rest(now);
+        if !self.pasted_post() && !self.burst.strayed && !self.asks_held() {
+            if !self.work.insert() {
+                self.burst.wrote = None;
+            }
+            if !self.work.insert() || !self.send_was_asked() {
+                self.end_rest(now);
+            }
         }
         let posts = left && self.pasted_post() && self.posts_at(at);
         if posts {

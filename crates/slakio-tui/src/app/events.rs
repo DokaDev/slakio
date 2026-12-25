@@ -48,10 +48,14 @@ impl App {
             Event::Key(k) if k.kind == KeyEventKind::Press => Some(KeyChord::from_event(k)),
             _ => None,
         };
-        let asked = key.is_some() && self.asks_held();
+        let asked = self.dialog.filter(|_| key.is_some());
         let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle_seen(ev, now);
-        if let Some(key) = key.filter(|_| asked && !self.asks_held()) {
-            self.key_closed_question(key, now);
+        if let (Some(key), Some(d)) = (key, asked) {
+            // The next question has a hold of its own, or rests as what was behind does.
+            let next = self.dialog.is_some_and(|n| n.question == d.question || n.guard.is_some());
+            if !next {
+                self.key_closed_question(key, d.guard.is_some(), now);
+            }
         }
         self.mention_follow(now);
         if input {

@@ -1,4 +1,4 @@
-//! After a key closed a question that is held ([`App::asks_held`]), the keys typed on with it (the rest
+//! After a key closed a question ([`super::super::dialog`]), the keys typed on with it (the rest
 //! of a `yes`, an `Enter` out of habit) are not meant for what was behind the question, where each
 //! runs as a command. However long they go on
 //!
@@ -10,6 +10,9 @@
 //! * in the composer the keys type, as they show there, but when typing is what closed the question
 //!   ([`App::typed_on`]) an `Enter` sends nothing until [`HELD_KEY`] passed without a key: people meet
 //!   that one while they write.
+//!
+//! * so it is after a question that holds no key (quit, open, clear, icons), asked while one wrote: there
+//!   the `Enter` waits for [`RESTS_FOR`], as no letter typed on was the answer.
 //!
 //! Nobody types a word after `Esc` or `Ctrl+C`: nothing rests after them. A hand's click ends the rest
 //! ([`App::drops_button`]). The key that closed the question does nothing more while it is held
@@ -34,30 +37,33 @@ pub(in crate::app) struct Rest {
     at: Instant,
     /// A key was dropped since.
     dropped: bool,
-    /// It was typed on into the composer.
+    /// What is typed on goes into the composer.
     typed: bool,
+    /// How long no key that belongs to it has to come for it to be over.
+    long: Duration,
 }
 
 impl Rest {
     /// It is over at `now`.
     fn over(self, now: Instant) -> bool {
-        now.saturating_duration_since(self.at) >= if self.typed { HELD_KEY } else { RESTS_FOR }
+        now.saturating_duration_since(self.at) >= self.long
     }
 }
 
 impl App {
-    /// `key` at `now` closed a question that was held.
-    pub(in crate::app) fn key_closed_question(&mut self, key: KeyChord, now: Instant) {
+    /// `key` at `now` closed a question (`held`: one that holds keys).
+    pub(in crate::app) fn key_closed_question(&mut self, key: KeyChord, held: bool, now: Instant) {
         let writing = self.typing_text();
-        let typed = self.burst.typed_on && writing;
+        let typed = writing && (self.burst.typed_on || !held);
         let esc = key.code == KeyCode::Esc;
         let cancels = key.code == KeyCode::Char('c') && key.mods == KeyModifiers::CONTROL;
-        if esc || !(writing || cancels) {
+        if esc || !held || !(writing || cancels) {
             self.key_wrote(now);
         }
         // Back in the composer by another key, what is typed is the text.
         let rests = (typed || !writing) && !esc && !cancels && !self.quits(key);
-        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed });
+        let long = if typed && held { HELD_KEY } else { RESTS_FOR };
+        self.burst.rest = rests.then_some(Rest { at: now, dropped: false, typed, long });
     }
 
     /// `key` at `now` belongs to the ones typed on with the key that closed a question: dropped.
@@ -67,7 +73,7 @@ impl App {
             self.end_rest(now);
             return false;
         }
-        if !rest.typed && (self.typing_text() || self.only_moves(key)) {
+        if !rest.typed && (self.typing_text() || self.only_moves(key) || self.goes_back(key)) {
             if rest.dropped {
                 self.burst.rest = Some(Rest { at: now, ..rest });
             }
@@ -83,6 +89,11 @@ impl App {
             self.undo_reworded(shown.as_ref(), Msg::Label(Label::KeysRest));
         }
         !rest.typed
+    }
+
+    /// What was typed on closed a question before a send: a click on Send may be meant for it still.
+    pub(in crate::app) fn send_was_asked(&self) -> bool {
+        self.burst.rest.is_some_and(|r| r.typed && r.long == HELD_KEY)
     }
 
     /// Keys work again from `now` on, and nothing says otherwise.
@@ -103,6 +114,11 @@ impl App {
     /// `key` alone quits.
     pub(in crate::app) fn quits(&self, key: KeyChord) -> bool {
         self.runs(key) == Some(Action::App(AppAction::Quit))
+    }
+
+    /// `key` is the `Esc` that goes back from a question that came right after the one answered.
+    fn goes_back(&self, key: KeyChord) -> bool {
+        key.code == KeyCode::Esc && self.dialog.is_some()
     }
 
     /// `key` alone only moves, or says how to quit.

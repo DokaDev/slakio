@@ -263,7 +263,7 @@ images, and settings. This README only lists what works; it will grow with each 
     starts repeating within 700 ms; the question says what to do), or on a click on the answer
     that sends, as long after the question came up. `Esc` or a click on the other answer goes back
     to the text; a click beside them does nothing. The other questions (quit, open a link or a
-    file, clear a saved item, the icons) take a click on an answer in the same way. Typing on (`y` or a Korean syllable too) or a
+    file, clear a saved item, the icons) take a click on an answer in the same way, and what is typed right after one waits as after deleting. Typing on (`y` or a Korean syllable too) or a
     paste never answers them: it goes back to the text, into it as typed, and
     nothing is sent (an `Enter` read with it is a new line). A message over 4,000 characters as
     sent (`&`, `<` and `>` count as more than one) is not sent (the line over the composer

@@ -147,6 +147,8 @@ fn d_asks_first_and_clears_only_on_yes() {
     assert!(d.screen().contains("Clear this item?"), "{}", d.screen());
     d.keys("n");
     assert_eq!(items(&d).len(), n, "kept");
+    // The keys after an answer rest.
+    d.now += std::time::Duration::from_millis(1500);
     let (text, _) = items(&d)[0].clone();
     d.keys("d y");
     assert_eq!(items(&d).len(), n - 1);
