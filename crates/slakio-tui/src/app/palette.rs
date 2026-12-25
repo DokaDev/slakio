@@ -537,6 +537,7 @@ impl App {
                 if i >= self.palette_items().len() {
                     return false;
                 }
+                self.press_closed(b.list, 1, at, now);
                 self.cmdline.selected = i;
                 self.cmdline.picked = true;
                 let quit = REGISTRY.iter().position(|s| s.action == Action::App(AppAction::Quit));
@@ -548,7 +549,10 @@ impl App {
                     self.palette_run(now);
                 }
             }
-            MouseEventKind::Down(MouseButton::Left) if !b.rect.contains(at) => self.cmdline.close(),
+            MouseEventKind::Down(MouseButton::Left) if !b.rect.contains(at) => {
+                self.press_closed(b.list, 1, at, now);
+                self.cmdline.close();
+            }
             _ => return false,
         }
         true

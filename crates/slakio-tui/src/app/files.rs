@@ -411,12 +411,16 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) if inner.contains(at) => {
                 let i = top + usize::from(at.y - inner.y);
                 let p = self.file_picker.take()?;
+                self.press_closed(inner, 1, at, now);
                 if i < p.files.len() {
                     self.pick_file(&p, i, now);
                 }
             }
             MouseEventKind::Down(MouseButton::Left) if rect.contains(at) => return Some(false),
-            _ => self.file_picker = None,
+            _ => {
+                self.file_picker = None;
+                self.press_closed(inner, 1, at, now);
+            }
         }
         Some(true)
     }

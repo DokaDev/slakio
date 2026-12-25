@@ -98,7 +98,7 @@ impl App {
             Some(Overlay::Palette) => return self.palette_mouse(m, now),
             Some(Overlay::EmojiPick) => return self.emoji_pick_mouse(m, now),
             Some(Overlay::Search) => return self.search_mouse(m, now),
-            Some(Overlay::Switcher) => return self.switcher_mouse(m),
+            Some(Overlay::Switcher) => return self.switcher_mouse(m, now),
             _ => {}
         }
         if let Some(redraw) = self.mention_mouse(m, now) {
