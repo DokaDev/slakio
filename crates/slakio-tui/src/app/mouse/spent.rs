@@ -1,6 +1,6 @@
 //! A click that closed what it was on (an answer of a question, a row of the lists over the
 //! composer, of a message's menu or of the reaction picker, of the palette, the search, the workspace
-//! switcher or the lists of links and files; beside those last five, which closes them, too) is over with its release. A second
+//! switcher or the lists of links and files; beside a popup, which closes it, too) is over with its release. A second
 //! one of a double click would land on what was behind: select a message, open a conversation, leave
 //! the composer, so that what is typed next runs as commands. So for [`SPENT_FOR`] no press does
 //! anything, and none on the same place does for [`PLACE_FOR`], unless the pointer was seen off it. A

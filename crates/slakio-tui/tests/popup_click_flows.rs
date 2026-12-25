@@ -137,15 +137,18 @@ fn search(s: &mut Scripted) {
     s.pump();
 }
 
-/// What opens a popup, and words on a row of it.
+/// What opens a popup, and words on a row of it (none: clicked beside only, its rows are in
+/// `click_through_flows.rs`).
 type Case = (&'static str, fn(&mut Scripted), &'static str);
 
-const CASES: [Case; 5] = [
+const CASES: [Case; 7] = [
     ("the palette", palette, "ompact"),
     ("the search", search, "found 2"),
     ("the switcher", |s| s.keys("space W"), "B side"),
     ("the links", |s| s.keys("o"), "l2.example.com"),
     ("the files", |s| s.keys("f"), "second.pdf"),
+    ("the menu", |s| s.keys("m m"), ""),
+    ("the reaction picker", |s| s.keys("e"), ""),
 ];
 
 fn mouse(s: &mut Scripted, kind: MouseEventKind, at: (u16, u16)) {
@@ -173,7 +176,10 @@ fn place(s: &Scripted, words: &str) -> (u16, u16) {
 
 /// Something of the popup is up: it takes the keys.
 fn up(s: &Scripted) -> bool {
-    s.d.app.overlay().is_some() || s.d.app.picker().is_some() || s.d.app.file_picker().is_some()
+    s.d.app.overlay().is_some()
+        || s.d.app.picker().is_some()
+        || s.d.app.file_picker().is_some()
+        || s.d.app.message_menu().is_some()
 }
 
 /// What a click may change.
@@ -219,7 +225,7 @@ fn a_second_click_reaches_nothing_behind_a_popup_the_first_closed() {
     let mut reached = Vec::new();
     for (w, h) in [(120, 40), (80, 24)] {
         for case in &CASES {
-            for beside in [false, true] {
+            for beside in [false, true].into_iter().filter(|b| *b || !case.2.is_empty()) {
                 let (mut s, at) = opened(case, w, h, beside);
                 let what = format!("{} at {w}x{h}, beside {beside}, {at:?}", case.0);
                 click(&mut s, at);
@@ -245,7 +251,7 @@ fn a_second_click_reaches_nothing_behind_a_popup_the_first_closed() {
 
 #[test]
 fn a_later_click_or_one_elsewhere_works() {
-    for case in &CASES {
+    for case in CASES.iter().filter(|c| !c.2.is_empty()) {
         let (mut s, at) = opened(case, 120, 40, false);
         click(&mut s, at);
         s.d.now += ms(600);

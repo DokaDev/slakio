@@ -329,7 +329,13 @@ impl App {
                 }
             }
             MouseEventKind::Down(_) if rect.contains(at) => return Some(false),
-            MouseEventKind::Down(_) => self.menu = None,
+            MouseEventKind::Down(button) => {
+                self.menu = None;
+                // A right-click beside it may be on the way to another menu.
+                if button == MouseButton::Left {
+                    self.press_closed(inner, 1, at, now);
+                }
+            }
             _ => return Some(false),
         }
         Some(true)
