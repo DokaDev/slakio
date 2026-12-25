@@ -35,13 +35,8 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
         return delete::draw(f, app, area, now);
     }
     let (title, text, no, yes) = match d.question {
-        // Nothing is waiting to be sent, but a deletion is on its way.
-        Question::Quit if !app.unsent() => {
-            (Label::DialogQuitTitle, Label::DialogQuitDeleting, Label::DialogQuitNo, Label::DialogQuitYes)
-        }
-        Question::Quit => (Label::DialogQuitTitle, Label::DialogQuitText, Label::DialogQuitNo, Label::DialogQuitYes),
-        Question::QuitConfirm => {
-            (Label::DialogQuitTitle, Label::DialogQuitConfirmText, Label::DialogQuitNo, Label::DialogQuitYes)
+        Question::Quit | Question::QuitConfirm => {
+            (Label::DialogQuitTitle, quit_text(app, d.question), Label::DialogQuitNo, Label::DialogQuitYes)
         }
         Question::Icons => {
             (Label::DialogIconsTitle, Label::DialogIconsText, Label::DialogIconsNo, Label::DialogIconsYes)
@@ -111,6 +106,27 @@ pub(super) fn draw(f: &mut Frame, app: &App, area: Rect, now: Instant) {
     f.render_widget(Paragraph::new(lines), inner);
     let (no, yes) = spots(inner, buttons_at, widths);
     app.note_answers(no, yes, now);
+}
+
+/// Why the question whether to quit (`q`) is asked.
+fn quit_text(app: &App, q: Question) -> Label {
+    match q {
+        Question::QuitConfirm => Label::DialogQuitConfirmText,
+        // Nothing is waiting to be sent, but a deletion is on its way.
+        _ if !app.unsent() => Label::DialogQuitDeleting,
+        _ => Label::DialogQuitText,
+    }
+}
+
+/// The question whether to quit in words alone, its keys before why it is asked (a small terminal cuts
+/// the end); `None` for any other `q`.
+pub(super) fn quit_in_words(app: &App, q: Question) -> Option<String> {
+    if !matches!(q, Question::Quit | Question::QuitConfirm) {
+        return None;
+    }
+    let label = |l| app.i18n.label(l).to_string();
+    let keys = Msg::DialogKeys { no: label(Label::DialogQuitNo), yes: label(Label::DialogQuitYes) };
+    Some(format!("{} {}\n{}", label(Label::DialogQuitTitle), app.i18n.msg(&keys), label(quit_text(app, q))))
 }
 
 /// Where the two answers, `widths` cells wide, are drawn on row `y` of `inner`: centred as

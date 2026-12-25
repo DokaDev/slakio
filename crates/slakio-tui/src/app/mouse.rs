@@ -88,6 +88,11 @@ impl App {
         if matches!(m.kind, MouseEventKind::Down(_)) {
             self.pointer.also = None;
         }
+        if self.undrawn() {
+            self.pointer.send.end();
+            self.pointer.answer = None;
+            return false;
+        }
         match self.overlay() {
             // The settings screen takes keys only, a question a click on its answers. A press on a Send
             // button made before a question came up never sends after it.

@@ -2,11 +2,13 @@
 //! place), pastes, the mouse, the size and the focus; then what each event may have changed.
 //! Events come in bursts ([`super::burst`]), each handled here one by one.
 
-use super::dialog::typed;
+use super::dialog::{Question, typed};
+use super::query::Overlay;
 use super::{App, Guide, WHICH_KEY_DELAY};
+use crate::action::{Action, AppAction, DialogAction};
 use crate::input::hangul;
 use crate::keymap::{Ctx, KeyChord, Resolved};
-use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 use slakio_core::i18n::Msg;
 use std::time::Instant;
 
@@ -47,7 +49,7 @@ impl App {
             _ => None,
         };
         let asked = key.is_some() && self.asks_held();
-        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle(ev, now);
+        let changed = !key.is_some_and(|key| self.key_rests(key, now)) && self.handle_seen(ev, now);
         if let Some(key) = key.filter(|_| asked && !self.asks_held()) {
             self.key_closed_question(key, now);
         }
@@ -69,6 +71,21 @@ impl App {
         if !self.work.zoomed() {
             self.status.forget(now, |m| matches!(m, Msg::StatusZoomed { .. }));
         }
+    }
+
+    /// [`App::handle`], but for what is typed or pasted while nothing is drawn ([`App::undrawn`]).
+    fn handle_seen(&mut self, ev: Event, now: Instant) -> bool {
+        match &ev {
+            Event::Paste(_) if self.undrawn() => return false,
+            Event::Key(k) if k.kind == KeyEventKind::Press && self.undrawn() => {
+                let key = KeyChord::from_event(k);
+                if !self.answers_unseen(key) {
+                    return self.unseen_key(key, now);
+                }
+            }
+            _ => {}
+        }
+        self.handle(ev, now)
     }
 
     fn handle(&mut self, ev: Event, now: Instant) -> bool {
@@ -164,6 +181,31 @@ impl App {
             Event::FocusGained => self.focus_changed(true, now),
             _ => false,
         }
+    }
+
+    /// `key` while nothing is drawn ([`App::undrawn`]) goes where it always does: it answers whether to quit
+    /// (which is drawn), goes back from another question, or is for the settings screen,
+    /// which takes only what closes it then.
+    fn answers_unseen(&self, key: KeyChord) -> bool {
+        let back = key.code == KeyCode::Esc || (key.code, key.mods) == (KeyCode::Char('c'), KeyModifiers::CONTROL);
+        match self.overlay() {
+            Some(Overlay::Dialog(Question::Quit | Question::QuitConfirm) | Overlay::Settings) => true,
+            Some(Overlay::Dialog(_)) => back,
+            _ => false,
+        }
+    }
+
+    /// Any other `key` then does nothing, but the one that quits, whatever is up: a question that
+    /// is held goes with a no.
+    fn unseen_key(&mut self, key: KeyChord, now: Instant) -> bool {
+        if !self.quits(key) {
+            return false;
+        }
+        if self.asks_held() {
+            self.answer(DialogAction::No, now);
+        }
+        self.dispatch(Action::App(AppAction::Quit), now);
+        true
     }
 
     /// Resolve one key in the current context.
